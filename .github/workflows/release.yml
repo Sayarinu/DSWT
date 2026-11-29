@@ -115,7 +115,7 @@ jobs:
           name: app-companion
           path: |
             game/apps/dswt.nds
-            game/apps/THIRD-PARTY-NOTICES.txt
+            game/apps/dswt-companion-*.zip
           if-no-files-found: error
           retention-days: 7
 

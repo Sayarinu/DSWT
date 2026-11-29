@@ -274,13 +274,21 @@ class ReleaseTests(AppFixture):
         (directory / "dswt-0.1.0.zip").write_bytes(self.archive.read_bytes())
         for name in release.PLATFORMS:
             (directory / f"dswt-patcher-0.1.0-{name}.zip").write_bytes(name.encode())
-        companion = directory / "THIRD-PARTY-NOTICES.txt"
+        companion = directory / "dswt-companion-0.1.0.zip"
         with patch.object(release, "gh", FakeGitHub()) as github, self.assertRaisesRegex(ValueError, "differ"):
             release.publish("0.1.0", "owner/repo", directory, companion=True)
         self.assertEqual(github.calls, [])
-        companion.write_bytes(b"license notices")
+        with zipfile.ZipFile(companion, "w") as archive:
+            archive.writestr("dswt-companion-0.1.0/dswt.nds", b"companion ROM")
+            archive.writestr("dswt-companion-0.1.0/LICENSE", b"license notice")
         rom = directory / "dswt.nds"
         rom.write_bytes(b"companion ROM")
+        stray_notice = directory / "THIRD-PARTY-NOTICES.txt"
+        stray_notice.write_bytes(b"standalone notice")
+        with patch.object(release, "gh", FakeGitHub()) as github, self.assertRaisesRegex(ValueError, "differ"):
+            release.publish("0.1.0", "owner/repo", directory, companion=True)
+        self.assertEqual(github.calls, [])
+        stray_notice.unlink()
         for opt_in in (None, False):
             with self.subTest(companion=opt_in):
                 github = FakeGitHub()
