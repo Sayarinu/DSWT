@@ -52,6 +52,15 @@ struct MatcherConfig {
   unsigned workers = 1;
 };
 
+struct WfcConfig {
+  std::string database, address, http_address, domain, service_host;
+  unsigned short nas_port, gp_port, metrics_port;
+  unsigned nas_connections, gp_connections, login_rate, keepalive_ms;
+  bool proxy_v1;
+  std::string proxy_peers;
+};
+WfcConfig LoadWfcConfig();
+
 ServerConfig LoadServerConfig();
 BackendConfig LoadBackendConfig();
 MatcherConfig LoadMatcherConfig();

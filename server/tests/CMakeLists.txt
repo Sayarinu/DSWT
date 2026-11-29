@@ -19,7 +19,17 @@ target_link_libraries(dswt-legality-tests PRIVATE dswt_legality dswt_protocol GT
 target_compile_options(dswt-legality-tests PRIVATE -Wall -Wextra -Wpedantic)
 gtest_discover_tests(dswt-legality-tests TEST_PREFIX "unit." PROPERTIES LABELS "unit" TIMEOUT 10)
 
+add_executable(dswt-wfc-tests unit/wfc_wire_test.cpp)
+target_include_directories(dswt-wfc-tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/../src")
+target_link_libraries(dswt-wfc-tests PRIVATE dswt_wfc GTest::gtest_main)
+target_compile_options(dswt-wfc-tests PRIVATE -Wall -Wextra -Wpedantic)
+gtest_discover_tests(dswt-wfc-tests TEST_PREFIX "unit." PROPERTIES LABELS "unit" TIMEOUT 10)
+
 find_package(Python3 REQUIRED COMPONENTS Interpreter)
+add_test(NAME integration.wfc
+    COMMAND Python3::Interpreter "${CMAKE_CURRENT_SOURCE_DIR}/integration/test_wfc.py"
+        $<TARGET_FILE:dswt-wfc> $<TARGET_FILE:dswt-ledger> "${CMAKE_CURRENT_SOURCE_DIR}/../migrations")
+set_tests_properties(integration.wfc PROPERTIES TIMEOUT 90 LABELS "integration")
 foreach(module IN ITEMS test_http_gateway test_backend test_malformed_requests)
     add_test(NAME integration.${module}
         COMMAND Python3::Interpreter "${CMAKE_CURRENT_SOURCE_DIR}/integration/run_tests.py"

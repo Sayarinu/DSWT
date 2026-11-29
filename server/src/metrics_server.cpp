@@ -22,7 +22,7 @@ constexpr unsigned kConcurrentScrapes = 16;
 constexpr auto kSampleInterval = std::chrono::seconds(5);
 class Scrape : public std::enable_shared_from_this<Scrape> {
 public:
-  Scrape(tcp::socket socket, std::shared_ptr<std::atomic<unsigned>> active, MetricsServer::Render render)
+  Scrape(tcp::socket socket, std::shared_ptr<std::atomic<unsigned>> active, MetricsRenderer render)
       : stream_(std::move(socket)), active_(std::move(active)), render_(std::move(render)) {
     parser_.header_limit(kMetricsHeaderBytes); parser_.body_limit(0);
   }
@@ -56,12 +56,12 @@ private:
   http::request_parser<http::empty_body> parser_;
   http::response<http::string_body> response_;
   std::shared_ptr<std::atomic<unsigned>> active_;
-  MetricsServer::Render render_;
+  MetricsRenderer render_;
 };
 
 class Listener : public std::enable_shared_from_this<Listener> {
 public:
-  Listener(asio::io_context &io, unsigned short port, MetricsServer::Render render)
+  Listener(asio::io_context &io, unsigned short port, MetricsRenderer render)
       : acceptor_(io, tcp::endpoint(asio::ip::make_address("127.0.0.1"), port)), render_(std::move(render)) {}
   void Run() {
     acceptor_.async_accept([self = shared_from_this()](beast::error_code error, tcp::socket socket) {
@@ -75,7 +75,7 @@ public:
   void Stop() { beast::error_code ignored; acceptor_.close(ignored); }
 private:
   tcp::acceptor acceptor_;
-  MetricsServer::Render render_;
+  MetricsRenderer render_;
   std::shared_ptr<std::atomic<unsigned>> active_ = std::make_shared<std::atomic<unsigned>>(0);
 };
 using Clock = std::chrono::steady_clock;
@@ -153,8 +153,7 @@ struct MetricsServer::Impl {
   std::condition_variable changed;
   std::atomic<bool> stopped{false};
   std::thread sampler, network;
-  Impl(unsigned short port, std::string database, Render render)
-      : listener(std::make_shared<Listener>(io, port, std::move(render))) {
+  Impl(unsigned short port, std::string database, MetricsRenderer render) : listener(std::make_shared<Listener>(io, port, std::move(render))) {
     listener->Run();
     try {
       network = std::thread([this] { try { io.run(); } catch (...) {} });
@@ -180,7 +179,7 @@ struct MetricsServer::Impl {
   ~Impl() { Stop(); }
 };
 
-MetricsServer::MetricsServer(unsigned short port, std::string database, Render render) {
+MetricsServer::MetricsServer(unsigned short port, std::string database, MetricsRenderer render) {
   if (!render) render = [] { return Telemetry::Global().Render(); };
   if (port) impl_ = std::make_unique<Impl>(port, std::move(database), std::move(render));
 }

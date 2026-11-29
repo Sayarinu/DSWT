@@ -47,24 +47,65 @@ std::string Required(const char *name) {
 
 } // namespace
 
-unsigned short LoadMetricsPort() {
-  const auto port = Environment("WT_METRICS_PORT", "0");
+static unsigned short Port(const char *name, const char *fallback) {
+  const auto port = Environment(name, fallback);
   unsigned value = 0;
   const auto parsed = std::from_chars(port.data(), port.data() + port.size(), value);
   if (parsed.ec != std::errc{} || parsed.ptr != port.data() + port.size() || value > UINT16_MAX)
-    throw std::invalid_argument("WT_METRICS_PORT must be between 0 and 65535");
+    throw std::invalid_argument(std::string(name) + " must be between 0 and 65535");
   return static_cast<unsigned short>(value);
 }
 
-static unsigned EnrollmentLimit(const char *name, unsigned fallback) {
+unsigned short LoadMetricsPort() { return Port("WT_METRICS_PORT", "0"); }
+
+static unsigned UnsignedLimit(const char *name, unsigned fallback, unsigned maximum = kMaximumEnrollments) {
   const char *text = std::getenv(name);
   if (!text) return fallback;
   const std::string_view view(text);
   unsigned value = 0;
   const auto parsed = std::from_chars(view.data(), view.data() + view.size(), value);
-  if (parsed.ec != std::errc{} || parsed.ptr != view.data() + view.size() || value < 1 || value > kMaximumEnrollments)
-    throw std::invalid_argument(std::string(name) + " must be between 1 and 1000000");
+  if (parsed.ec != std::errc{} || parsed.ptr != view.data() + view.size() || value < 1 || value > maximum)
+    throw std::invalid_argument(std::string(name) + " must be between 1 and " + std::to_string(maximum));
   return value;
+}
+
+WfcConfig LoadWfcConfig() {
+  constexpr unsigned kDefaultConnections = 128, kMaximumConnections = 512;
+  constexpr unsigned kDefaultLoginsPerSecond = 4, kMaximumLoginsPerSecond = 64, kMaxHostLength = 63;
+  constexpr char kDefaultDomain[] = "dswt.sayarin.xyz";
+  constexpr unsigned kDefaultKeepaliveMs = 60000, kMaxKeepaliveMs = 300000;
+  const auto proxy = Environment("WT_WFC_PROXY_V1", "0");
+  if (proxy != "0" && proxy != "1") throw std::invalid_argument("WT_WFC_PROXY_V1 must be 0 or 1");
+  const auto connections = UnsignedLimit("WT_WFC_CONNECTIONS", kDefaultConnections, kMaximumConnections);
+  const auto domain = Environment("WT_WFC_DOMAIN", kDefaultDomain);
+  // Leave room for the longest routed hostname, gamestats2.gs.<domain>.
+  constexpr std::size_t kMaxDomain = 253 - std::string_view("gamestats2.gs.").size();
+  if (domain.empty() || domain.size() > kMaxDomain || domain.back() == '.')
+    throw std::invalid_argument("invalid WT_WFC_DOMAIN");
+  std::string_view remaining(domain);
+  while (!remaining.empty()) {
+    const auto dot = remaining.find('.');
+    const auto label = remaining.substr(0, dot);
+    if (label.empty() || label.size() > kMaxHostLength || label.front() == '-' || label.back() == '-' ||
+        label.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-") != label.npos)
+      throw std::invalid_argument("invalid WT_WFC_DOMAIN");
+    if (dot == remaining.npos) break;
+    remaining.remove_prefix(dot + 1);
+  }
+  const auto address = Environment("WT_WFC_ADDRESS", "127.0.0.1");
+  const auto default_service_host = "nas." + domain;
+  WfcConfig config{Required("DSWT_DATABASE_URL"), address, Environment("WT_WFC_HTTP_ADDRESS", address.c_str()), domain,
+      Environment("WT_WFC_SERVICE_HOST", default_service_host.c_str()), Port("WT_WFC_NAS_PORT", "8081"),
+      Port("WT_WFC_GP_PORT", "29900"), LoadMetricsPort(),
+      UnsignedLimit("WT_WFC_NAS_CONNECTIONS", connections, kMaximumConnections),
+      UnsignedLimit("WT_WFC_GP_CONNECTIONS", connections, kMaximumConnections),
+      UnsignedLimit("WT_WFC_LOGINS_PER_SECOND", kDefaultLoginsPerSecond, kMaximumLoginsPerSecond),
+      UnsignedLimit("WT_WFC_KEEPALIVE_MS", kDefaultKeepaliveMs, kMaxKeepaliveMs),
+      proxy == "1", Environment("WT_WFC_PROXY_PEERS", "")};
+  if (config.service_host.empty() || config.service_host.size() > kMaxHostLength ||
+      config.service_host.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.-") != std::string::npos)
+    throw std::invalid_argument("invalid WFC service host");
+  return config;
 }
 
 unsigned LoadSubmissionWorkers() {
@@ -100,8 +141,8 @@ ServerConfig LoadServerConfig() {
   }
   const char *certificate = std::getenv("WT_TLS_CERTIFICATE");
   const char *key = std::getenv("WT_TLS_PRIVATE_KEY");
-  config.enrollments_per_hour = EnrollmentLimit("WT_ENROLLMENTS_PER_HOUR", kDefaultEnrollmentsPerHour);
-  config.enrollments_per_network = EnrollmentLimit("WT_ENROLLMENTS_PER_NETWORK", kDefaultEnrollmentsPerNetwork);
+  config.enrollments_per_hour = UnsignedLimit("WT_ENROLLMENTS_PER_HOUR", kDefaultEnrollmentsPerHour);
+  config.enrollments_per_network = UnsignedLimit("WT_ENROLLMENTS_PER_NETWORK", kDefaultEnrollmentsPerNetwork);
   if (certificate || key) {
     if (!certificate || !key || !*certificate || !*key) throw std::invalid_argument("both TLS credential files are required");
     config.tls = TlsFiles{certificate, key};

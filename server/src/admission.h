@@ -28,13 +28,14 @@ public:
   class Permit {
   public:
     ~Permit();
+    // Charge the client network once a trusted frontend has identified the peer.
+    bool Bind(std::string_view key);
     Permit(const Permit &) = delete;
     Permit &operator=(const Permit &) = delete;
   private:
     friend class Quota;
     friend class ServiceAdmission;
     Permit(std::shared_ptr<State>, std::string key);
-    bool Bind(std::string_view key);
     std::shared_ptr<State> state_;
     std::string key_;
   };

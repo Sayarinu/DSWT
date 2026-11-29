@@ -39,10 +39,12 @@ protected:
   }
 
 private:
-  const std::array<const char *, 16> names_{"WT_ENROLLMENTS_PER_HOUR", "WT_ENROLLMENTS_PER_NETWORK", "WT_SUBMISSION_WORKERS", "WT_HTTP_ADDRESS", "WT_HTTP_PORT", "WT_GRPC_ADDRESS", "WT_GRPC_TARGET",
+  const std::array<const char *, 29> names_{"WT_WFC_DOMAIN", "WT_WFC_HTTP_ADDRESS", "WT_WFC_NAS_CONNECTIONS","WT_WFC_GP_CONNECTIONS",
+      "WT_WFC_KEEPALIVE_MS","WT_WFC_PROXY_PEERS","WT_WFC_PROXY_V1","WT_WFC_ADDRESS", "WT_WFC_SERVICE_HOST", "WT_WFC_NAS_PORT",
+      "WT_WFC_GP_PORT", "WT_WFC_CONNECTIONS", "WT_WFC_LOGINS_PER_SECOND", "WT_ENROLLMENTS_PER_HOUR", "WT_ENROLLMENTS_PER_NETWORK", "WT_SUBMISSION_WORKERS", "WT_HTTP_ADDRESS", "WT_HTTP_PORT", "WT_GRPC_ADDRESS", "WT_GRPC_TARGET",
       "WT_TRADE_TARGET", "WT_TLS_CERTIFICATE", "WT_TLS_PRIVATE_KEY", "WT_BACKEND_ADDRESS", "DSWT_DATABASE_URL",
       "WT_LEGALITY_TARGET", "WT_LEGALITY_POLICY", "WT_METRICS_PORT", "WT_VALIDATOR_WORKERS"};
-  std::array<std::optional<std::string>, 16> saved_;
+  std::array<std::optional<std::string>, 29> saved_;
 };
 
 TEST_F(ConfigTest, EnrollmentLimitsHaveBoundedOverrides) {
@@ -58,6 +60,60 @@ TEST_F(ConfigTest, EnrollmentLimitsHaveBoundedOverrides) {
       EXPECT_THROW(LoadServerConfig(), std::invalid_argument) << name << "=" << value;
     }
     Set(name, "1");
+  }
+}
+
+TEST_F(ConfigTest, WfcDefaultsToPrivateListenersWithBoundedOverrides) {
+  EXPECT_THROW(LoadWfcConfig(), std::invalid_argument);
+  Set("DSWT_DATABASE_URL", "dbname=test");
+  const auto cfg = LoadWfcConfig();
+  EXPECT_EQ(cfg.address, "127.0.0.1");
+  EXPECT_EQ(cfg.http_address, "127.0.0.1");
+  EXPECT_EQ(cfg.domain, "dswt.sayarin.xyz");
+  EXPECT_EQ(cfg.service_host, "nas.dswt.sayarin.xyz");
+  EXPECT_EQ(cfg.nas_port, 8081);
+  EXPECT_EQ(cfg.gp_port, 29900);
+  EXPECT_EQ(cfg.keepalive_ms, 60000u);
+  EXPECT_FALSE(cfg.proxy_v1);
+  Set("WT_WFC_NAS_CONNECTIONS", "1");
+  Set("WT_WFC_GP_CONNECTIONS", "3");
+  EXPECT_EQ(LoadWfcConfig().nas_connections, 1u);
+  EXPECT_EQ(LoadWfcConfig().gp_connections, 3u);
+  Set("WT_WFC_PROXY_V1", "yes");
+  EXPECT_THROW(LoadWfcConfig(), std::invalid_argument);
+  Set("WT_WFC_PROXY_V1", "1");
+  EXPECT_TRUE(LoadWfcConfig().proxy_v1);
+  Set("WT_WFC_KEEPALIVE_MS", "0");
+  EXPECT_THROW(LoadWfcConfig(), std::invalid_argument);
+  Set("WT_WFC_KEEPALIVE_MS", "100");
+  Set("WT_WFC_NAS_PORT", "0");
+  EXPECT_EQ(LoadWfcConfig().nas_port, 0);
+  Set("WT_WFC_GP_PORT", "65536");
+  EXPECT_THROW(LoadWfcConfig(), std::invalid_argument);
+  Set("WT_WFC_GP_PORT", "1234");
+  Set("WT_WFC_CONNECTIONS", "513");
+  EXPECT_THROW(LoadWfcConfig(), std::invalid_argument);
+  Set("WT_WFC_CONNECTIONS", "1");
+  Set("WT_WFC_LOGINS_PER_SECOND", "0");
+  EXPECT_THROW(LoadWfcConfig(), std::invalid_argument);
+  Set("WT_WFC_LOGINS_PER_SECOND", "65");
+  EXPECT_THROW(LoadWfcConfig(), std::invalid_argument);
+  Set("WT_WFC_LOGINS_PER_SECOND", "1");
+  Set("WT_WFC_SERVICE_HOST", "bad/host");
+  EXPECT_THROW(LoadWfcConfig(), std::invalid_argument);
+}
+
+TEST_F(ConfigTest, WfcDomainAndHttpBindCanBeOverridden) {
+  Set("DSWT_DATABASE_URL", "dbname=test");
+  Set("WT_WFC_HTTP_ADDRESS", "0.0.0.0");
+  Set("WT_WFC_DOMAIN", "wfc.example");
+  const auto cfg = LoadWfcConfig();
+  EXPECT_EQ(cfg.service_host, "nas.wfc.example");
+  EXPECT_EQ(cfg.http_address, "0.0.0.0");
+  EXPECT_EQ(cfg.address, "127.0.0.1");
+  for (const char *value : {"", "a..test", "-wfc.test", "wfc-.test", "wfc.test.", "wfc.test:80", "wfc/test"}) {
+    Set("WT_WFC_DOMAIN", value);
+    EXPECT_THROW(LoadWfcConfig(), std::invalid_argument) << value;
   }
 }
 

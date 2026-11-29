@@ -1,5 +1,5 @@
-# DSWT production stack. Only HTTPS is public; Grafana is on loopback for an SSH
-# tunnel. Run through deploy/dswt.py, which prepares the database and archive.
+# DSWT production stack. WFC serves HTTP and Wonder Trade serves HTTPS.
+# Grafana uses a loopback SSH tunnel. Run through deploy/dswt.py, which prepares the database and archive.
 x-logging: &logging
   driver: json-file
   options: {max-size: 10m, max-file: "3"}
@@ -35,6 +35,7 @@ services:
     image: registry.k8s.io/pause:3.10@sha256:ee6521f290b2168b6e0935a181d4cff9be1ac3f505666ef0e3c98fae8199917a
     ports:
       # IPv4 only, like the ROM. docker-proxy would hide IPv6 clients' addresses behind one budget.
+      - 0.0.0.0:80:8081
       - 0.0.0.0:443:8443
       - 127.0.0.1:3000:3000
 
@@ -135,6 +136,23 @@ services:
       WT_TLS_PRIVATE_KEY: /tls/current.key
     volumes:
       - {type: bind, source: ./tls, target: /tls, read_only: true}
+
+  wfc:
+    <<: [*server, *private-network]
+    depends_on:
+      netns: {condition: service_started}
+      database: {condition: service_healthy}
+    entrypoint: [/usr/local/bin/dswt-wfc]
+    environment:
+      <<: *database-client
+      DSWT_DATABASE_URL: host=/run/dswt-database port=5432 dbname=dswt user=dswt_service
+      WT_WFC_ADDRESS: 127.0.0.1
+      WT_WFC_HTTP_ADDRESS: 0.0.0.0
+      WT_WFC_DOMAIN: ${WT_WFC_DOMAIN:-dswt.sayarin.xyz}
+      WT_WFC_NAS_PORT: "8081"
+      WT_WFC_GP_PORT: "29900"
+      WT_METRICS_PORT: "9094"
+    volumes: [socket:/run/dswt-database]
 
   match:
     <<: [*server, *private-network]

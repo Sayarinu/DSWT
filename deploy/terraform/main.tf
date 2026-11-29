@@ -50,6 +50,14 @@ resource "hcloud_firewall" "dswt" {
   name = "DSWT Firewall"
 
   rule {
+    description = "Nintendo WFC HTTP"
+    direction   = "in"
+    protocol    = "tcp"
+    port        = "80"
+    source_ips  = ["0.0.0.0/0"]
+  }
+
+  rule {
     description = "General Game"
     direction   = "in"
     protocol    = "tcp"

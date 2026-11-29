@@ -1,0 +1,140 @@
+#include "runtime.h"
+#include "nas.h"
+#include "dswt/server/http_limits.h"
+
+#include <boost/beast/http.hpp>
+#include <boost/beast/core/flat_buffer.hpp>
+#include <charconv>
+
+namespace dswt::server::wfc {
+namespace {
+namespace http = beast::http;
+using Request = http::request<http::string_body>;
+using Reply = http::response<http::string_body>;
+constexpr unsigned kHttp10 = 10;
+// DNS presentation limit, plus a colon and five decimal port digits.
+constexpr std::size_t kMaxPortDigits = 5, kMaxHostHeader = 253 + 1 + kMaxPortDigits;
+
+HttpRoute MatchHost(const Request &request, const std::string &domain) {
+  if (request.count(http::field::host) != 1) return HttpRoute::Unknown;
+  auto host = request[http::field::host];
+  if (host.size() > kMaxHostHeader) return HttpRoute::Unknown;
+  const auto colon = host.find(':');
+  if (colon != host.npos) {
+    const auto port = host.substr(colon + 1);
+    unsigned short number = 0;
+    if (port.empty() || port.size() > kMaxPortDigits) return HttpRoute::Unknown;
+    const auto parsed = std::from_chars(port.data(), port.data() + port.size(), number);
+    if (parsed.ec != std::errc{} || parsed.ptr != port.data() + port.size()) return HttpRoute::Unknown;
+    host = host.substr(0, colon);
+  }
+  if (host.size() <= domain.size()) return HttpRoute::Unknown;
+  const auto suffix = host.size() - domain.size();
+  if (host[suffix - 1] != '.' || !beast::iequals(host.substr(suffix), domain)) return HttpRoute::Unknown;
+  const auto service = host.substr(0, suffix - 1);
+  if (beast::iequals(service, "nas")) return HttpRoute::Nas;
+  if (beast::iequals(service, "conntest")) return HttpRoute::Conntest;
+  if (beast::iequals(service, "gamestats2.gs")) return HttpRoute::Gamestats;
+  return HttpRoute::Unknown;
+}
+
+Task HandleNas(State &state, const std::string &peer, const Request &request, Reply &reply) {
+  reply.set(http::field::content_type, "application/x-www-form-urlencoded");
+  auto target = request.target();
+  if (target != "/ac" && target != "/pr")
+    reply.result(http::status::not_found);
+  else if (request.method() != http::verb::post)
+    reply.result(http::status::method_not_allowed);
+  else {
+    try {
+      state.LoginBudget(peer);
+      auto fields = ParseForm(request.body());
+      auto process = [&] { return Form(Nas(state.store, {target.data(), target.size()}, fields, state.host)); };
+      if (target == "/pr")
+        reply.body() = process();
+      else
+        reply.body() = co_await state.Database(process);
+    } catch (const Rejected &e) {
+      state.Fail(e.reason);
+      if (e.reason == Failure::Rate)
+        reply.result(http::status::too_many_requests);
+      else if (e.reason == Failure::Capacity)
+        reply.result(http::status::service_unavailable);
+      else if (e.reason == Failure::Account || e.reason == Failure::Collision)
+        reply.body() = Form(
+            {{"returncd", e.reason == Failure::Collision ? kNasIdCollision : kNasBadPassword}, {"retry", "0"}});
+      else
+        reply.result(http::status::bad_request);
+    } catch (const std::exception &) {
+      state.Fail(Failure::Internal);
+      reply.result(http::status::service_unavailable);
+    }
+  }
+}
+
+void HandleConntest(const Request &request, Reply &reply) {
+  if (request.target() != "/")
+    reply.result(http::status::not_found);
+  else if (request.method() != http::verb::get)
+    reply.result(http::status::method_not_allowed);
+  else {
+    reply.set(http::field::content_type, "text/plain");
+    reply.body() = "OK\n";
+  }
+}
+} // namespace
+
+Task ServeHttp(tcp::socket socket, State &state, Address address, std::unique_ptr<Quota::Permit> permit) {
+  beast::tcp_stream stream(std::move(socket));
+  beast::flat_buffer buffer(kHeaderLimitBytes + kBodyLimit);
+  stream.expires_after(kHandshakeTimeout);
+  if (state.proxy_v1) {
+    std::string prefix;
+    const auto n = co_await asio::async_read_until(stream, asio::dynamic_buffer(prefix, kProxyLineLimit), "\r\n",
+                                                   use_awaitable);
+    address = ProxySource(std::string_view(prefix).substr(0, n), address);
+    // read_until can also receive the beginning of the HTTP request.
+    const auto rest = asio::buffer(prefix.data() + n, prefix.size() - n);
+    buffer.commit(asio::buffer_copy(buffer.prepare(rest.size()), rest));
+  }
+  auto peer = detail::NetworkKey(address);
+  if (!permit->Bind(peer)) {
+    state.Fail(Failure::Capacity);
+    co_return;
+  }
+  http::request_parser<http::string_body> parser;
+  parser.header_limit(kHeaderLimitBytes);
+  parser.body_limit(kBodyLimit);
+  stream.expires_after(kHandshakeTimeout);
+  beast::error_code error;
+  co_await http::async_read(stream, buffer, parser, asio::redirect_error(use_awaitable, error));
+  Reply reply{http::status::ok, kHttp10};
+  if (error) {
+    state.Fail(Failure::Malformed);
+    reply.result(http::status::bad_request);
+  } else {
+    const auto &request = parser.get();
+    const auto route = MatchHost(request, state.domain);
+    ++state.http_requests[static_cast<unsigned>(route)];
+    switch (route) {
+    case HttpRoute::Nas:
+      co_await HandleNas(state, peer, request, reply);
+      break;
+    case HttpRoute::Conntest:
+      HandleConntest(request, reply);
+      break;
+    case HttpRoute::Gamestats:
+      // LUNE-955 will forward requests for the gamestats2.gs host here.
+      reply.result(http::status::not_found);
+      break;
+    default:
+      reply.result(http::status::not_found);
+    }
+  }
+  reply.set(http::field::cache_control, "no-store");
+  reply.keep_alive(false);
+  reply.prepare_payload();
+  stream.expires_after(kHandshakeTimeout);
+  co_await http::async_write(stream, reply, use_awaitable);
+}
+} // namespace dswt::server::wfc

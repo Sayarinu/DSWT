@@ -1,8 +1,10 @@
 groups:
   - name: dswt
     rules:
+      - record: dswt_wfc_logins_per_second
+        expr: rate(dswt_wfc_logins_total[1m])
       - alert: ServiceDown
-        expr: up{job=~"gateway|backend"} == 0
+        expr: up{job=~"gateway|backend|wfc"} == 0
         for: 1m
         labels: {severity: critical}
         annotations: {summary: "{{ $labels.job }} metrics endpoint is unreachable"}

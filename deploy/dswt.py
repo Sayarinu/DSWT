@@ -33,7 +33,7 @@ VOLUMES = ("data", "socket", "archive", "prometheus", "alertmanager", "metrics")
 RESTORE_TABLES = ("save_identities", "payloads", "offers", "ownership", "matches", "receipts", "trade_events", "audit_journal")
 # Checks the archive's size every 10 minutes; rotate-archive.sh holds the threshold.
 ROTATION = f"*/10 * * * * {REMOTE}/rotate-archive.sh 2>&1 | logger -t dswt-archive"
-APPLICATIONS = ("netns", "validator", "gateway", "backend", "matcher", "match", "prometheus", "alertmanager",
+APPLICATIONS = ("netns", "validator", "gateway", "backend", "matcher", "wfc", "match", "prometheus", "alertmanager",
                 "node-exporter", "grafana")
 
 

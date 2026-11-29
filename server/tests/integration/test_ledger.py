@@ -31,7 +31,7 @@ def blob(value):
     return "decode(" + literal(value.hex()) + ", 'hex')"
 
 
-class LedgerTests(unittest.TestCase):
+class PostgresTestCase(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.directory = tempfile.TemporaryDirectory(prefix="dswt-ledger-", dir="/tmp")
@@ -91,6 +91,8 @@ class LedgerTests(unittest.TestCase):
             self.assertNotEqual(result.returncode, 0, "Unexpected successful ledger command")
         return result.stdout + result.stderr
 
+
+class LedgerTests(PostgresTestCase):
     def enroll(self, owner=1, variant=1, *, ok=True):
         # Schemas before 0004 have no variant table; their upgrade backfills code 1.
         if self.sql("SELECT to_regclass('dswt.identity_variants') IS NULL") == "t":
