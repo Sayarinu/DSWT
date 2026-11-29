@@ -366,7 +366,7 @@ enum Language {
     def test_every_language_has_a_menu_label_and_build_deltas(self):
         strings = json.loads((platinum.ROOT / "client/games/res/text/wonder_trade.json").read_text())
         label = next(message for message in strings["messages"] if message["id"] == platinum.MENU_LABEL)
-        self.assertIs(strings["messages"][-1], label)  # appended: earlier message IDs stay put
+        self.assertIs(strings["messages"][48], label)  # keep the original menu label ID
         patch = (platinum.ROOT / "client/games/pokeplatinum.patch").read_text()
         self.assertIn(f'"en_US": "{label["en_US"]}"', patch)
         catalogue = {row["id"]: row for row in json.loads((platinum.ROOT / "client/games/compatibility.json").read_text())["variants"]}

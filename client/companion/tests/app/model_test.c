@@ -1886,6 +1886,14 @@ int main(void)
     CpApp_Init(&app, &platform, Companion_Language_Count);
     assert(!app.model.needsLanguage && app.model.uiLanguage == Companion_Language_fr_FR);
     puts("PASS first run, remembered Japanese and changed French preference on next boot");
+    assert(app.model.customPreference == WT_CUSTOM_UNSET);
+    assert(!app.model.storeCustom(&app, 1));
+    CpApp_Init(&app, &platform, Companion_Language_Count);
+    assert(app.model.customPreference == WT_CUSTOM_ON);
+    assert(!app.model.storeCustom(&app, 0));
+    CpApp_Init(&app, &platform, Companion_Language_Count);
+    assert(app.model.customPreference == WT_CUSTOM_OFF);
+    puts("PASS Companion remembers its custom trade choice across restarts");
     ScanFindsSavesAndTheirRoms();
     LoadRefusals();
     OfferStatusCancelCollect();

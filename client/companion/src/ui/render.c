@@ -726,9 +726,12 @@ static void DrawSources(const CpUi *ui, const CpUiModel *model, CpScreen *bottom
         ActionButton(bottom, CP_GRID_LEFT + CP_GRID_STEP, CP_GAME_ACTION_Y, CP_GRID_WIDTH, CP_SOURCE_HEIGHT, "B", T(WonderTrade_Text_Back), CP_PAL_BUTTON);
         return;
     }
-    for (int row = 0; row < CpUi_SourceRows(model); ++row) {
+    int count = CpUi_SourceRows(model);
+    int step = count > CP_SOURCE_ROWS ? CP_SOURCE_COMPACT_STEP : CP_SOURCE_STEP;
+    int height = count > CP_SOURCE_ROWS ? CP_SOURCE_COMPACT_HEIGHT : CP_SOURCE_HEIGHT;
+    for (int row = 0; row < count; ++row) {
         int selected = row == ui->sourceFocus;
-        ActionButton(bottom, CP_SOURCE_LEFT, CP_SOURCE_TOP + row * CP_SOURCE_STEP, CP_SOURCE_WIDTH, CP_SOURCE_HEIGHT,
+        ActionButton(bottom, CP_SOURCE_LEFT, CP_SOURCE_TOP + row * step, CP_SOURCE_WIDTH, height,
             "", T(CpUi_SourceLabel(model, row)), selected ? CP_PAL_SELECTED : CP_PAL_BUTTON);
     }
 }

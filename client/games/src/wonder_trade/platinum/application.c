@@ -45,6 +45,7 @@ enum WonderTradeAppState {
     WT_APP_RECOVERY,
     WT_APP_CONNECTING,
     WT_APP_MENU,
+    WT_APP_CUSTOM,
     WT_APP_PICKER_FADE,
     WT_APP_PICKER,
     WT_APP_TRADE_FADE,
@@ -71,6 +72,7 @@ typedef struct WonderTradeBootWorker {
 typedef struct WonderTradeApp {
     FieldSystem *fieldSystem;
     WonderTradeNetwork network;
+    BOOL allowCustom;
     BgConfig *bgConfig;
     Window title, message, details, body, subTitle, preview;
     Window actions[WT_MENU_MAX_ACTIONS];
@@ -152,7 +154,13 @@ static int WonderTrade_Actions(const WonderTradeApp *app, int labels[WT_MENU_MAX
     case WT_APP_MENU:
         labels[0] = app->network.tradePhase == WT_JOURNAL_IDLE ? WonderTrade_Text_Trade : WonderTrade_Text_Collect;
         labels[1] = app->network.tradePhase == WT_JOURNAL_IDLE ? WonderTrade_Text_Info : WonderTrade_Text_CancelOffer;
-        labels[2] = WonderTrade_Text_Exit;
+        labels[2] = WonderTrade_Text_CustomSettings;
+        labels[3] = WonderTrade_Text_Exit;
+        return 4;
+    case WT_APP_CUSTOM:
+        labels[0] = app->allowCustom ? WonderTrade_Text_CustomOn : WonderTrade_Text_CustomOff;
+        labels[1] = WonderTrade_Text_ConfirmAction;
+        labels[2] = WonderTrade_Text_Back;
         return 3;
     case WT_APP_CONFIRM:
     case WT_APP_COLLECT_CONFIRM:
@@ -266,6 +274,12 @@ static void WonderTrade_InitGraphics(WonderTradeApp *app)
     Graphics_LoadTilemapToBgLayer(NARC_INDEX_GRAPHIC__WORLDTRADE, WT_GTS_BACKDROP_MAP, app->bgConfig, BG_LAYER_SUB_1, 0, 0, TRUE, HEAP_ID_WONDER_TRADE);
     Graphics_LoadTilemapToBgLayer(NARC_INDEX_GRAPHIC__WORLDTRADE, WT_GTS_BUTTON_MAP, app->bgConfig, BG_LAYER_SUB_2, 0, 0, TRUE, HEAP_ID_WONDER_TRADE);
     memcpy(app->buttonTilemap, Bg_GetTilemapBuffer(app->bgConfig, BG_LAYER_SUB_2), sizeof(app->buttonTilemap));
+    /* The retail tilemap draws three buttons. Reuse one outline in row four. */
+    for (int row = 0; row < WT_MENU_HEIGHT / 8; row++) {
+        int previous = 32 * ((WT_MENU_TOP + 2 * WT_MENU_SPACING) / 8 + row) + WT_MENU_LEFT / 8;
+        memcpy(app->buttonTilemap + previous + 32 * (WT_MENU_SPACING / 8),
+            app->buttonTilemap + previous, (WT_MENU_WIDTH / 8) * sizeof(u16));
+    }
     Graphics_LoadPalette(NARC_INDEX_GRAPHIC__WORLDTRADE, WT_GTS_PALETTE, PAL_LOAD_MAIN_BG, 0, WT_GTS_PALETTE_COUNT * WT_PALETTE_SIZE, HEAP_ID_WONDER_TRADE);
     Bg_LoadPalette(BG_LAYER_MAIN_1, backgroundPalette, sizeof(backgroundPalette), WT_BACKDROP_PALETTE * WT_PALETTE_SIZE);
     Bg_LoadPalette(BG_LAYER_SUB_1, backgroundPalette, sizeof(backgroundPalette), WT_SUB_BACKDROP_PALETTE * WT_PALETTE_SIZE);
@@ -488,6 +502,11 @@ static int WonderTrade_RefusalText(unsigned refusal, int fallback)
 
 static void WonderTrade_Show(WonderTradeApp *app, int state, int message)
 {
+    if (state == WT_APP_MENU && app->network.customPreference == WT_CUSTOM_UNSET) {
+        app->allowCustom = FALSE;
+        state = WT_APP_CUSTOM;
+        message = WonderTrade_Text_CustomExplanation;
+    }
     app->state = state;
     app->statusMessage = message;
     app->cursor = 0;
@@ -671,6 +690,10 @@ static BOOL WonderTrade_BootPoll(WonderTradeApp *app)
 
 static void WonderTrade_Back(WonderTradeApp *app)
 {
+    if (app->state == WT_APP_CUSTOM && app->network.customPreference != WT_CUSTOM_UNSET) {
+        WonderTrade_Show(app, WT_APP_MENU, app->network.tradePhase == WT_JOURNAL_IDLE ? WonderTrade_Text_Choose : WonderTrade_Text_Queued);
+        return;
+    }
     if (app->state == WT_APP_CONFIRM) {
         app->selectedSlot = -1;
         WonderTrade_Show(app, WT_APP_MENU, WonderTrade_Text_Choose);
@@ -714,6 +737,15 @@ static void WonderTrade_Activate(WonderTradeApp *app, int choice)
             WonderTrade_Show(app, WT_APP_RESTART, WonderTrade_Text_Disconnecting);
         } else WonderTrade_Close(app);
         break;
+    case WT_APP_CUSTOM:
+        if (choice == 0) {
+            app->allowCustom = !app->allowCustom;
+            WonderTrade_Show(app, WT_APP_CUSTOM, WonderTrade_Text_CustomExplanation);
+        } else if (choice == 1) {
+            WonderTradeNetwork_SetCustom(&app->network, app->allowCustom);
+            WonderTrade_Show(app, app->network.wirelessStarted ? WT_APP_PINGING : WT_APP_CONNECTING, WonderTrade_Text_CheckingSave);
+        } else WonderTrade_Back(app);
+        break;
     case WT_APP_MENU:
         if (choice == 0) {
             if (app->network.tradePhase == WT_JOURNAL_IDLE && app->fieldSystem) WonderTrade_StartPicker(app);
@@ -723,6 +755,9 @@ static void WonderTrade_Activate(WonderTradeApp *app, int choice)
             if (app->network.tradePhase == WT_JOURNAL_IDLE) WonderTrade_Show(app, WT_APP_MESSAGE,
                 JOY_HELD(PAD_BUTTON_SELECT) ? WonderTrade_Text_Diagnostics : WonderTrade_Text_Explanation);
             else WonderTrade_Show(app, WT_APP_CANCEL_CONFIRM, WonderTrade_Text_ConfirmCancel);
+        } else if (choice == 2) {
+            app->allowCustom = app->network.customPreference == WT_CUSTOM_ON;
+            WonderTrade_Show(app, WT_APP_CUSTOM, WonderTrade_Text_CustomExplanation);
         } else WonderTrade_Close(app);
         break;
     }
@@ -817,6 +852,9 @@ static BOOL WonderTrade_Main(ApplicationManager *appMan, int *state)
         if (app->state == WT_APP_CLOSING) return FALSE;
         if (app->network.state == WT_NET_ERROR) {
             WonderTrade_Show(app, WT_APP_ERROR, app->state == WT_APP_CONNECTING ? WonderTrade_Text_ConnectionError : WonderTrade_Text_PingError);
+        } else if (app->network.state == WT_NET_CUSTOM) {
+            app->allowCustom = FALSE;
+            WonderTrade_Show(app, WT_APP_CUSTOM, WonderTrade_Text_CustomExplanation);
         } else if (app->state == WT_APP_CONNECTING && app->network.state == WT_NET_READY) {
             WonderTradeNetwork_Trade(&app->network, -1);
             WonderTrade_Show(app, WT_APP_PINGING, WonderTrade_Text_Pinging);

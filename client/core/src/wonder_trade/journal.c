@@ -67,13 +67,27 @@ static WtJournalLocator GetLocator(const unsigned char *bytes)
     return result;
 }
 
+static int ZeroExceptPreference(const unsigned char *record, size_t first, size_t end)
+{
+    return Zero(record + first, WT_REC_CUSTOM_PREFERENCE - first)
+        && Zero(record + WT_REC_RESERVED_PROGRESS_TAIL, end - WT_REC_RESERVED_PROGRESS_TAIL);
+}
+
+static int EmptyTrade(const unsigned char *record)
+{
+    return ZeroExceptPreference(record, WT_REC_SAVE_ID, WT_REC_ENTROPY_FORMAT)
+        && Zero(record + WT_REC_PENDING_REQUEST, WT_REC_RESERVED - WT_REC_PENDING_REQUEST);
+}
+
 static int LayoutKnown(const unsigned char *record)
 {
     /* Check future formats even when their digest/tag is torn. All these
      * reserved bytes are zero in every supported phase. */
-    return memcmp(record, "DSWJ\1\0", 6) == 0
+    return memcmp(record, "DSWJ", 4) == 0 && record[5] == 0
+        && ((record[4] == 1 && record[WT_REC_CUSTOM_PREFERENCE] == 0)
+            || (record[4] == 2 && record[WT_REC_CUSTOM_PREFERENCE] <= WT_CUSTOM_ON))
         && Get(record + WT_REC_PHASE, 2) <= WT_JOURNAL_RECOVERY_REQUIRED
-        && (Get(record + WT_REC_PHASE, 2) != WT_JOURNAL_EMPTY || (Zero(record + WT_REC_SAVE_ID, WT_REC_ENTROPY_FORMAT - WT_REC_SAVE_ID) && Zero(record + WT_REC_PENDING_REQUEST, WT_REC_RESERVED - WT_REC_PENDING_REQUEST)))
+        && (Get(record + WT_REC_PHASE, 2) != WT_JOURNAL_EMPTY || EmptyTrade(record))
         && Get(record + WT_REC_SIZE, 4) == WT_JOURNAL_RECORD_SIZE && Zero(record + WT_REC_RESERVED_SIZE_TAIL, WT_REC_GENERATION - WT_REC_RESERVED_SIZE_TAIL) && Zero(record + WT_REC_RESERVED_HEADER_TAIL, WT_REC_SAVE_ID - WT_REC_RESERVED_HEADER_TAIL)
         && Zero(record + WT_REC_RESERVED_PROGRESS_TAIL, WT_REC_OPERATION - WT_REC_RESERVED_PROGRESS_TAIL) && Zero(record + WT_REC_RESERVED_TRANSACTION_TAIL, WT_REC_ORIGINAL - WT_REC_RESERVED_TRANSACTION_TAIL) && Zero(record + WT_REC_RESERVED_IMAGES_TAIL, WT_REC_ENTROPY_FORMAT - WT_REC_RESERVED_IMAGES_TAIL)
         && memcmp(record + WT_REC_ENTROPY_FORMAT, "\1\0\40\0", 4) == 0 && Zero(record + WT_REC_RESERVED_ENTROPY_TAIL, WT_REC_PENDING_REQUEST - WT_REC_RESERVED_ENTROPY_TAIL)
@@ -94,6 +108,7 @@ static int RequestValid(const WtJournalEntry *entry, WtJournalHash hash)
         || Get(frame + WT_WIRE_REQUEST_BODY_LENGTH, 2) != (unsigned)length - WT_WIRE_REQUEST_HEADER_SIZE
         || memcmp(frame + WT_WIRE_REQUEST_CREDENTIAL, entry->credential, WT_WIRE_CREDENTIAL_SIZE) != 0) return 0;
     opcode = frame[WT_WIRE_REQUEST_OPERATION];
+    if (frame[WT_WIRE_MAGIC_SIZE - 1] == WT_WIRE_VERSION_CUSTOM && opcode != WT_OP_SUBMIT) return 0;
     if (opcode == WT_OP_ENROLL) {
         return entry->phase == WT_JOURNAL_ENROLLING
             && length >= WT_WIRE_REQUEST_HEADER_SIZE + WT_WIRE_ENROLL_HINTS
@@ -111,12 +126,14 @@ static int RequestValid(const WtJournalEntry *entry, WtJournalHash hash)
         || entry->operationCounter == 0 || entry->operationCounter == UINT64_MAX
         || Get(frame + WT_WIRE_REQUEST_COUNTER, 8) != entry->operationCounter) return 0;
     if (opcode == WT_OP_SUBMIT) {
-        return length == WT_WIRE_REQUEST_HEADER_SIZE + WT_WIRE_SUBMIT_SIZE
+        int custom = frame[WT_WIRE_MAGIC_SIZE - 1] == WT_WIRE_VERSION_CUSTOM;
+        return length == WT_WIRE_REQUEST_HEADER_SIZE + (custom ? WT_WIRE_SUBMIT_CUSTOM_SIZE : WT_WIRE_SUBMIT_SIZE)
             && Get(body + WT_WIRE_SUBMIT_GENERATION, 8) != 0
             && Get(body + WT_WIRE_SUBMIT_GENERATION, 8) <= entry->generation
             && memcmp(body + WT_WIRE_SUBMIT_POKEMON, entry->outgoing, WT_WIRE_PK4_SIZE) == 0
-            && hash(entry->outgoing, WT_WIRE_PK4_SIZE, digest) == 0
-            && memcmp(body + WT_WIRE_SUBMIT_DIGEST, digest, WT_WIRE_DIGEST_SIZE) == 0;
+            && (custom ? body[WT_WIRE_SUBMIT_ALLOW_CUSTOM] <= 1
+                : hash(entry->outgoing, WT_WIRE_PK4_SIZE, digest) == 0
+                    && memcmp(body + WT_WIRE_SUBMIT_DIGEST, digest, WT_WIRE_DIGEST_SIZE) == 0);
     }
     if (opcode == WT_OP_CANCEL) return length == WT_WIRE_REQUEST_HEADER_SIZE + WT_WIRE_TRADE_REQUEST_SIZE
         && !Zero(entry->trade, WT_WIRE_ID_SIZE) && memcmp(body, entry->trade, WT_WIRE_ID_SIZE) == 0;
@@ -138,7 +155,7 @@ static int DigestMatches(const unsigned char *bytes, size_t length, const unsign
 
 static int EntryValid(const WtJournalEntry *entry, WtJournalHash hash)
 {
-    if (entry->phase > WT_JOURNAL_RECOVERY_REQUIRED || Zero(entry->seed, 32)
+    if (entry->phase > WT_JOURNAL_RECOVERY_REQUIRED || entry->customPreference > WT_CUSTOM_ON || Zero(entry->seed, 32)
         || !LocatorValid(entry->source) || !LocatorValid(entry->destination)
         || entry->deliveryKind > 2 || !RequestValid(entry, hash)) return 0;
     if (entry->phase != WT_JOURNAL_EMPTY) {
@@ -182,7 +199,10 @@ int WtJournal_Encode(const WtJournalEntry *entry, WtJournalHash hash, unsigned c
 {
     if (!entry || !hash || !record || !EntryValid(entry, hash)) return -1;
     memset(record, 0, WT_JOURNAL_RECORD_SIZE);
-    memcpy(record, "DSWJ\1\0", 6); Put(record + WT_REC_PHASE, entry->phase, 2);
+    memcpy(record, "DSWJ\1\0", 6);
+    if (entry->customPreference != WT_CUSTOM_UNSET) record[4] = 2;
+    record[WT_REC_CUSTOM_PREFERENCE] = entry->customPreference;
+    Put(record + WT_REC_PHASE, entry->phase, 2);
     Put(record + WT_REC_SIZE, WT_JOURNAL_RECORD_SIZE, 4); Put(record + WT_REC_GENERATION, entry->generation, 8);
     memcpy(record + WT_REC_SAVE_ID, entry->saveID, 16); memcpy(record + WT_REC_CREDENTIAL, entry->credential, 32);
     memcpy(record + WT_REC_ENROLLMENT_ID, entry->enrollmentID, 16);
@@ -203,7 +223,7 @@ int WtJournal_Encode(const WtJournalEntry *entry, WtJournalHash hash, unsigned c
     memcpy(record + WT_REC_INCOMING, entry->incoming, 136);
     memcpy(record + WT_REC_ENTROPY_FORMAT, "\1\0\40\0", 4); memcpy(record + WT_REC_SEED, entry->seed, 32);
     Put(record + WT_REC_PENDING_REQUEST, entry->requestLength, 2); memcpy(record + WT_REC_REQUEST, entry->request, 256);
-    if (entry->phase == WT_JOURNAL_EMPTY && (!Zero(record + WT_REC_SAVE_ID, WT_REC_ENTROPY_FORMAT - WT_REC_SAVE_ID) || !Zero(record + WT_REC_PENDING_REQUEST, WT_REC_RESERVED - WT_REC_PENDING_REQUEST))) return -1;
+    if (entry->phase == WT_JOURNAL_EMPTY && !EmptyTrade(record)) return -1;
     if (entry->phase <= WT_JOURNAL_IDLE && !Zero(record + WT_REC_OPERATION, WT_REC_ENTROPY_FORMAT - WT_REC_OPERATION)) return -1;
     if (hash(record, WT_REC_DIGEST, record + WT_REC_DIGEST) != 0) return -1;
     memcpy(record + WT_REC_COMMIT, "CMIT", 4);
@@ -217,6 +237,8 @@ int WtJournal_Decode(const unsigned char *record, WtJournalHash hash, WtJournalE
     memset(entry, 0, sizeof(*entry));
     if (!LayoutKnown(record) || memcmp(record + WT_REC_COMMIT, "CMIT", 4) != 0
         || hash(record, WT_REC_DIGEST, digest) != 0 || memcmp(digest, record + WT_REC_DIGEST, 32) != 0) return -1;
+    entry->customPreference = record[WT_REC_CUSTOM_PREFERENCE];
+    if (record[4] == 2 && entry->customPreference == WT_CUSTOM_UNSET) return -1;
     entry->phase = (uint16_t)Get(record + WT_REC_PHASE, 2); entry->generation = Get(record + WT_REC_GENERATION, 8);
     memcpy(entry->saveID, record + WT_REC_SAVE_ID, 16); memcpy(entry->credential, record + WT_REC_CREDENTIAL, 32);
     memcpy(entry->enrollmentID, record + WT_REC_ENROLLMENT_ID, 16);
@@ -237,7 +259,7 @@ int WtJournal_Decode(const unsigned char *record, WtJournalHash hash, WtJournalE
     memcpy(entry->incoming, record + WT_REC_INCOMING, 136); memcpy(entry->seed, record + WT_REC_SEED, 32);
     entry->requestLength = (uint16_t)Get(record + WT_REC_PENDING_REQUEST, 2); memcpy(entry->request, record + WT_REC_REQUEST, 256);
     if (!EntryValid(entry, hash) || (entry->phase == WT_JOURNAL_EMPTY
-        && (!Zero(record + WT_REC_SAVE_ID, WT_REC_ENTROPY_FORMAT - WT_REC_SAVE_ID) || !Zero(record + WT_REC_PENDING_REQUEST, WT_REC_RESERVED - WT_REC_PENDING_REQUEST)))
+        && !EmptyTrade(record))
         || (entry->phase <= WT_JOURNAL_IDLE && !Zero(record + WT_REC_OPERATION, WT_REC_ENTROPY_FORMAT - WT_REC_OPERATION))) {
         memset(entry, 0, sizeof(*entry));
         return -1;
@@ -335,7 +357,7 @@ static int InitialPacketKnown(const unsigned char *record, int allowClear)
 static int InitialEnrollment(const unsigned char *record)
 {
     return Get(record + WT_REC_PHASE, 2) == WT_JOURNAL_ENROLLING && Zero(record + WT_REC_SAVE_ID, 16)
-        && Get(record + WT_REC_NEXT_COUNTER, 8) <= 1 && Zero(record + WT_REC_EVENT_CURSOR, WT_REC_OPERATION - WT_REC_EVENT_CURSOR) && Zero(record + WT_REC_OPERATION, WT_REC_ENTROPY_FORMAT - WT_REC_OPERATION)
+        && Get(record + WT_REC_NEXT_COUNTER, 8) <= 1 && ZeroExceptPreference(record, WT_REC_EVENT_CURSOR, WT_REC_OPERATION) && Zero(record + WT_REC_OPERATION, WT_REC_ENTROPY_FORMAT - WT_REC_OPERATION)
         && InitialPacketKnown(record, 0);
 }
 
@@ -350,19 +372,19 @@ static int TornIdentityKnown(const unsigned char *partial, const unsigned char *
     if (memcmp(partial + WT_REC_CREDENTIAL, complete + WT_REC_CREDENTIAL, WT_REC_NEXT_COUNTER - WT_REC_CREDENTIAL) != 0
         && !(partialPhase == WT_JOURNAL_ENROLLING && completePhase == WT_JOURNAL_ENROLLING
             && PrefixAndZeros(partial + WT_REC_CREDENTIAL, complete + WT_REC_CREDENTIAL, WT_REC_NEXT_COUNTER - WT_REC_CREDENTIAL))) return 0;
-    if (partialPhase <= WT_JOURNAL_IDLE && Get(complete + WT_REC_NEXT_COUNTER, 8) == 1 && Zero(complete + WT_REC_EVENT_CURSOR, WT_REC_OPERATION - WT_REC_EVENT_CURSOR)
+    if (partialPhase <= WT_JOURNAL_IDLE && Get(complete + WT_REC_NEXT_COUNTER, 8) == 1 && ZeroExceptPreference(complete, WT_REC_EVENT_CURSOR, WT_REC_OPERATION)
         && (completePhase == WT_JOURNAL_ENROLLING || completePhase == WT_JOURNAL_IDLE)
         && (Get(partial + WT_REC_NEXT_COUNTER, 8) > 1
             /* The first Reconcile after enrollment moves only the cursor, past
              * ENROLLED. The valid enrolled record stays selected and the server
              * replays the event; nothing else may have moved. */
             || (partialPhase == WT_JOURNAL_IDLE && completePhase == WT_JOURNAL_IDLE
-                ? Get(partial + WT_REC_EVENT_CURSOR, 8) > 1 || !Zero(partial + WT_REC_LAST_RECEIPT, WT_REC_OPERATION - WT_REC_LAST_RECEIPT)
-                : !Zero(partial + WT_REC_EVENT_CURSOR, WT_REC_OPERATION - WT_REC_EVENT_CURSOR))
+                ? Get(partial + WT_REC_EVENT_CURSOR, 8) > 1 || !ZeroExceptPreference(partial, WT_REC_LAST_RECEIPT, WT_REC_OPERATION)
+                : !ZeroExceptPreference(partial, WT_REC_EVENT_CURSOR, WT_REC_OPERATION))
             || !Zero(partial + WT_REC_OPERATION, WT_REC_ENTROPY_FORMAT - WT_REC_OPERATION)
             || !InitialPacketKnown(partial, 1))) return 0;
     if (Zero(complete + WT_REC_SAVE_ID, 16)) return partialPhase <= WT_JOURNAL_IDLE
-        && Get(partial + WT_REC_NEXT_COUNTER, 8) <= 1 && Zero(partial + WT_REC_EVENT_CURSOR, WT_REC_OPERATION - WT_REC_EVENT_CURSOR) && Zero(partial + WT_REC_OPERATION, WT_REC_ENTROPY_FORMAT - WT_REC_OPERATION)
+        && Get(partial + WT_REC_NEXT_COUNTER, 8) <= 1 && ZeroExceptPreference(partial, WT_REC_EVENT_CURSOR, WT_REC_OPERATION) && Zero(partial + WT_REC_OPERATION, WT_REC_ENTROPY_FORMAT - WT_REC_OPERATION)
         && (PrefixAndZeros(partial + WT_REC_PENDING_REQUEST, complete + WT_REC_PENDING_REQUEST, WT_REC_RESERVED - WT_REC_PENDING_REQUEST)
             || ZerosAndSuffix(partial + WT_REC_PENDING_REQUEST, complete + WT_REC_PENDING_REQUEST, WT_REC_RESERVED - WT_REC_PENDING_REQUEST));
     if (memcmp(partial + WT_REC_SAVE_ID, complete + WT_REC_SAVE_ID, 16) == 0) return 1;
@@ -388,12 +410,13 @@ static int Fencing(const unsigned char *before, const unsigned char *after)
         && Get(after + WT_REC_OPERATION_COUNTER, 8) == counter
         && memcmp(after + WT_REC_OPERATION, after + WT_REC_REQUEST + WT_WIRE_REQUEST_ID, 16) == 0
         && memcmp(before + WT_REC_NEXT_COUNTER, after + WT_REC_NEXT_COUNTER,
-            WT_REC_RESERVED_PROGRESS_TAIL - WT_REC_NEXT_COUNTER) == 0;
+            WT_REC_CUSTOM_PREFERENCE - WT_REC_NEXT_COUNTER) == 0;
 }
 #endif
 
 static int Follows(const unsigned char *before, const unsigned char *after)
 {
+    if (after[4] < before[4]) return 0;
     if ((Get(before + 6, 2) == WT_JOURNAL_EMPTY && Get(after + 6, 2) > WT_JOURNAL_ENROLLING)
         || (Get(before + 6, 2) == WT_JOURNAL_ENROLLING && Get(after + 6, 2) != WT_JOURNAL_ENROLLING
             && Get(after + 6, 2) != WT_JOURNAL_IDLE)) return 0;

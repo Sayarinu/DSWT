@@ -40,7 +40,7 @@ typedef char WtWideCharCheck[sizeof(L"a"[0]) == 2 ? 1 : -1];
 /* The overlays the Global Trade Station keeps loaded around the animation (ov135/worldtrade.c). */
 #define WT_TRADE_OVERLAY_A 67
 #define WT_TRADE_OVERLAY_B 114
-#define MAX_ACTIONS 3
+#define MAX_ACTIONS WT_GEN5_MAX_BUTTONS
 /* The BGs: on the upper screen the windows, the station's title bar and its
  * grid; on the lower screen the buttons and the grid. */
 #define BG_TEXT 0
@@ -88,6 +88,7 @@ enum WtAppState {
     WT_APP_CONNECTING,
     WT_APP_PINGING,
     WT_APP_MENU,
+    WT_APP_CUSTOM,
     WT_APP_PICKER_FADE,
     WT_APP_PICKER,
     WT_APP_CONFIRM,
@@ -107,6 +108,7 @@ enum WtAppState {
 
 struct WtApp {
     WonderTradeNetwork network;
+    BOOL allowCustom;
     WtGame game;
     /* The screen, from WT_SCREEN_HEAPID; font is NULL while it is closed. */
     struct GfFont *font;
@@ -302,7 +304,13 @@ static int Actions(const WtApp *app, int labels[MAX_ACTIONS])
     case WT_APP_MENU:
         labels[0] = app->network.tradePhase == WT_JOURNAL_IDLE ? WT_TEXT_TRADE : WT_TEXT_COLLECT;
         labels[1] = app->network.tradePhase == WT_JOURNAL_IDLE ? WT_TEXT_INFO : WT_TEXT_CANCEL_OFFER;
-        labels[2] = WT_TEXT_EXIT;
+        labels[2] = WT_TEXT_CUSTOM_SETTINGS;
+        labels[3] = WT_TEXT_EXIT;
+        return 4;
+    case WT_APP_CUSTOM:
+        labels[0] = app->allowCustom ? WT_TEXT_CUSTOM_ON : WT_TEXT_CUSTOM_OFF;
+        labels[1] = WT_TEXT_CONFIRM_ACTION;
+        labels[2] = WT_TEXT_BACK;
         return 3;
     case WT_APP_CONFIRM: case WT_APP_COLLECT_CONFIRM: case WT_APP_CANCEL_CONFIRM:
         labels[0] = WT_TEXT_CONFIRM_ACTION;
@@ -415,6 +423,11 @@ static void Draw(WtApp *app)
 
 static void Show(WtApp *app, int state, int message)
 {
+    if (state == WT_APP_MENU && app->network.customPreference == WT_CUSTOM_UNSET) {
+        app->allowCustom = FALSE;
+        state = WT_APP_CUSTOM;
+        message = WT_TEXT_CUSTOM_EXPLANATION;
+    }
     app->state = state;
     app->message = message;
     Draw(app);
@@ -453,6 +466,10 @@ static void Connect(WtApp *app)
 
 static void Back(WtApp *app)
 {
+    if (app->state == WT_APP_CUSTOM && app->network.customPreference != WT_CUSTOM_UNSET) {
+        Show(app, WT_APP_MENU, app->network.tradePhase == WT_JOURNAL_IDLE ? WT_TEXT_CHOOSE : WT_TEXT_QUEUED);
+        return;
+    }
     if (app->state == WT_APP_CONFIRM) {
         app->selectedSlot = -1;
         Show(app, WT_APP_MENU, WT_TEXT_CHOOSE);
@@ -559,6 +576,15 @@ static void Activate(WtApp *app, int choice)
             Show(app, WT_APP_RESTART, WT_TEXT_DISCONNECTING);
         } else Close(app);
         break;
+    case WT_APP_CUSTOM:
+        if (choice == 0) {
+            app->allowCustom = !app->allowCustom;
+            Show(app, WT_APP_CUSTOM, WT_TEXT_CUSTOM_EXPLANATION);
+        } else if (choice == 1) {
+            WonderTradeNetwork_SetCustom(&app->network, app->allowCustom);
+            Show(app, app->network.wirelessStarted ? WT_APP_PINGING : WT_APP_CONNECTING, WT_TEXT_CHECKING_SAVE);
+        } else Back(app);
+        break;
     case WT_APP_MENU:
         if (choice == 0) {
             if (app->network.tradePhase == WT_JOURNAL_IDLE) Picker_Start(app);
@@ -566,6 +592,9 @@ static void Activate(WtApp *app, int choice)
         } else if (choice == 1) {
             if (app->network.tradePhase == WT_JOURNAL_IDLE) Show(app, WT_APP_MESSAGE, WT_TEXT_EXPLANATION);
             else Show(app, WT_APP_CANCEL_CONFIRM, WT_TEXT_CONFIRM_CANCEL);
+        } else if (choice == 2) {
+            app->allowCustom = app->network.customPreference == WT_CUSTOM_ON;
+            Show(app, WT_APP_CUSTOM, WT_TEXT_CUSTOM_EXPLANATION);
         } else Close(app);
         break;
     }
@@ -778,6 +807,9 @@ BOOL WtApp_Update(WtApp *app)
         if (app->state == WT_APP_CLOSING) return FALSE;
         if (app->network.state == WT_NET_ERROR) {
             Show(app, WT_APP_ERROR, app->state == WT_APP_CONNECTING ? WT_TEXT_CONNECTION_ERROR : WT_TEXT_PING_ERROR);
+        } else if (app->network.state == WT_NET_CUSTOM) {
+            app->allowCustom = FALSE;
+            Show(app, WT_APP_CUSTOM, WT_TEXT_CUSTOM_EXPLANATION);
         } else if (app->state == WT_APP_CONNECTING && app->network.state == WT_NET_READY) {
             WonderTradeNetwork_Trade(&app->network, -1);
             Show(app, WT_APP_PINGING, WT_TEXT_PINGING);

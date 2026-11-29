@@ -12,7 +12,7 @@ namespace dswt::server {
 
 inline constexpr auto kMaximumLegalityTimeout = std::chrono::milliseconds(1500);
 
-enum class LegalityVerdict { Legal, Illegal, Unavailable };
+enum class LegalityVerdict { Legal, Custom, Illegal, Unavailable };
 
 // Bits of LegalityDecision::destinations: the games able to hold the Pokémon.
 // A game family's bit is 1 << (family - 1); see game_variant.h.
@@ -42,7 +42,7 @@ inline constexpr const char *kInappropriateName = "INAPPROPRIATE_NAME";
 struct LegalityDecision {
   LegalityVerdict verdict = LegalityVerdict::Unavailable;
   std::vector<std::string> reasons;
-  // Non-zero only for Legal. Zero never means "all games".
+  // Non-zero only for Legal and Custom. Zero never means "all games".
   std::uint32_t destinations = 0;
 };
 

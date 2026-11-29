@@ -119,7 +119,9 @@ public sealed class WorkerRunner : IDisposable
             if (reply.PolicyVersion != Policy.Version || reply.Format != format ||
                 !reply.Sha256.Span.SequenceEqual(SHA256.HashData(payload)) ||
                 reply.Legal != (reply.ReasonCodes.Count == 0) || reply.ReasonCodes.Count > MaxReasonCodes ||
-                reply.Legal != (reply.Destinations != 0) || (reply.Destinations & ~allowed) != 0 ||
+                (reply.Legal && reply.CustomCompatible) ||
+                (reply.Legal || reply.CustomCompatible) != (reply.Destinations != 0) ||
+                (reply.Destinations & ~allowed) != 0 ||
                 reply.ReasonCodes.Any(r => r.Length is 0 or > MaxReasonCodeLength || r.Any(c => c is not (>= 'A' and <= 'Z' or '_'))))
                 throw new InvalidOperationException();
             reusable = worker.Uses < MaxUses;

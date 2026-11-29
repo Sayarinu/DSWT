@@ -38,6 +38,7 @@
 !server/migrations/0006_offer_screenings.sql
 !server/migrations/0007_refusals.sql
 !server/migrations/0008_gen5_families.sql
+!server/migrations/0009_custom_offers.sql
 !server/proto/connectivity.proto
 !server/proto/trade.proto
 !server/src/admission.cpp

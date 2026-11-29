@@ -1,3 +1,4 @@
+#include <cmath>
 #include "hex_digits.h"
 #include "dswt/server/wire_layout.h"
 #include "dswt/server/telemetry.h"
@@ -197,6 +198,25 @@ std::string Telemetry::Render() const {
                               std::pair{"oldest_delivery_age_seconds", std::pair{ledger_.oldest_delivery_seconds, ledger_.unknown_delivery_ages}}}) {
       output << "# TYPE dswt_" << value.first << " gauge\ndswt_" << value.first << ' ';
       if (!ledger_.up || value.second.second) output << "NaN\n"; else output << value.second.first << '\n';
+    }
+    output << "# TYPE dswt_submit_refusals_total counter\n";
+    for (const char *metric : {"queued_offers", "pending_deliveries", "oldest_queue_age_seconds", "oldest_delivery_age_seconds"})
+      output << "# TYPE dswt_" << metric << "_by_mode gauge\n";
+    for (bool gen5 : {false, true}) {
+      for (bool custom : {false, true}) {
+        const std::string labels = std::string("{generation=\"") + (gen5 ? "5" : "4") +
+            "\",mode=\"" + (custom ? "custom" : "strict") + "\"}";
+        output << "dswt_submit_refusals_total" << labels << ' ' << submit_refusals_[gen5][custom].load() << '\n';
+        const auto &mode = ledger_.modes[gen5][custom];
+        for (const auto &value : {std::pair{"queued_offers", static_cast<double>(mode.queued)},
+            std::pair{"pending_deliveries", static_cast<double>(mode.pending)},
+            std::pair{"oldest_queue_age_seconds", mode.oldest_queue_seconds},
+            std::pair{"oldest_delivery_age_seconds", mode.oldest_delivery_seconds}}) {
+          output << "dswt_" << value.first << "_by_mode" << labels << ' ';
+          if (!ledger_.mode_metrics_up || std::isnan(value.second)) output << "NaN\n";
+          else output << value.second << '\n';
+        }
+      }
     }
   }
   return output.str();

@@ -18,6 +18,7 @@ inline constexpr unsigned char kVersionServerReturns = 2;
 // ILLEGAL_POKEMON reply to Submit, or the Collect of an offer the server handed
 // back, says why. It is zero in every other reply.
 inline constexpr unsigned char kVersionRefusalReason = 3;
+inline constexpr unsigned char kVersionCustom = 4;
 
 // Operations
 inline constexpr unsigned char kEnroll = 1, kSubmit = 2, kStatus = 3, kCancel = 4, kCollect = 5, kAcknowledge = 6, kReconcile = 7;
@@ -61,6 +62,8 @@ inline constexpr std::size_t kSubmitGeneration = 0;
 inline constexpr std::size_t kSubmitPokemon = 8;
 inline constexpr std::size_t kSubmitDigest = 144;
 inline constexpr std::size_t kSubmitSize = 176;
+inline constexpr std::size_t kSubmitAllowCustom = 144;
+inline constexpr std::size_t kSubmitCustomSize = 145;
 
 // Status, Cancel and Collect request body: trade ID
 inline constexpr std::size_t kTradeRequestSize = 16;

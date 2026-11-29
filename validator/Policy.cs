@@ -22,7 +22,7 @@ public enum Destination : uint
 public static class Policy
 {
     // Bump for changes to the adapter, core, resources or parsing settings.
-    public const string Version = "pkhex-26.08.26-74b88906-dswt5";
+    public const string Version = "pkhex-26.08.26-74b88906-dswt6";
     // PK4 and PK5 stored structures are both 136 bytes.
     public const int PayloadSize = 136;
     public const Destination Gen4Destinations = Destination.DP | Destination.Pt | Destination.HGSS;
@@ -80,6 +80,9 @@ public static class Policy
         if (IsUntradable(pk) || !GamesFor(format).Any(game => FormFits(game.Save, pk)))
             return Reject("INCOMPATIBLE_FORM");
         var destinations = Destinations(pk);
+        if (destinations == Destination.None)
+            return Reject("INCOMPATIBLE_GAME");
+        bool safe = SafeValues(pk);
 
         ParseSettings.Initialize(new LegalitySettings());
         // Names are a content rule checked below, never legality: Gen IV names predate
@@ -102,13 +105,12 @@ public static class Policy
             return Reject("INCOMPATIBLE_FORM");
         // Another player sees these names, so they follow the newest games' online rules.
         var inappropriate = HasInappropriateName(pk);
+        if (analysis.Valid && !safe)
+            return Reject("ILLEGAL_DATA");
         if (analysis.Valid && inappropriate)
             return Reject("INAPPROPRIATE_NAME");
         if (analysis.Valid)
         {
-            // Legal, but no save of its format (DP, Pt, HGSS or BW, B2W2) can hold it.
-            if (destinations == Destination.None)
-                return Reject("INCOMPATIBLE_GAME");
             reply.Legal = true;
             reply.Destinations = (uint)destinations;
             return reply;
@@ -130,9 +132,51 @@ public static class Policy
             reasons.Add("ILLEGAL_MOVES");
         if (reasons.Count == 0)
             reasons.Add("ILLEGAL_DATA");
+        if (!safe)
+            reasons.Add("ILLEGAL_DATA");
+        if (safe && !inappropriate && analysis.Results.Where(r => !r.Valid).All(CustomException)
+            && CustomLearnset(analysis.Info.Moves) && MoveResult.AllValid(analysis.Info.Relearn))
+        {
+            reply.CustomCompatible = true;
+            reply.Destinations = (uint)destinations;
+        }
         reply.ReasonCodes.AddRange(reasons);
         return reply;
     }
+
+    private static bool CustomException(CheckResult check) => check.Result switch
+    {
+        LegalityCheckResultCode.EncInvalid or LegalityCheckResultCode.EncCondition
+            or LegalityCheckResultCode.EncTypeMismatch or LegalityCheckResultCode.EncGiftNotFound
+            or LegalityCheckResultCode.EvoInvalid
+            or LegalityCheckResultCode.AbilityMismatch or LegalityCheckResultCode.AbilityUnexpected => true,
+        _ => false,
+    };
+
+    private static bool CustomLearnset(ReadOnlySpan<MoveResult> moves)
+    {
+        foreach (var move in moves)
+            if (!move.Valid && move.Info.Method is not (LearnMethod.Unobtainable or LearnMethod.UnobtainableExpect))
+                return false;
+        return true;
+    }
+
+    private static bool SafeMove(PKM pk, ushort move, int pp, int ups)
+    {
+        if (move == 0)
+            return pp == 0 && ups == 0;
+        return move <= pk.MaxMoveID && MoveInfo.GetPP(pk.Context, move) != 0
+            && ups is >= 0 and <= 3 && pp >= 0 && pp <= pk.GetMovePP(move, ups);
+    }
+
+    private static bool SafeValues(PKM pk) =>
+        pk.Ability > 0 && pk.Ability <= pk.MaxAbilityID && (int)pk.Nature < 25 && pk.Gender <= 2
+        && pk.MetLevel <= 100 && pk.EXP <= Experience.GetEXP(100, pk.PersonalInfo.EXPGrowth)
+        && pk.EV_HP + pk.EV_ATK + pk.EV_DEF + pk.EV_SPE + pk.EV_SPA + pk.EV_SPD <= 510
+        && SafeMove(pk, pk.Move1, pk.Move1_PP, pk.Move1_PPUps)
+        && SafeMove(pk, pk.Move2, pk.Move2_PP, pk.Move2_PPUps)
+        && SafeMove(pk, pk.Move3, pk.Move3_PP, pk.Move3_PPUps)
+        && SafeMove(pk, pk.Move4, pk.Move4_PP, pk.Move4_PPUps);
 
     // The Nintendo Switch word list (WordFilterNX), the newest games' online name rules,
     // checks the nickname when the player gave one and the original trainer's name.

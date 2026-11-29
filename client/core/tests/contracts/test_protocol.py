@@ -45,6 +45,15 @@ class WireTests(unittest.TestCase):
         self.assertEqual(wire.encode_request(self.request()), current)
         self.assertEqual(wire.decode_request(current), self.request())
 
+    def test_custom_submit_has_an_explicit_boolean(self):
+        body = struct.pack("<Q136sB", 1, bytes(136), 1)
+        request = self.request(wire.Operation.SUBMIT, payload=body, version=wire.VERSION_CUSTOM)
+        packet = wire.encode_request(request)
+        self.assertEqual(len(packet), 225)
+        self.assertEqual(wire.decode_request(packet), request)
+        with self.assertRaises(ValueError):
+            wire.decode_request(packet[:-1] + b"\x02")
+
     def test_all_operations_round_trip(self):
         for operation in wire.Operation:
             with self.subTest(operation=operation):
