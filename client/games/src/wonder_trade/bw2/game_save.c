@@ -159,6 +159,9 @@ int WtGame_Checkpoint(WtGame *game)
 {
     Image image;
     unsigned char digest[32];
+    /* The game's save clears the new-game intro save's mark before it writes
+     * (SaveControl_StartSave); clearing it first keeps it out of the hash. */
+    TrainerDataSave_ClearIntroSave(game->save);
     if (Open(game, &image) != 0 || Hash(&image, image.data, digest) != 0) return -1;
     return SaveBoth(game, &image, digest);
 }

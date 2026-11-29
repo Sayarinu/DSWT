@@ -221,6 +221,7 @@ u32 SAVEDATA_GetTableMax(struct SaveDataTable *table);
 
 int SYSTEM_DATA_IsMarked(void *save, u32 index);
 void SYSTEM_DATA_ClearMark(void *save, u32 index);
+void SYSTEM_DATA_ClearActive(void *save);
 struct MusicalSave *MUSICAL_SAVE_GetFromSave(struct SaveControl *save);
 void MUSICAL_SAVE_SetHasDistData(struct MusicalSave *musical, u8 has);
 
