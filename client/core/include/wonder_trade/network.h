@@ -41,6 +41,7 @@ typedef struct WonderTradeNetwork {
     BOOL driverStopping;
     BOOL requestStarted;
     BOOL timedOut;
+    BOOL visitSupported;
     WtWireReply reply;
     unsigned tradePhase;
     BOOL canLeave;
