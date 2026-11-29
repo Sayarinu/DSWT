@@ -17,8 +17,10 @@
  * valid, and a reply repeats its request's version. */
 #define WT_WIRE_VERSION_SERVER_RETURNS 2
 #define WT_WIRE_VERSION_REFUSAL_REASON 3
+/* Version 4 Submit carries consent in place of the redundant payload digest. */
+#define WT_WIRE_VERSION_CUSTOM 4
 #define WT_WIRE_KNOWN_VERSION(frame) ((memcmp((frame), WT_WIRE_MAGIC, WT_WIRE_MAGIC_SIZE - 1) == 0 \
-    && (frame)[WT_WIRE_MAGIC_SIZE - 1] >= 1 && (frame)[WT_WIRE_MAGIC_SIZE - 1] <= WT_WIRE_VERSION_REFUSAL_REASON))
+    && (frame)[WT_WIRE_MAGIC_SIZE - 1] >= 1 && (frame)[WT_WIRE_MAGIC_SIZE - 1] <= WT_WIRE_VERSION_CUSTOM))
 #define WT_WIRE_ID_SIZE 16
 #define WT_WIRE_DIGEST_SIZE 32
 #define WT_WIRE_CREDENTIAL_SIZE 32
@@ -54,6 +56,8 @@
 #define WT_WIRE_SUBMIT_POKEMON 8
 #define WT_WIRE_SUBMIT_DIGEST 144
 #define WT_WIRE_SUBMIT_SIZE 176
+#define WT_WIRE_SUBMIT_ALLOW_CUSTOM 144
+#define WT_WIRE_SUBMIT_CUSTOM_SIZE 145
 
 /* Status, Cancel and Collect request body: trade ID */
 #define WT_WIRE_TRADE_REQUEST_SIZE 16

@@ -36,7 +36,7 @@ void CheckReply(ValidateReply reply, byte[] data, PokemonFormat format = Pokemon
     Require(reply.ReasonCodes.Count <= 8 && reply.ReasonCodes.All(r => r.Length is > 0 and <= 32 && r.All(c => c is >= 'A' and <= 'Z' or '_')), "reason bounds");
     Require(reply.Legal == (reply.ReasonCodes.Count == 0), "ambiguous verdict");
     // Gen IV and Gen V are separate pools: a reply never carries the other format's bits.
-    Require(reply.Legal == (reply.Destinations != 0) && (reply.Destinations & ~(uint)Policy.DestinationsFor(format)) == 0, "destination bounds");
+    Require((reply.Legal || reply.CustomCompatible) == (reply.Destinations != 0) && (reply.Destinations & ~(uint)Policy.DestinationsFor(format)) == 0, "destination bounds");
 }
 byte[] Canonical(PK4 pk)
 {
@@ -287,6 +287,23 @@ foreach (var fixture in illegal)
         return Task.CompletedTask;
     });
 
+await Test("Gen IV custom learnset and ability keep the valid destinations", () =>
+{
+    foreach (var data in new[] {
+        Mutate(good, pk => { pk.Move1 = (ushort)Move.RoarofTime; pk.Move1_PP = 5; }),
+        Mutate(good, pk => pk.Ability = (byte)Ability.Intimidate),
+    })
+    {
+        var reply = Policy.Analyze(data);
+        CheckReply(reply, data);
+        Require(!reply.Legal && reply.CustomCompatible && reply.Destinations == (uint)Policy.Gen4Destinations,
+            "expected a custom-compatible offer: " + string.Join(',', reply.ReasonCodes));
+    }
+    var mixed = Mutate(good, pk => { pk.Move1 = (ushort)Move.RoarofTime; pk.Move1_PP = 5; pk.IV32 ^= 0x3FFFFFFF; });
+    Require(!Policy.Analyze(mixed).CustomCompatible, "custom moves must not mask an independent RNG failure");
+    return Task.CompletedTask;
+});
+
 // Gen V: synthetic Black 2/White 2 and Black/White trainers and generated
 // encounters only, as for Gen IV.
 var trainer5 = new SimpleTrainerInfo(GameVersion.B2) { OT = "VALIDATOR", TID16 = 12345, SID16 = 54321, Language = 2, Gender = 0 };
@@ -330,6 +347,27 @@ void Nickname5(PK5 pk, string name)
     pk.IsNicknamed = true;
 }
 Destination DestinationsOf5(byte[] data, Action<PK5> change) => Policy.Destinations(new PK5(Mutate5(data, change)));
+
+await Test("Gen V randomized Regigigas starter requires custom consent", () =>
+{
+    var encounter = EncounterMovesetGenerator.GenerateEncounters(new PK5 { Species = (ushort)Species.Snivy },
+        trainerBW, ReadOnlyMemory<ushort>.Empty, [GameVersion.B])
+        .OfType<EncounterStatic5>().First(e => e.LevelMin == 5 && !e.IsEgg);
+    var pk = (PK5)encounter.ConvertToPKM(trainerBW);
+    Require(Policy.Analyze(Pk5, Canonical5(pk)).Legal, "ordinary starter control");
+    pk.Species = (ushort)Species.Regigigas;
+    pk.Gender = 2;
+    pk.EXP = Experience.GetEXP(5, pk.PersonalInfo.EXPGrowth);
+    pk.NicknameTrash.Clear();
+    pk.Nickname = SpeciesName.GetSpeciesName(pk.Species, pk.Language);
+    pk.RefreshAbility(0);
+    var data = Canonical5(pk);
+    var reply = Policy.Analyze(Pk5, data);
+    CheckReply(reply, data, Pk5);
+    Require(!reply.Legal && reply.CustomCompatible && reply.Destinations == (uint)Policy.Gen5Destinations,
+        "randomized starter failed custom checks: " + string.Join(',', reply.ReasonCodes));
+    return Task.CompletedTask;
+});
 
 await Test("legal Gen V wild encounters fit Black/White and Black 2/White 2", () =>
 {
@@ -436,6 +474,30 @@ foreach (var fixture in illegal5)
             $"missing expected reason {fixture.Reason}: {string.Join(',', reply.ReasonCodes)}");
         return Task.CompletedTask;
     });
+
+await Test("Gen V custom encounter and learnset pass only with safe values", () =>
+{
+    var data = Mutate5(wild5, pk => {
+        pk.MetLevel = 1;
+        pk.Move1 = (ushort)Move.BlueFlare;
+        pk.Move1_PP = 5;
+    });
+    var reply = Policy.Analyze(Pk5, data);
+    CheckReply(reply, data, Pk5);
+    Require(!reply.Legal && reply.CustomCompatible && reply.Destinations == (uint)Policy.Gen5Destinations,
+        "expected a custom-compatible offer: " + string.Join(',', reply.ReasonCodes));
+    foreach (var unsafeData in new[] {
+        Mutate5(data, pk => pk.Move1 = 600),
+        Mutate5(data, pk => pk.Move1_PPUps = 4),
+        Mutate5(data, pk => pk.EXP = uint.MaxValue),
+        Mutate5(data, pk => pk.Ability = 255),
+        Mutate5(data, pk => pk.Nature = (Nature)255),
+        Mutate5(data, pk => { pk.EV_HP = 255; pk.EV_ATK = 255; pk.EV_DEF = 255; }),
+        Mutate5(data, pk => Nickname5(pk, "SHIT")),
+    })
+        Require(!Policy.Analyze(Pk5, unsafeData).CustomCompatible, "unsafe or moderated custom payload was accepted");
+    return Task.CompletedTask;
+});
 
 await Test("malformed Gen V structures fail without repair", () =>
 {
@@ -704,6 +766,11 @@ await Test("actual internal gRPC payload verdict deadline and size contract", as
     reply = await client.ValidateAsync(Request(wild5, Pk5), deadline: DateTime.UtcNow.AddSeconds(2));
     CheckReply(reply, wild5, Pk5);
     Require(reply.Legal && reply.Destinations == (uint)Policy.Gen5Destinations, "gRPC rejected legal PK5 payload");
+    var customMove = Mutate(good, pk => { pk.Move1 = (ushort)Move.RoarofTime; pk.Move1_PP = 5; });
+    reply = await client.ValidateAsync(Request(customMove), deadline: DateTime.UtcNow.AddSeconds(2));
+    CheckReply(reply, customMove);
+    Require(reply.CustomCompatible && !reply.Legal && reply.Destinations == (uint)Policy.Gen4Destinations,
+        "gRPC worker rejected a custom-compatible learnset");
     await ExpectStatus(async () => await client.ValidateAsync(Request(good, (PokemonFormat)2)), StatusCode.InvalidArgument);
     var wrongHash = Request(good);
     wrongHash.Pokemon.Sha256 = ByteString.CopyFrom(new byte[32]);

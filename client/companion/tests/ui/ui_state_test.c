@@ -1071,11 +1071,47 @@ static void TestWifiAfterAFailedConnection(void)
     sWithWifi = 0;
 }
 
+static int sStoredCustom;
+static int StoreCustom(void *context, int allow)
+{
+    assert(context == &sFake);
+    sStoredCustom = allow;
+    return 0;
+}
+
+static void TestCustomPreference(void)
+{
+    sWithWifi = 1;
+    CpUiModel *model = Reset();
+    model->storeCustom = StoreCustom;
+    CpUi_Start(&sUi, model);
+    Frame();
+    Expect(CP_UI_CUSTOM, WonderTrade_Text_CustomExplanation);
+    ExpectActions(2, WonderTrade_Text_CustomOff, WonderTrade_Text_ConfirmAction, 0);
+    Press(CP_UI_KEY_B);
+    Expect(CP_UI_CUSTOM, WonderTrade_Text_CustomExplanation);
+    Press(CP_UI_KEY_A);
+    ExpectActions(2, WonderTrade_Text_CustomOn, WonderTrade_Text_ConfirmAction, 0);
+    Press(CP_UI_KEY_DOWN);
+    Press(CP_UI_KEY_A);
+    assert(sStoredCustom == 1 && model->customPreference == WT_CUSTOM_ON);
+    assert(CpUi_SourceRows(model) == 5);
+    Tap(CP_SOURCE_LEFT + 2, CP_SOURCE_TOP + 3 * CP_SOURCE_COMPACT_STEP + 2);
+    Expect(CP_UI_CUSTOM, WonderTrade_Text_CustomExplanation);
+    ExpectActions(3, WonderTrade_Text_CustomOn, WonderTrade_Text_ConfirmAction, WonderTrade_Text_Back);
+    Press(CP_UI_KEY_A);
+    Press(CP_UI_KEY_DOWN);
+    Press(CP_UI_KEY_A);
+    assert(sStoredCustom == 0 && model->customPreference == WT_CUSTOM_OFF);
+    sWithWifi = 0;
+}
+
 int main(void)
 {
     TestSaveCursorSurvivesThePicker();
     TestBootAndSaves();
     TestLanguageGrid();
+    TestCustomPreference();
     TestUpperGameList();
     TestTouchExitFromList();
     TestRecovery();

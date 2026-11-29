@@ -49,6 +49,7 @@ class WireLayoutTests(unittest.TestCase):
         self.assertEqual(server["kMaxPacket"], wire.MAX_PACKET)
         self.assertEqual(client["VERSION_SERVER_RETURNS"], wire.VERSION_SERVER_RETURNS)
         self.assertEqual(client["VERSION_REFUSAL_REASON"], wire.VERSION_REFUSAL_REASON)
+        self.assertEqual(client["VERSION_CUSTOM"], wire.VERSION_CUSTOM)
         magic = '"WTDS\\1"'
         self.assertIn(f"#define WT_WIRE_MAGIC {magic}", (ROOT / "client/core/include/wonder_trade/wire_layout.h").read_text())
         self.assertIn(f"kMagic{{{magic}, 5}}", (ROOT / "server/include/dswt/server/wire_layout.h").read_text())
@@ -72,6 +73,8 @@ class WireLayoutTests(unittest.TestCase):
 
         submit = offsets("<Q136s32s", ["GENERATION", "POKEMON", "DIGEST"])
         self.assertEqual({k: c["SUBMIT_" + k] for k in submit}, submit)
+        custom = offsets("<Q136sB", ["GENERATION", "POKEMON", "ALLOW_CUSTOM"])
+        self.assertEqual({k: c["SUBMIT_" + ("CUSTOM_SIZE" if k == "SIZE" else k)] for k in custom}, custom)
         ack = offsets("<16s16s32s32sQ", ["TRADE", "RECEIPT", "DELIVERED_DIGEST", "APPLIED_DIGEST", "GENERATION"])
         self.assertEqual({k: c["ACK_" + k] for k in ack}, ack)
         reconcile = offsets("<QB", ["AFTER", "LIMIT"])

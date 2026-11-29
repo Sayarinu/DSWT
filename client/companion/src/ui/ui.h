@@ -35,7 +35,7 @@ typedef enum CpUiState {
     CP_UI_WIFI_FAILED,   /* why the network could not be joined, with a support code */
     CP_UI_WIFI_FORGET,   /* "Forget ...?" */
     CP_UI_WIFI_FORGET_FAILED, /* wifi.cfg could not be deleted: Retry, with a support code */
-    CP_UI_LANGUAGE, CP_UI_SUMMARY, CP_UI_GAME_LIST,
+    CP_UI_LANGUAGE, CP_UI_SUMMARY, CP_UI_GAME_LIST, CP_UI_CUSTOM,
     CP_UI_STATE_COUNT
 } CpUiState;
 
@@ -74,6 +74,8 @@ typedef struct CpUiInput {
 #define CP_SOURCE_HEIGHT 32
 #define CP_SOURCE_STEP 40
 #define CP_SOURCE_ROWS 4
+#define CP_SOURCE_COMPACT_HEIGHT 24
+#define CP_SOURCE_COMPACT_STEP 32
 #define CP_GRID_LEFT 8
 #define CP_GRID_STEP 128
 #define CP_GRID_WIDTH 112
@@ -84,12 +86,13 @@ int CpUi_SourceRows(const CpUiModel *);
 int CpUi_SourceLabel(const CpUiModel *, int index);
 
 /* At most this many bottom-screen buttons (WT_MENU_MAX_ACTIONS). */
-#define CP_UI_MAX_ACTIONS 3
+#define CP_UI_MAX_ACTIONS 4
 
 /* Rows of the Wi-Fi network list, in the same window. */
 #define CP_UI_NETWORK_ROWS 5
 
 typedef struct CpUi {
+    int allowCustom;
     CpUiState state;
     /* The message the top screen shows: a CompanionTextId. */
     int message;

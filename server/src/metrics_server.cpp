@@ -78,6 +78,33 @@ private:
 };
 using Clock = std::chrono::steady_clock;
 
+void SampleOfferModes(const std::string &database, const std::atomic<bool> &stopped, LedgerMetrics &metrics) {
+  const auto rows = detail::BoundedQuery(database,
+      "SELECT (d.destinations & 24) <> 0, p.allow_custom, "
+      "count(*) FILTER (WHERE o.state=1), count(*) FILTER (WHERE o.state IN (2,3)), "
+      "CASE WHEN bool_or(a.recorded_at IS NULL) FILTER (WHERE o.state=1) THEN 'NaN'::double precision "
+      "ELSE coalesce(max(greatest(extract(epoch FROM now()-a.recorded_at),0)) FILTER (WHERE o.state=1),0) END, "
+      "CASE WHEN bool_or(a.recorded_at IS NULL) FILTER (WHERE o.state IN (2,3)) THEN 'NaN'::double precision "
+      "ELSE coalesce(max(greatest(extract(epoch FROM now()-a.recorded_at),0)) FILTER (WHERE o.state IN (2,3)),0) END "
+      "FROM dswt.offers o JOIN dswt.offer_preferences p USING(trade_id) JOIN dswt.offer_destinations d USING(trade_id) "
+      "LEFT JOIN dswt.audit_journal a ON a.table_name='offers' AND a.row_key->>'trade_id'=o.trade_id::text "
+      "AND (a.after_image->>'last_event')::numeric=o.last_event "
+      "WHERE o.state IN (1,2,3) GROUP BY 1,2",
+      "dswt-metrics", stopped);
+  if (!rows) return;
+  enum Column { Gen5, AllowCustom, Queued, Pending, OldestQueue, OldestDelivery };
+  for (int row = 0; row < PQntuples(rows.get()); ++row) {
+    const bool gen5 = std::string_view(PQgetvalue(rows.get(), row, Gen5)) == "t";
+    const bool custom = std::string_view(PQgetvalue(rows.get(), row, AllowCustom)) == "t";
+    auto &mode = metrics.modes[gen5][custom];
+    mode.queued = std::stoull(PQgetvalue(rows.get(), row, Queued));
+    mode.pending = std::stoull(PQgetvalue(rows.get(), row, Pending));
+    mode.oldest_queue_seconds = std::stod(PQgetvalue(rows.get(), row, OldestQueue));
+    mode.oldest_delivery_seconds = std::stod(PQgetvalue(rows.get(), row, OldestDelivery));
+  }
+  metrics.mode_metrics_up = true;
+}
+
 LedgerMetrics SampleLedgerMetrics(const std::string &database, const std::atomic<bool> &stopped) {
   LedgerMetrics metrics;
   auto row = detail::BoundedQuery(database,
@@ -109,6 +136,10 @@ LedgerMetrics SampleLedgerMetrics(const std::string &database, const std::atomic
     metrics.acknowledged = std::stoull(PQgetvalue(row.get(), 0, Acknowledged));
     metrics.up = std::string_view(PQgetvalue(row.get(), 0, Up)) == "t";
   } catch (const std::exception &) { return {}; }
+  if (metrics.up) {
+    try { SampleOfferModes(database, stopped, metrics); }
+    catch (const std::exception &) { metrics.mode_metrics_up = false; }
+  }
   return metrics;
 }
 } // namespace

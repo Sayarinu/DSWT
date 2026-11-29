@@ -43,4 +43,8 @@ const unsigned short *const gWtText[WT_TEXT_COUNT] = {
     L"It failed the legality check.\nYour Pok\x00e9mon is back.",
     L"Its name can't be traded.\nYour Pok\x00e9mon is back.",
     L"Support code",
+    L"Custom Pok\x00e9mon",
+    L"[ ] Allow custom",
+    L"[x] Allow custom",
+    L"Send and receive Pok\x00e9mon\nwith randomizer changes.\nApplies to your next offer.",
 };

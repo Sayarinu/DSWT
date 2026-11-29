@@ -70,10 +70,16 @@ int WtWire_CheckRequest(const unsigned char *frame, size_t size, WtWireHash hash
     counter = ReadNumber(frame + WT_WIRE_REQUEST_COUNTER, 8);
     mutation = operation == WT_OP_SUBMIT || operation == WT_OP_CANCEL || operation == WT_OP_ACKNOWLEDGE;
     if (mutation != (counter != 0) || counter == UINT64_MAX) return -1;
-    if (operation == WT_OP_ENROLL) {
+    if (operation == WT_OP_ENROLL && frame[WT_WIRE_MAGIC_SIZE - 1] != WT_WIRE_VERSION_CUSTOM) {
         return size >= WT_WIRE_REQUEST_HEADER_SIZE + WT_WIRE_ENROLL_HINTS
             && size <= WT_WIRE_REQUEST_HEADER_SIZE + WT_WIRE_ENROLL_HINTS + WT_WIRE_ENROLL_HINTS_MAX
             && body[WT_WIRE_ENROLL_HINT_LENGTH] == size - (WT_WIRE_REQUEST_HEADER_SIZE + WT_WIRE_ENROLL_HINTS) ? 0 : -1;
+    }
+    if (frame[WT_WIRE_MAGIC_SIZE - 1] == WT_WIRE_VERSION_CUSTOM) {
+        return operation == WT_OP_SUBMIT && size == WT_WIRE_REQUEST_HEADER_SIZE + WT_WIRE_SUBMIT_CUSTOM_SIZE
+            && body[WT_WIRE_SUBMIT_ALLOW_CUSTOM] <= 1
+            && ReadNumber(body + WT_WIRE_SUBMIT_GENERATION, 8) != 0
+            && CanonicalPokemon(body + WT_WIRE_SUBMIT_POKEMON) ? 0 : -1;
     }
     if (size - WT_WIRE_REQUEST_HEADER_SIZE != sizes[operation]) return -1;
     if (operation == WT_OP_SUBMIT) {
@@ -116,7 +122,11 @@ int WtWire_Encode(const WtWireRequest *request, WtWireHash hash, unsigned char *
     case WT_OP_SUBMIT:
         length = WT_WIRE_SUBMIT_SIZE; WriteNumber(body + WT_WIRE_SUBMIT_GENERATION, request->body.submit.generation, 8);
         memcpy(body + WT_WIRE_SUBMIT_POKEMON, request->body.submit.pokemon, WT_WIRE_PK4_SIZE);
-        if (hash(body + WT_WIRE_SUBMIT_POKEMON, WT_WIRE_PK4_SIZE, body + WT_WIRE_SUBMIT_DIGEST) != 0) goto done;
+        if (request->body.submit.allowCustom) {
+            frame[WT_WIRE_MAGIC_SIZE - 1] = WT_WIRE_VERSION_CUSTOM;
+            length = WT_WIRE_SUBMIT_CUSTOM_SIZE;
+            body[WT_WIRE_SUBMIT_ALLOW_CUSTOM] = request->body.submit.allowCustom;
+        } else if (hash(body + WT_WIRE_SUBMIT_POKEMON, WT_WIRE_PK4_SIZE, body + WT_WIRE_SUBMIT_DIGEST) != 0) goto done;
         break;
     case WT_OP_STATUS: case WT_OP_CANCEL: case WT_OP_COLLECT:
         length = WT_WIRE_TRADE_REQUEST_SIZE; memcpy(body, request->body.trade, WT_WIRE_ID_SIZE);
@@ -231,7 +241,8 @@ static int DecodeSuccess(const unsigned char *request, const unsigned char *body
         if (!SnapshotKnown(snapshot, reply->highwater) || snapshot[WT_WIRE_SNAPSHOT_STATE] != expectedState
             || event == 0 || event != ReadNumber(snapshot + WT_WIRE_SNAPSHOT_LAST_EVENT, 8)) return -1;
         if (reply->operation == WT_OP_SUBMIT) {
-            if (memcmp(snapshot + WT_WIRE_SNAPSHOT_OFFERED_DIGEST, sent + WT_WIRE_SUBMIT_DIGEST, WT_WIRE_DIGEST_SIZE) != 0) return -1;
+            if (!DigestMatches(sent + WT_WIRE_SUBMIT_POKEMON, WT_WIRE_PK4_SIZE,
+                    snapshot + WT_WIRE_SNAPSHOT_OFFERED_DIGEST, hash)) return -1;
         } else if (memcmp(snapshot + WT_WIRE_SNAPSHOT_TRADE, sent + WT_WIRE_ACK_TRADE, WT_WIRE_ID_SIZE) != 0) return -1;
         if (reply->operation == WT_OP_ACKNOWLEDGE
             && (memcmp(snapshot + WT_WIRE_SNAPSHOT_RECEIPT, sent + WT_WIRE_ACK_RECEIPT, WT_WIRE_ID_SIZE) != 0

@@ -9,6 +9,7 @@
 #define WtEngine_Close CpEngine_Close
 #define WtEngine_Enroll CpEngine_Enroll
 #define WtEngine_Deposit CpEngine_Deposit
+#define WtEngine_SetCustomPreference CpEngine_SetCustomPreference
 #define WtEngine_Request CpEngine_Request
 #define WtEngine_Settle CpEngine_Settle
 #define WtEngine_Reply CpEngine_Reply

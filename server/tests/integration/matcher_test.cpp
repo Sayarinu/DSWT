@@ -35,6 +35,8 @@ std::string Identifier() {
   return id;
 }
 
+constexpr unsigned kCustomSpecies = 99;
+
 struct Client {
   v1::Credentials auth;
   v1::SubmitRequest submission;
@@ -46,13 +48,17 @@ protected:
   detail::Database database{""};
   // The validator's destination set for the next submission.
   std::atomic<std::uint32_t> destinations{kGenIVDestinations};
-  TradeService trades{"", [this](const auto &, auto) { return LegalityDecision{LegalityVerdict::Legal, {}, destinations.load()}; },
+  TradeService trades{"", [this](const auto &data, auto) {
+    if (data[8] == kCustomSpecies) return LegalityDecision{LegalityVerdict::Custom, {"ILLEGAL_ENCOUNTER"}, destinations.load()};
+    return LegalityDecision{LegalityVerdict::Legal, {}, destinations.load()};
+  },
       [](auto) { return true; }};
   MatcherService matcher{"", [](auto) { return true; }};
   std::vector<v1::Credentials> owners;
 
   Client Queue(unsigned species = 1, std::uint32_t variant = detail::kLegacyPlatinum,
-               std::uint32_t holds = kGenIVDestinations) {
+               std::uint32_t holds = kGenIVDestinations, bool allows_custom = false,
+               v1::ResultCode expected = v1::RESULT_OK) {
     IdentityId nonce{};
     const auto random = Identifier();
     std::copy(random.begin(), random.end(), nonce.begin());
@@ -68,6 +74,7 @@ protected:
     client.submission.mutable_context()->set_operation_id(Identifier());
     client.submission.mutable_context()->set_counter(1);
     client.submission.set_escrow_generation(1);
+    client.submission.set_allow_custom(allows_custom);
     std::string data(136, '\0');
     data[8] = static_cast<char>(species); data[6] = static_cast<char>(species);
     client.submission.mutable_pokemon()->set_pk4(data);
@@ -75,7 +82,7 @@ protected:
     v1::MutationReply reply;
     destinations = holds;
     const auto status = trades.Submit(nullptr, &client.submission, &reply);
-    if (!status.ok() || reply.context().result() != v1::RESULT_OK) throw std::runtime_error("submission fixture failed");
+    if (!status.ok() || reply.context().result() != expected) throw std::runtime_error("submission fixture failed");
     client.offer = reply.outcome();
     return client;
   }
@@ -169,6 +176,36 @@ protected:
     }
   }
 };
+
+TEST_F(MatcherTest, CustomOffersRequireConsentFromBothSaves) {
+  const auto refused = Queue(kCustomSpecies, detail::kLegacyPlatinum, kGenIVDestinations, false, v1::RESULT_ILLEGAL_POKEMON);
+  EXPECT_EQ(Status(refused.auth).trade().state(), v1::TRADE_NONE);
+  const auto custom = Queue(kCustomSpecies, detail::kLegacyPlatinum, kGenIVDestinations, true);
+  const auto strict = Queue(25);
+  EXPECT_EQ(Match().result(), v1::RESULT_NOT_FOUND);
+  const auto flexible = Queue(26, detail::kLegacyPlatinum, kGenIVDestinations, true);
+  EXPECT_EQ(Match().result(), v1::RESULT_OK);
+  EXPECT_EQ(Status(strict.auth).trade().state(), v1::TRADE_QUEUED);
+  auto received = Collect(flexible);
+  ASSERT_EQ(received.context().result(), v1::RESULT_OK);
+  EXPECT_EQ(received.pokemon().pk4(), custom.submission.pokemon().pk4());
+  received = Collect(custom);
+  ASSERT_EQ(received.context().result(), v1::RESULT_OK);
+  EXPECT_EQ(received.pokemon().pk4(), flexible.submission.pokemon().pk4());
+  auto different = flexible.submission;
+  different.set_allow_custom(false);
+  v1::MutationReply reply;
+  ASSERT_TRUE(trades.Submit(nullptr, &different, &reply).ok());
+  EXPECT_EQ(reply.context().result(), v1::RESULT_CONFLICT);
+}
+
+TEST_F(MatcherTest, TwoCustomOffersCanMatch) {
+  const auto first = Queue(kCustomSpecies, detail::kLegacyPlatinum, kGenIVDestinations, true);
+  const auto second = Queue(kCustomSpecies, detail::kLegacyPlatinum, kGenIVDestinations, true);
+  EXPECT_EQ(Match().result(), v1::RESULT_OK);
+  EXPECT_EQ(Status(first.auth).trade().state(), v1::TRADE_MATCHED);
+  EXPECT_EQ(Status(second.auth).trade().state(), v1::TRADE_MATCHED);
+}
 
 TEST_F(MatcherTest, NeverPairsAnOfferWhoseNameScreeningRefusedIt) {
   const auto refused = Queue(201);

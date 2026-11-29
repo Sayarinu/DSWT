@@ -500,6 +500,46 @@
       "es_ES": "INT. PRODIG.",
       "ja_JP": "ミラクルこうかん",
       "ko_KR": "미라클교환"
+    },
+    {
+      "id": "WonderTrade_Text_CustomSettings",
+      "en_US": "Custom Pokémon",
+      "fr_FR": "Pokémon modifiés",
+      "de_DE": "Eigene Pokémon",
+      "it_IT": "Pokémon modificati",
+      "es_ES": "Pokémon modificados",
+      "ja_JP": "カスタムポケモン",
+      "ko_KR": "커스텀 포켓몬"
+    },
+    {
+      "id": "WonderTrade_Text_CustomOff",
+      "en_US": "□ Allow custom",
+      "fr_FR": "□ Autoriser",
+      "de_DE": "□ Erlauben",
+      "it_IT": "□ Consenti",
+      "es_ES": "□ Permitir",
+      "ja_JP": "□ きょかする",
+      "ko_KR": "□ 허용"
+    },
+    {
+      "id": "WonderTrade_Text_CustomOn",
+      "en_US": "■ Allow custom",
+      "fr_FR": "■ Autoriser",
+      "de_DE": "■ Erlauben",
+      "it_IT": "■ Consenti",
+      "es_ES": "■ Permitir",
+      "ja_JP": "■ きょかする",
+      "ko_KR": "■ 허용"
+    },
+    {
+      "id": "WonderTrade_Text_CustomExplanation",
+      "en_US": "Send and receive Pokémon\nwith randomizer changes.\nApplies to your next offer.",
+      "fr_FR": "Envoyez et recevez des\nPokémon modifiés.\nDès votre prochaine offre.",
+      "de_DE": "Zufalls-Pokémon senden\nund empfangen. Gilt ab\ndem nächsten Angebot.",
+      "it_IT": "Invia e ricevi Pokémon\nmodificati. Vale dalla\nprossima offerta.",
+      "es_ES": "Envía y recibe Pokémon\nmodificados. Se aplica\na tu próxima oferta.",
+      "ja_JP": "ランダムに　かえた　ポケモンを\nおくったり　うけとったり　できます\nつぎの　こうかんから　かわります",
+      "ko_KR": "무작위로 변경된 포켓몬을\n보내거나 받을 수 있습니다.\n다음 교환부터 적용됩니다."
     }
   ]
 }

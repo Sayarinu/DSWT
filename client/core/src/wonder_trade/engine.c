@@ -368,6 +368,20 @@ done:
     return result;
 }
 
+int WtEngine_SetCustomPreference(WtEngine *engine, enum WtCustomPreference preference)
+{
+    WtJournalEntry next;
+    int result;
+    if ((preference != WT_CUSTOM_OFF && preference != WT_CUSTOM_ON)
+        || Refresh(engine) != 0 || engine->frameSize) return -1;
+    if (engine->entry.customPreference == preference) return 0;
+    next = engine->entry;
+    next.customPreference = (unsigned char)preference;
+    result = Commit(engine, &next);
+    Clear(&next, sizeof(next));
+    return result;
+}
+
 int WtEngine_Deposit(WtEngine *engine, unsigned slot)
 {
     WtJournalEntry next;
@@ -394,6 +408,7 @@ int WtEngine_Deposit(WtEngine *engine, unsigned slot)
 #endif
     request.counter = next.operationCounter;
     request.body.submit.generation = next.generation + 1;
+    request.body.submit.allowCustom = engine->depositAllowCustom;
     memcpy(request.body.submit.pokemon, next.outgoing, 136);
     if (Encode(engine, &request, &next) != 0 || Commit(engine, &next) != 0) goto done;
     engine->frameSize = 0; Clear(engine->frame, sizeof(engine->frame));

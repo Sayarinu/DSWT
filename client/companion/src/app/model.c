@@ -810,6 +810,7 @@ static int VisitJob(void *arg)
         return CP_VISIT_ERROR_JOURNAL;
     }
     app->visitOpened = 1;
+    engine->depositAllowCustom = app->depositAllowCustom;
     if (!app->backedUp) {
         if (!Enrolled(engine->entry.phase)) {
             /* Enroll and reconcile first: a fresh enrollment has nothing to edit. */
@@ -1212,6 +1213,7 @@ static void Visit(CpApp *app, int slot, unsigned action)
     app->needsEntropy = 0;
     app->slot = slot;
     app->action = action;
+    app->depositAllowCustom = model->customPreference == WT_CUSTOM_ON;
     /* As the game's network: nothing may leave until the visit proves it. */
     model->canLeave = 0;
     model->net = CP_UI_NET_BUSY;
@@ -1333,21 +1335,43 @@ static const char *const localeCodes[Companion_Language_Count] = {
     "en_US", "fr_FR", "de_DE", "it_IT", "es_ES", "ja_JP", "ko_KR"
 };
 
-static int LanguagePath(const CpApp *app, char path[CP_PATH_MAX], const char *suffix)
+static int PreferencePath(const CpApp *app, char path[CP_PATH_MAX], const char *name, const char *suffix)
 {
     const char *root = app->platform->root;
-    return root && *root && Join(path, root, "_nds/dswt/language.cfg", suffix);
+    return root && *root && Join(path, root, name, suffix);
+}
+
+static size_t ReadPreference(const CpApp *app, const char *name, char *value, size_t capacity)
+{
+    char path[CP_PATH_MAX];
+    if (!PreferencePath(app, path, name, "")) return 0;
+    FILE *file = fopen(path, "rb");
+    if (!file && PreferencePath(app, path, name, ".tmp")) file = fopen(path, "rb");
+    if (!file) return 0;
+    size_t size = fread(value, 1, capacity, file);
+    fclose(file);
+    return size;
+}
+
+static int StorePreference(const CpApp *app, const char *name, const char *value)
+{
+    char path[CP_PATH_MAX], temp[CP_PATH_MAX];
+    if (!PreferencePath(app, path, name, "") || !PreferencePath(app, temp, name, ".tmp")) return -1;
+    FILE *file = fopen(temp, "wb");
+    if (!file) return -1;
+    int ok = fputs(value, file) >= 0 && fputc('\n', file) != EOF && fflush(file) == 0 && fsync(fileno(file)) == 0;
+    if (fclose(file) != 0 || !ok) return -1;
+    if (!rename(temp, path)) return 0;
+    /* FatFs cannot rename over a file. A cut after removal leaves the synced
+     * temporary preference, which ReadPreference also recognizes. */
+    if (remove(path) != 0) return -1;
+    return rename(temp, path);
 }
 
 static CompanionLanguage ReadLanguage(const CpApp *app)
 {
-    char path[CP_PATH_MAX], code[8];
-    if (!LanguagePath(app, path, "")) return Companion_Language_Count;
-    FILE *file = fopen(path, "rb");
-    if (!file && LanguagePath(app, path, ".tmp")) file = fopen(path, "rb");
-    if (!file) return Companion_Language_Count;
-    size_t size = fread(code, 1, sizeof(code), file);
-    fclose(file);
+    char code[8];
+    size_t size = ReadPreference(app, "_nds/dswt/language.cfg", code, sizeof(code));
     for (int i = 0; i < Companion_Language_Count; ++i)
         if (size == 6 && code[5] == '\n' && !memcmp(code, localeCodes[i], 5)) return (CompanionLanguage)i;
     return Companion_Language_Count;
@@ -1355,18 +1379,23 @@ static CompanionLanguage ReadLanguage(const CpApp *app)
 
 static int StoreLanguage(void *context, CompanionLanguage language)
 {
-    char path[CP_PATH_MAX], temp[CP_PATH_MAX];
-    if ((unsigned)language >= Companion_Language_Count || !LanguagePath(context, path, "") ||
-        !LanguagePath(context, temp, ".tmp")) return -1;
-    FILE *file = fopen(temp, "wb");
-    if (!file) return -1;
-    int ok = fprintf(file, "%s\n", localeCodes[language]) == 6 && fflush(file) == 0 && fsync(fileno(file)) == 0;
-    if (fclose(file) != 0 || !ok) return -1;
-    if (!rename(temp, path)) return 0;
-    /* FatFs cannot rename over a file. A cut after removal leaves the synced
-     * temporary preference, which ReadLanguage also recognizes. */
-    if (remove(path) != 0) return -1;
-    return rename(temp, path);
+    if ((unsigned)language >= Companion_Language_Count) return -1;
+    return StorePreference(context, "_nds/dswt/language.cfg", localeCodes[language]);
+}
+
+static unsigned char ReadCustom(const CpApp *app)
+{
+    char value[3];
+    if (ReadPreference(app, "_nds/dswt/custom.cfg", value, sizeof(value)) != 2 || value[1] != '\n')
+        return WT_CUSTOM_UNSET;
+    if (value[0] == '0') return WT_CUSTOM_OFF;
+    if (value[0] == '1') return WT_CUSTOM_ON;
+    return WT_CUSTOM_UNSET;
+}
+
+static int StoreCustom(void *context, int allow)
+{
+    return StorePreference(context, "_nds/dswt/custom.cfg", allow ? "1" : "0");
 }
 
 void CpApp_Init(CpApp *app, const CpAppPlatform *platform, CompanionLanguage uiLanguage)
@@ -1385,6 +1414,8 @@ void CpApp_Init(CpApp *app, const CpAppPlatform *platform, CompanionLanguage uiL
     app->model.needsLanguage = uiLanguage == Companion_Language_Count;
     app->model.uiLanguage = app->model.needsLanguage ? Companion_Language_en_US : uiLanguage;
     app->model.storeLanguage = StoreLanguage;
+    app->model.customPreference = ReadCustom(app);
+    app->model.storeCustom = StoreCustom;
     app->model.loadMessage = -1;
     app->model.canLeave = 1;
     app->model.tradePhase = WT_JOURNAL_IDLE;

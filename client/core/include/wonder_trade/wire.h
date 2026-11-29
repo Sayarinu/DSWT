@@ -45,7 +45,7 @@ typedef struct WtWireRequest {
     uint64_t counter;
     union {
         struct { uint32_t build; unsigned char hintLength, hints[64]; } enroll;
-        struct { uint64_t generation; unsigned char pokemon[136]; } submit;
+        struct { uint64_t generation; unsigned char pokemon[136], allowCustom; } submit;
         unsigned char trade[16]; /* Status (zero selects pending), Cancel, Collect. */
         struct {
             unsigned char trade[16], receipt[16], deliveredDigest[32], appliedDigest[32];

@@ -28,6 +28,7 @@ typedef char WtImageSizeCheck[sizeof(((WtJournalEntry *)0)->original) == WT_GAME
 #endif
 
 #define WT_ACK "DSWT_ACK_V1\n"
+enum { WT_NETWORK_READ_CUSTOM = 8, WT_NETWORK_CUSTOM_OFF, WT_NETWORK_CUSTOM_ON };
 #define WT_NETWORK_HEAP_SIZE 0x20000
 #define WT_STACK_SIZE 0x8000
 /* The SDK's guard words at both ends of a thread stack: the top one and the
@@ -56,6 +57,7 @@ typedef struct WonderTradeTransport {
     unsigned char refusal; /* Why the server refused or returned the offer, if it said. */
     WtReceivedPokemon received;
     unsigned tradePhase;
+    unsigned char customPreference;
     BOOL canLeave;
     WtFlashAccess flash;
     WtHttpExchange http;
@@ -317,7 +319,16 @@ static int WonderTradeNetwork_RunTrade(WonderTradeTransport *transport)
     WtEngine *engine = &transport->engine;
     unsigned count, operation, wireResult, processing = 0, tick;
     int result = -1;
-    int prepared = WonderTradeNetwork_PrepareJournal(transport, journal);
+    int prepared;
+    if (transport->action == WT_NETWORK_READ_CUSTOM) {
+        transport->canLeave = WtRecovery_CanWrite();
+        if (WtJournal_Open(&transport->seed, journal) == 0 && WtJournal_Read(&transport->seed, &engine->entry) == 0) {
+            transport->tradePhase = engine->entry.phase;
+            transport->customPreference = engine->entry.customPreference;
+        }
+        return 0;
+    }
+    prepared = WonderTradeNetwork_PrepareJournal(transport, journal);
     if (prepared == WT_JOURNAL_NEEDS_SEED) {
         /* Only fresh proof of two unused banks reaches this local wait state. */
         transport->needsEntropy = TRUE; transport->canLeave = TRUE;
@@ -329,6 +340,13 @@ static int WonderTradeNetwork_RunTrade(WonderTradeTransport *transport)
         return -30;
     }
     WtRecovery_Block();
+    engine->depositAllowCustom = engine->entry.customPreference == WT_CUSTOM_ON;
+    if (transport->action == WT_NETWORK_CUSTOM_OFF || transport->action == WT_NETWORK_CUSTOM_ON) {
+        transport->phase = WT_TRANSPORT_SAVING;
+        result = WtEngine_SetCustomPreference(engine,
+            transport->action == WT_NETWORK_CUSTOM_ON ? WT_CUSTOM_ON : WT_CUSTOM_OFF);
+        goto finished;
+    }
     for (count = 0; count < 24 && !transport->cancel; ++count) {
         /* TLS teardown releases PSA; initialize it before the next nonce.
          * Its NV-seed update uses this same active engine journal handle. */
@@ -406,8 +424,10 @@ static int WonderTradeNetwork_RunTrade(WonderTradeTransport *transport)
     /* An older copy of this save: the server has history this journal never
      * made, so it may never trade again. Nothing was written, so it may leave
      * on the same proof as an ordinary visit. */
+finished:
     if (engine->rolledBack) result = WT_NET_ERROR_ROLLED_BACK;
     transport->tradePhase = engine->entry.phase;
+    transport->customPreference = engine->entry.customPreference;
     transport->phase = WT_TRANSPORT_SAVING;
     transport->canLeave = (!engine->blocked || engine->rolledBack) && WtGame_CanLeave(transport->game, &engine->entry);
     /* The main thread also checks the worker stack before opening gameplay. */
@@ -483,6 +503,7 @@ static BOOL WonderTradeNetwork_FinishWorker(WonderTradeNetwork *network)
     }
     if (transport->trading) {
         network->tradePhase = transport->tradePhase; network->canLeave = transport->canLeave;
+        network->customPreference = transport->customPreference;
         network->completed = transport->completed; network->returned = transport->returned; network->rejected = transport->rejected;
         network->waiting = transport->waiting; network->superseded = transport->superseded;
         network->refused = transport->refused; network->refusal = transport->refusal;
@@ -509,11 +530,10 @@ static void WonderTradeNetwork_Disconnect(WonderTradeNetwork *network)
     }
 }
 
-void WonderTradeNetwork_Start(WonderTradeNetwork *network, WtGame *game)
+static void WonderTradeNetwork_StartWireless(WonderTradeNetwork *network)
 {
-    memset(network, 0, sizeof(*network));
-    network->game = game;
-    network->canLeave = WtRecovery_CanWrite();
+    WtGame *game = network->game;
+    network->wirelessStarted = TRUE;
     network->heapBuffer = WtGame_Alloc(game, WT_NETWORK_HEAP_SIZE + 32);
     network->heap = NNS_FndCreateExpHeap((void *)(((u32)network->heapBuffer + 31) & ~31), WT_NETWORK_HEAP_SIZE);
     sNetworkHeap = network->heap;
@@ -529,7 +549,7 @@ static BOOL WonderTradeNetwork_BeginRequest(WonderTradeNetwork *network, const u
     mbedtls_platform_zeroize(&network->reply, sizeof(network->reply));
     /* A rejected call must not orphan or replace an already running worker. */
     if (network->transport != NULL || network->state == WT_NET_CLOSING || network->state == WT_NET_CLOSED) return FALSE;
-    if (!network->accessPointStarted || WCM_GetPhase() != WCM_PHASE_DCF
+    if ((action < WT_NETWORK_READ_CUSTOM && (!network->accessPointStarted || WCM_GetPhase() != WCM_PHASE_DCF))
         || ((frame == NULL) != (size == 0)) || size > WT_WIRE_REQUEST_MAX) {
         network->error = -2;
         network->state = WT_NET_ERROR;
@@ -568,6 +588,14 @@ static BOOL WonderTradeNetwork_BeginRequest(WonderTradeNetwork *network, const u
     return TRUE;
 }
 
+void WonderTradeNetwork_Start(WonderTradeNetwork *network, WtGame *game)
+{
+    memset(network, 0, sizeof(*network));
+    network->game = game;
+    network->canLeave = WtRecovery_CanWrite();
+    WonderTradeNetwork_BeginRequest(network, NULL, 0, TRUE, -1, WT_NETWORK_READ_CUSTOM);
+}
+
 void WonderTradeNetwork_Ping(WonderTradeNetwork *network)
 {
     WonderTradeNetwork_BeginRequest(network, NULL, 0, FALSE, -1, 0);
@@ -585,6 +613,12 @@ BOOL WonderTradeNetwork_Exchange(WonderTradeNetwork *network, const unsigned cha
 BOOL WonderTradeNetwork_Trade(WonderTradeNetwork *network, int slot)
 {
     return WonderTradeNetwork_BeginRequest(network, NULL, 0, TRUE, slot, 0);
+}
+
+BOOL WonderTradeNetwork_SetCustom(WonderTradeNetwork *network, BOOL allow)
+{
+    return WonderTradeNetwork_BeginRequest(network, NULL, 0, TRUE, -1,
+        allow ? WT_NETWORK_CUSTOM_ON : WT_NETWORK_CUSTOM_OFF);
 }
 
 BOOL WonderTradeNetwork_Collect(WonderTradeNetwork *network, BOOL cancel)
@@ -611,6 +645,10 @@ void WonderTradeNetwork_Update(WonderTradeNetwork *network)
         /* Dropping our AP aborts long SDK ARP/TCP retries; retain all owned memory. */
         WonderTradeNetwork_Disconnect(network);
         if (!WonderTradeNetwork_FinishWorker(network)) {
+            return;
+        }
+        if (!network->wirelessStarted) {
+            network->state = WT_NET_CLOSED;
             return;
         }
         if (network->accessPointStarted) {
@@ -669,6 +707,7 @@ void WonderTradeNetwork_Update(WonderTradeNetwork *network)
     if (network->state == WT_NET_PINGING || network->state == WT_NET_EXCHANGING) {
         WonderTradeTransport *transport = network->transport;
         BOOL exchanging = transport->trading || transport->requestSize != 0;
+        unsigned action = transport->action;
         OSTick now = OS_GetTick();
         u32 elapsed = OS_TicksToMilliSeconds(now - network->lastUpdate);
         if (elapsed > network->maxFrameMs) {
@@ -690,7 +729,12 @@ void WonderTradeNetwork_Update(WonderTradeNetwork *network)
             WonderTradeNetwork_Disconnect(network);
         }
         if (WonderTradeNetwork_FinishWorker(network)) {
-            network->state = network->error == 0 ? (exchanging ? WT_NET_RESPONSE : WT_NET_ACKNOWLEDGED) : WT_NET_ERROR;
+            if (network->error != 0) network->state = WT_NET_ERROR;
+            else if (action == WT_NETWORK_READ_CUSTOM && network->canLeave && network->customPreference == WT_CUSTOM_UNSET)
+                network->state = WT_NET_CUSTOM;
+            else if (!network->wirelessStarted && !network->needsEntropy && action >= WT_NETWORK_READ_CUSTOM)
+                WonderTradeNetwork_StartWireless(network);
+            else network->state = exchanging ? WT_NET_RESPONSE : WT_NET_ACKNOWLEDGED;
         }
     }
     if ((network->state == WT_NET_STARTING || network->state == WT_NET_CONNECTING)

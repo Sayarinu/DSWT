@@ -150,7 +150,7 @@ class GatewayScenario:
         finally:
             connection.close()
         magic, version, operation, size, request, result, refusal, counter, highwater = RESPONSE.unpack_from(body)
-        # A reply repeats its request's version. Only version 3 says why a Submit was refused.
+        # A reply repeats its request's version. Version 3 added Submit refusal reasons.
         self.test.assertEqual((magic, version, operation, request), (b'WTDS', packet[4], packet[5], packet[8:24]))
         if not (version >= 3 and ((operation == 2 and result == 8) or (operation == 5 and result == 1))):
             self.test.assertEqual(refusal, 0)
@@ -189,6 +189,48 @@ class GatewayScenario:
         if self.first_submission is None and result[0] == 1:
             self.first_submission = (packet[8:24].hex(), SNAPSHOT.unpack_from(result[3], 8)[0].hex())
         return packet, result
+
+    def custom_consent(self):
+        strict, custom, partner = (self.enroll(os.urandom(32)) for _ in range(3))
+        species = 7
+        data = self.pokemon(species)
+        retail = self.pokemon()
+        self.payloads.extend((data, retail))
+
+        def submit_packet(client, pokemon, consent, *, counter=1, request_id=None):
+            return self.frame(2, struct.pack('<Q', 1) + pokemon + bytes([consent]), client,
+                              counter=counter, request_id=request_id, version=4)
+
+        self.post(submit_packet(custom, data, 2), status=400)
+        rejected = submit_packet(custom, data, 0)
+        self.test.assertEqual(self.post(rejected)[:3], (8, 2, 2))
+        self.test.assertEqual(self.refusal, 4)
+        self.test.assertEqual(self.post(rejected)[:3], (8, 2, 2))
+        packet = submit_packet(custom, data, 1, counter=2)
+        # The durable refusal consumed the old operation, so opt in with a new one.
+        accepted = self.post(packet)
+        self.test.assertEqual(accepted[:3], (1, 3, 3))
+        custom_offer = SNAPSHOT.unpack_from(accepted[3], 8)
+        self.test.assertEqual(custom_offer[4], hashlib.sha256(data).digest())
+        changed = submit_packet(custom, data, 0, counter=2, request_id=packet[8:24])
+        self.test.assertEqual(self.post(changed)[0], 5)
+
+        strict_offer = SNAPSHOT.unpack_from(self.submit(strict)[1][3], 8)
+        def match():
+            return subprocess.run([str(self.test.matcher_binary), '--match', os.urandom(16).hex()],
+                                  env=self.env, capture_output=True, timeout=10)
+
+        match()
+        self.test.assertEqual(self.post(self.frame(5, strict_offer[0], strict))[0], 5)
+        opted_in = self.post(submit_packet(partner, retail, 1))
+        self.test.assertEqual(opted_in[:3], (1, 2, 2))
+        partner_offer = SNAPSHOT.unpack_from(opted_in[3], 8)
+        matched = match()
+        self.test.assertEqual(matched.returncode, 0, matched.stdout + matched.stderr)
+        self.test.assertEqual(self.post(self.frame(5, custom_offer[0], custom))[3][138:], retail)
+        self.test.assertEqual(self.post(self.frame(5, partner_offer[0], partner))[3][138:], data)
+        self.test.assertEqual(self.post(packet)[3], accepted[3])
+        self.test.assertEqual(self.post(self.frame(4, strict_offer[0], strict, counter=2))[0], 1)
 
     def raw(self, *, source='127.0.0.1'):
         transport = socket.create_connection(('127.0.0.1', self.port), timeout=7, source_address=(source, 0))
@@ -513,6 +555,7 @@ class GatewayScenario:
 
 def exercise(test):
     scenario = GatewayScenario(test)
+    scenario.custom_consent()
     scenario.lifecycle()
     scenario.malformed_and_backend_failures()
     scenario.cancellation_and_timeouts()

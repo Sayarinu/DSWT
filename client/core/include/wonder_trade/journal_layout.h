@@ -8,7 +8,7 @@
 #define WT_FLASH_PAGE_SIZE 256
 
 enum {
-    WT_REC_FORMAT = 0,                    /* "DSWJ" and format version 1 */
+    WT_REC_FORMAT = 0,                    /* "DSWJ" and format version 1 or 2 */
     WT_REC_PHASE = 6,
     WT_REC_SIZE = 8,
     WT_REC_RESERVED_SIZE_TAIL = 12,
@@ -22,7 +22,8 @@ enum {
     WT_REC_LAST_RECEIPT = 112,
     WT_REC_LAST_OPERATION = 128,
     WT_REC_LAST_OPERATION_COUNTER = 144,
-    WT_REC_RESERVED_PROGRESS_TAIL = 152,
+    WT_REC_CUSTOM_PREFERENCE = 152,      /* format 2, zero in format 1 */
+    WT_REC_RESERVED_PROGRESS_TAIL = 153,
     WT_REC_OPERATION = 160,               /* transaction */
     WT_REC_OPERATION_COUNTER = 176,
     WT_REC_TRADE = 184,

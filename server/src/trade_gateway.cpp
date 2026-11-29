@@ -40,6 +40,12 @@ struct Frame {
   std::uint64_t counter;
   std::string_view body;
 
+  bool CustomSubmit() const { return version == wire::kVersionCustom; }
+  std::string SubmitDigest() const {
+    if (CustomSubmit()) return detail::HashBytes(body.substr(wire::kSubmitPokemon, wire::kPk4Size));
+    return std::string(body.substr(wire::kSubmitDigest, wire::kDigestSize));
+  }
+
   v1::MutationContext Mutation() const {
     v1::MutationContext context;
     *context.mutable_auth() = auth;
@@ -52,7 +58,7 @@ struct Frame {
 Frame Decode(std::string_view packet) {
   if (packet.size() < wire::kRequestHeaderSize || packet.size() > wire::kMaxPacket ||
       packet.substr(0, wire::kMagic.size() - 1) != wire::kMagic.substr(0, wire::kMagic.size() - 1) ||
-      packet[wire::kMagic.size() - 1] < wire::kMagic.back() || packet[wire::kMagic.size() - 1] > wire::kVersionRefusalReason ||
+      packet[wire::kMagic.size() - 1] < wire::kMagic.back() || packet[wire::kMagic.size() - 1] > wire::kVersionCustom ||
       Number(packet, wire::kRequestBodyLength, 2) != packet.size() - wire::kRequestHeaderSize) throw InvalidFrame();
   Frame frame{static_cast<unsigned char>(packet[wire::kMagic.size() - 1]), static_cast<unsigned char>(packet[wire::kRequestOperation]),
               std::string(packet.substr(wire::kRequestId, wire::kIdSize)), {}, Number(packet, wire::kRequestCounter, sizeof(std::uint64_t)),
@@ -68,7 +74,10 @@ Frame Decode(std::string_view packet) {
       mutation != (frame.counter != 0) || frame.counter == std::numeric_limits<std::uint64_t>::max()) throw InvalidFrame();
   constexpr std::size_t sizes[] = {0, 0, wire::kSubmitSize, wire::kTradeRequestSize, wire::kTradeRequestSize,
                                    wire::kTradeRequestSize, wire::kAckSize, wire::kReconcileSize};
-  if (enroll) {
+  if (frame.CustomSubmit()) {
+    if (frame.operation != wire::kSubmit || frame.body.size() != wire::kSubmitCustomSize ||
+        Number(frame.body, wire::kSubmitAllowCustom, 1) > 1) throw InvalidFrame();
+  } else if (enroll) {
     if (frame.body.size() < wire::kEnrollHints || frame.body.size() > wire::kEnrollHints + wire::kEnrollHintsMax ||
         Number(frame.body, wire::kEnrollHintLength, 1) != frame.body.size() - wire::kEnrollHints) throw InvalidFrame();
   } else if (frame.body.size() != sizes[frame.operation]) throw InvalidFrame();
@@ -199,7 +208,7 @@ std::string Outcome(const Frame &frame, const v1::MutationReply &reply) {
   const auto expected = frame.operation == wire::kSubmit ? v1::TRADE_QUEUED
       : frame.operation == wire::kCancel ? v1::TRADE_RETURN_READY : v1::TRADE_ACKNOWLEDGED;
   Require(reply.outcome().state() == expected);
-  if (frame.operation == wire::kSubmit) Require(reply.outcome().offered_sha256() == frame.body.substr(wire::kSubmitDigest, wire::kDigestSize));
+  if (frame.operation == wire::kSubmit) Require(reply.outcome().offered_sha256() == frame.SubmitDigest());
   else Require(reply.outcome().trade_id() == frame.body.substr(wire::kAckTrade, wire::kIdSize));
   if (frame.operation == wire::kAcknowledge) Require(reply.outcome().receipt_id() == frame.body.substr(wire::kAckReceipt, wire::kIdSize) &&
       reply.outcome().received_sha256() == frame.body.substr(wire::kAckDeliveredDigest, wire::kDigestSize));
@@ -250,7 +259,8 @@ GatewayReply TradeGateway::Exchange(std::string_view packet, grpc::ClientContext
       *request.mutable_context() = frame.Mutation();
       request.set_escrow_generation(Number(frame.body, wire::kSubmitGeneration, sizeof(std::uint64_t)));
       request.mutable_pokemon()->set_pk4(std::string(frame.body.substr(wire::kSubmitPokemon, wire::kPk4Size)));
-      request.mutable_pokemon()->set_sha256(std::string(frame.body.substr(wire::kSubmitDigest, wire::kDigestSize)));
+      request.mutable_pokemon()->set_sha256(frame.SubmitDigest());
+      request.set_allow_custom(frame.CustomSubmit() && frame.body[wire::kSubmitAllowCustom] != 0);
       v1::MutationReply reply;
       const auto status = impl_->trades->Submit(&context, request, &reply);
       return Finish(frame, status, reply, observed, [&](const auto &value) { return Outcome(frame, value); });

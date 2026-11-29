@@ -25,6 +25,8 @@ enum WtJournalPhase {
     WT_JOURNAL_RECOVERY_REQUIRED
 };
 
+enum WtCustomPreference { WT_CUSTOM_UNSET, WT_CUSTOM_OFF, WT_CUSTOM_ON };
+
 enum WtJournalError {
     WT_JOURNAL_NEEDS_SEED = 1,
     WT_JOURNAL_ERROR_UNKNOWN = -37,
@@ -40,6 +42,7 @@ typedef struct WtJournalLocator {
 
 typedef struct WtJournalEntry {
     uint16_t phase;
+    unsigned char customPreference;
     uint64_t generation;
     unsigned char saveID[16], credential[32], enrollmentID[16];
     uint64_t nextCounter, eventCursor;
