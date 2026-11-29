@@ -1,3 +1,4 @@
+#include "wonder_trade/wire_layout.h"
 #include "wonder_trade/engine.h"
 #include "wonder_trade/seed.h"
 #include "journal_fixture.h"
@@ -1125,8 +1126,36 @@ static void UnsentEscrow(void)
 #endif
 }
 
+static void ConsentSurvivesPreferenceChange(void)
+{
+    Fixture fixture;
+    unsigned char pending[WT_JOURNAL_FRAME_MAX];
+    Init(&fixture, 1, 25);
+    Mirrored(&fixture, WT_JOURNAL_EMPTY);
+    assert(fixture.engine.entry.customPreference == WT_CUSTOM_UNSET);
+    assert(WtEngine_SetCustomPreference(&fixture.engine, WT_CUSTOM_ON) == 0);
+    assert(fixture.banks[0][4] == 2);
+    WtEngine_Close(&fixture.engine);
+    Open(&fixture);
+    assert(fixture.engine.entry.customPreference == WT_CUSTOM_ON);
+    Enroll(&fixture);
+    assert(fixture.engine.entry.customPreference == WT_CUSTOM_ON);
+    fixture.engine.depositAllowCustom = 1;
+    assert(WtEngine_Deposit(&fixture.engine, 0) == 0);
+    memcpy(pending, fixture.engine.entry.request, sizeof(pending));
+    assert(pending[4] == WT_WIRE_VERSION_CUSTOM && pending[224] == 1);
+    WtEngine_Close(&fixture.engine);
+    Open(&fixture);
+    assert(fixture.engine.entry.customPreference == WT_CUSTOM_ON);
+    assert(WtEngine_SetCustomPreference(&fixture.engine, WT_CUSTOM_OFF) == 0);
+    assert(WtEngine_Request(&fixture.engine, 0) == 0 && fixture.engine.frameSize == 225);
+    assert(memcmp(pending, fixture.engine.frame, fixture.engine.frameSize) == 0);
+    puts("PASS custom Submit keeps its original consent after a restart and settings change");
+}
+
 int main(void)
 {
+    ConsentSurvivesPreferenceChange();
     InPlaceRestoreRecorded();
     PairAndReturn(); RefusedDelivery(); RejectionAndErrors(); SupersededSubmit(); FailedPersistence(); DeliveryPersistence();
     RejectedCancel(); MatchedCancelRace(); ServerReturn(); LoadedStateAndMismatch(); EnrollmentAndRetirementFaults(); ReadbackAndInventoryFaults();

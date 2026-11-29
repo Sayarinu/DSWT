@@ -11,6 +11,7 @@ enum WonderTradeNetworkState {
     WT_NET_STARTING,
     WT_NET_CONNECTING,
     WT_NET_READY,
+    WT_NET_CUSTOM,
     WT_NET_PINGING,
     WT_NET_ACKNOWLEDGED,
     WT_NET_EXCHANGING,
@@ -37,12 +38,15 @@ typedef struct WonderTradeNetwork {
     void *transport;
     void *heapBuffer;
     NNSFndHeapHandle heap;
+    BOOL wirelessStarted;
     BOOL accessPointStarted;
     BOOL driverStopping;
     BOOL requestStarted;
     BOOL timedOut;
+    BOOL visitSupported;
     WtWireReply reply;
     unsigned tradePhase;
+    unsigned char customPreference;
     BOOL canLeave;
     BOOL completed, returned, rejected, waiting, superseded, needsEntropy, hasReceived, refused;
     /* Why the offer was refused or handed back (enum WtWireRefusal), if the server said. */
@@ -62,6 +66,7 @@ BOOL WonderTradeNetwork_Exchange(WonderTradeNetwork *network, const unsigned cha
 /* A negative slot resumes/reconciles; a nonnegative slot confirms a deposit. */
 BOOL WonderTradeNetwork_Trade(WonderTradeNetwork *, int slot);
 BOOL WonderTradeNetwork_Collect(WonderTradeNetwork *, BOOL cancel);
+BOOL WonderTradeNetwork_SetCustom(WonderTradeNetwork *, BOOL allow);
 void WonderTradeNetwork_Close(WonderTradeNetwork *network);
 
 #endif

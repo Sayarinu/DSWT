@@ -153,6 +153,8 @@ typedef struct CpUiModel {
     CompanionLanguage uiLanguage; /* player-selected interface language */
     int needsLanguage;
     int (*storeLanguage)(void *, CompanionLanguage);
+    unsigned char customPreference;
+    int (*storeCustom)(void *, int allow);
     /* A scan or load is running. */
     int busy;
 

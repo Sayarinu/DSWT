@@ -490,4 +490,44 @@
 		<language name="Japanese">この　なまえは　つかえません\nポケモンは　もどりました</language>
 		<language name="Korean">이 이름으로는 교환할 수 없습니다\n포켓몬이 돌아왔습니다</language>
 	</row>
+	<row id="WonderTrade_Text_CustomSettings" index="49">
+		<attribute name="window_context_name">used</attribute>
+		<language name="English">Custom Pokémon</language>
+		<language name="French">Pokémon modifiés</language>
+		<language name="German">Eigene Pokémon</language>
+		<language name="Italian">Pokémon modificati</language>
+		<language name="Spanish">Pokémon modificados</language>
+		<language name="Japanese">カスタムポケモン</language>
+		<language name="Korean">커스텀 포켓몬</language>
+	</row>
+	<row id="WonderTrade_Text_CustomOff" index="50">
+		<attribute name="window_context_name">used</attribute>
+		<language name="English">□ Allow custom</language>
+		<language name="French">□ Autoriser</language>
+		<language name="German">□ Erlauben</language>
+		<language name="Italian">□ Consenti</language>
+		<language name="Spanish">□ Permitir</language>
+		<language name="Japanese">□ きょかする</language>
+		<language name="Korean">□ 허용</language>
+	</row>
+	<row id="WonderTrade_Text_CustomOn" index="51">
+		<attribute name="window_context_name">used</attribute>
+		<language name="English">■ Allow custom</language>
+		<language name="French">■ Autoriser</language>
+		<language name="German">■ Erlauben</language>
+		<language name="Italian">■ Consenti</language>
+		<language name="Spanish">■ Permitir</language>
+		<language name="Japanese">■ きょかする</language>
+		<language name="Korean">■ 허용</language>
+	</row>
+	<row id="WonderTrade_Text_CustomExplanation" index="52">
+		<attribute name="window_context_name">used</attribute>
+		<language name="English">Send and receive Pokémon\nwith randomizer changes.\nApplies to your next offer.</language>
+		<language name="French">Envoyez et recevez des\nPokémon modifiés.\nDès votre prochaine offre.</language>
+		<language name="German">Zufalls-Pokémon senden\nund empfangen. Gilt ab\ndem nächsten Angebot.</language>
+		<language name="Italian">Invia e ricevi Pokémon\nmodificati. Vale dalla\nprossima offerta.</language>
+		<language name="Spanish">Envía y recibe Pokémon\nmodificados. Se aplica\na tu próxima oferta.</language>
+		<language name="Japanese">ランダムに　かえた　ポケモンを\nおくったり　うけとったり　できます\nつぎの　こうかんから　かわります</language>
+		<language name="Korean">무작위로 변경된 포켓몬을\n보내거나 받을 수 있습니다.\n다음 교환부터 적용됩니다.</language>
+	</row>
 </body>

@@ -44,6 +44,18 @@ static void ShowSaves(CpUi *ui, CpUiModel *model)
     Show(ui, CP_UI_SAVE_PICKER, model->saveCount ? Companion_Text_SourceMenuHint : Companion_Text_NoSaves);
 }
 
+static void ShowCustom(CpUi *ui, const CpUiModel *model)
+{
+    ui->allowCustom = model->customPreference == WT_CUSTOM_ON;
+    Show(ui, CP_UI_CUSTOM, WonderTrade_Text_CustomExplanation);
+}
+
+static void FirstSettings(CpUi *ui, CpUiModel *model)
+{
+    if (model->storeCustom && model->customPreference == WT_CUSTOM_UNSET) ShowCustom(ui, model);
+    else ShowSaves(ui, model);
+}
+
 void CpUi_Start(CpUi *ui, CpUiModel *model)
 {
     memset(ui, 0, sizeof(*ui));
@@ -123,6 +135,12 @@ int CpUi_Actions(const CpUi *ui, const CpUiModel *model, int labels[CP_UI_MAX_AC
         if (model->serverTradeState == WT_TRADE_QUEUED) labels[0] = Companion_Text_CheckStatus;
         labels[1] = Pending(model) ? WonderTrade_Text_CancelOffer : WonderTrade_Text_Info;
         labels[2] = Companion_Text_ChangeGame;
+        return 3;
+    case CP_UI_CUSTOM:
+        labels[0] = ui->allowCustom ? WonderTrade_Text_CustomOn : WonderTrade_Text_CustomOff;
+        labels[1] = WonderTrade_Text_ConfirmAction;
+        if (model->customPreference == WT_CUSTOM_UNSET) return 2;
+        labels[2] = WonderTrade_Text_Back;
         return 3;
     case CP_UI_CONFIRM:
     case CP_UI_COLLECT_CONFIRM:
@@ -487,6 +505,9 @@ static void Back(CpUi *ui, CpUiModel *model)
     case CP_UI_WIFI_JOINED:
         ContinueAfterJoin(ui, model);
         break;
+    case CP_UI_CUSTOM:
+        if (model->customPreference != WT_CUSTOM_UNSET) ShowSaves(ui, model);
+        break;
     case CP_UI_SAVE_PICKER:
         break;
     case CP_UI_SUMMARY:
@@ -563,6 +584,19 @@ static void Activate(CpUi *ui, CpUiModel *model, int choice)
         return;
     }
     switch (ui->state) {
+    case CP_UI_CUSTOM:
+        if (choice == 0) {
+            ui->allowCustom = !ui->allowCustom;
+            ui->dirty = 1;
+        } else if (choice == 1) {
+            if (model->storeCustom(model->context, ui->allowCustom))
+                ShowMessage(ui, Companion_Text_PreferenceFailed, CP_UI_SAVE_PICKER);
+            else {
+                model->customPreference = ui->allowCustom ? WT_CUSTOM_ON : WT_CUSTOM_OFF;
+                ShowSaves(ui, model);
+            }
+        } else Back(ui, model);
+        break;
     case CP_UI_RECOVERY:
         Connect(ui, model);
         break;
@@ -650,7 +684,7 @@ static void Respond(CpUi *ui, CpUiModel *model)
 
 int CpUi_SourceRows(const CpUiModel *model)
 {
-    return 3 + CpUi_HasWifi(model);
+    return 3 + CpUi_HasWifi(model) + (model->storeCustom != NULL);
 }
 
 int CpUi_SourceLabel(const CpUiModel *model, int index)
@@ -658,7 +692,8 @@ int CpUi_SourceLabel(const CpUiModel *model, int index)
     if (!index) return model->saveCount ? Companion_Text_SavePickerTitle : WonderTrade_Text_Retry;
     if (index == 1) return Companion_Text_Language;
     if (index + 1 == CpUi_SourceRows(model)) return WonderTrade_Text_Exit;
-    return Companion_Text_WifiSettings;
+    if (index == 2 && CpUi_HasWifi(model)) return Companion_Text_WifiSettings;
+    return WonderTrade_Text_CustomSettings;
 }
 
 static int GridColumn(int x)
@@ -681,8 +716,11 @@ static void SourceInput(CpUi *ui, CpUiModel *model, const CpUiInput *input)
     }
     if (!ui->touchBlocked && input->touchPressed) {
         int dy = input->touchY - CP_SOURCE_TOP;
-        if (dy < 0 || dy >= CP_SOURCE_ROWS * CP_SOURCE_STEP || dy % CP_SOURCE_STEP >= CP_SOURCE_HEIGHT) return;
-        int row = dy / CP_SOURCE_STEP;
+        int compact = !choosing && count > CP_SOURCE_ROWS;
+        int step = compact ? CP_SOURCE_COMPACT_STEP : CP_SOURCE_STEP;
+        int height = compact ? CP_SOURCE_COMPACT_HEIGHT : CP_SOURCE_HEIGHT;
+        if (dy < 0 || dy % step >= height) return;
+        int row = dy / step;
         if (choosing) {
             int col = GridColumn(input->touchX);
             if (col < 0 || 2 * row + col >= count) return;
@@ -708,16 +746,17 @@ static void SourceInput(CpUi *ui, CpUiModel *model, const CpUiInput *input)
     if (choosing) {
         model->uiLanguage = (CompanionLanguage)*focus;
         model->needsLanguage = 0;
-        ShowSaves(ui, model);
         if (model->storeLanguage && model->storeLanguage(model->context, model->uiLanguage))
             ShowMessage(ui, Companion_Text_PreferenceFailed, CP_UI_SAVE_PICKER);
+        else FirstSettings(ui, model);
         return;
     }
     int label = CpUi_SourceLabel(model, *focus);
     if (label == Companion_Text_Language) {
         ui->languageCursor = model->uiLanguage;
         Show(ui, CP_UI_LANGUAGE, Companion_Text_Language);
-    } else if (label == WonderTrade_Text_Exit) Show(ui, CP_UI_EXIT, WonderTrade_Text_Disconnecting);
+    } else if (label == WonderTrade_Text_CustomSettings) ShowCustom(ui, model);
+    else if (label == WonderTrade_Text_Exit) Show(ui, CP_UI_EXIT, WonderTrade_Text_Disconnecting);
     else if (label == Companion_Text_WifiSettings) EnterWifi(ui, model, CP_UI_SAVE_PICKER, 0);
     else if (model->saveCount) Show(ui, CP_UI_GAME_LIST, Companion_Text_SavePickerHint);
     else {
@@ -912,7 +951,7 @@ void CpUi_Frame(CpUi *ui, CpUiModel *model, const CpUiInput *input)
         if (model->busy) return;
         if (!ui->loading) {
             if (model->needsLanguage) Show(ui, CP_UI_LANGUAGE, Companion_Text_Language);
-            else ShowSaves(ui, model);
+            else FirstSettings(ui, model);
         } else {
             ui->loading = 0;
             if (model->loadMessage >= 0) ShowMessage(ui, model->loadMessage, CP_UI_SAVE_PICKER);

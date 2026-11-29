@@ -36,6 +36,16 @@ BANKS = {
 
 
 class RefusalTextTests(unittest.TestCase):
+    def test_custom_setting_text_matches_each_games_localized_bank(self):
+        for ident in ("CustomSettings", "CustomOff", "CustomOn", "CustomExplanation"):
+            key = "WonderTrade_Text_" + ident
+            expected = BANKS["Platinum"][key]
+            for game, bank in BANKS.items():
+                with self.subTest(game=game, message=ident):
+                    self.assertEqual(bank[key], expected)
+                    if ident == "CustomExplanation":
+                        self.assertLessEqual(max(len(value.splitlines()) for value in bank[key].values()), 3)
+
     def test_every_game_explains_every_refusal_in_every_language(self):
         for game, bank in BANKS.items():
             for ident in REFUSALS:

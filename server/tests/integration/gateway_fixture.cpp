@@ -17,6 +17,8 @@
 
 namespace dswt::server {
 namespace {
+constexpr unsigned char kCustomFixtureSpecies = 7;
+
 void Mark(const char *message) {
   static std::mutex output;
   std::lock_guard<std::mutex> lock(output);
@@ -40,6 +42,8 @@ public:
           if (!release.empty() && std::filesystem::exists(release + ".outage"))
             return LegalityDecision{LegalityVerdict::Unavailable, {}};
           if (data[8] == 3) return LegalityDecision{LegalityVerdict::Illegal, {"EGG_NOT_ALLOWED"}};
+          if (data[8] == kCustomFixtureSpecies)
+            return LegalityDecision{LegalityVerdict::Custom, {"ILLEGAL_ENCOUNTER"}, kGenIVDestinations};
           return LegalityDecision{LegalityVerdict::Legal, {}, kGenIVDestinations};
         }, [](auto) { return true; }, std::move(admission)) {}
   TradeService trades;

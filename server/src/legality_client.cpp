@@ -94,19 +94,22 @@ LegalityDecision LegalityClient::CheckNewSubmission(
   if (reply.legal()) {
     // An empty destination set (as from a validator predating the field) is
     // malformed, never "every game".
-    if (!reply.reason_codes().empty() || reply.destinations() == 0) return {};
+    if (reply.custom_compatible() || !reply.reason_codes().empty() || reply.destinations() == 0) return {};
     verdict = v1::RESULT_OK;
     return {LegalityVerdict::Legal, {}, reply.destinations()};
   }
-  if (reply.reason_codes().empty() || reply.destinations() != 0)
+  if (reply.reason_codes().empty() || reply.custom_compatible() != (reply.destinations() != 0))
     return {};
-  LegalityDecision decision{LegalityVerdict::Illegal, {}};
+  LegalityDecision decision{reply.custom_compatible() ? LegalityVerdict::Custom : LegalityVerdict::Illegal,
+                            {}, reply.destinations()};
   for (const auto &reason : reply.reason_codes()) {
     if (!KnownReason(reason) || (!decision.reasons.empty() && decision.reasons.back() >= reason))
       return {};
+    if (reply.custom_compatible() && reason != "ILLEGAL_ENCOUNTER" && reason != "ILLEGAL_MOVES"
+        && reason != "ILLEGAL_DATA") return {};
     decision.reasons.push_back(reason);
   }
-  verdict = v1::RESULT_ILLEGAL_POKEMON;
+  verdict = reply.custom_compatible() ? v1::RESULT_OK : v1::RESULT_ILLEGAL_POKEMON;
   return decision;
 }
 

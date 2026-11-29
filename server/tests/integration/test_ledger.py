@@ -114,6 +114,7 @@ class LedgerTests(unittest.TestCase):
         if self.sql("SELECT to_regclass('dswt.offer_destinations') IS NULL") == "t":
             destinations = None
         # Schemas from 0006 record each offer's name screening; Submit records a pass.
+        preferences = self.sql("SELECT to_regclass('dswt.offer_preferences') IS NOT NULL") == "t"
         screened = self.sql("SELECT to_regclass('dswt.offer_screenings') IS NOT NULL") == "t"
         return f"""
             INSERT INTO dswt.payloads VALUES ('{identifier(asset)}',{blob(payload)},{blob(digest)});
@@ -121,6 +122,7 @@ class LedgerTests(unittest.TestCase):
                 ('{identifier(trade)}','{identifier(owner)}','{identifier(asset)}',1,NULL,{sequence});
             {"" if destinations is None else
              f"INSERT INTO dswt.offer_destinations VALUES ('{identifier(trade)}',{destinations});"}
+            {f"INSERT INTO dswt.offer_preferences VALUES ('{identifier(trade)}',false,false);" if preferences else ""}
             {f"INSERT INTO dswt.offer_screenings VALUES ('{identifier(trade)}',1,false);" if screened else ""}
             INSERT INTO dswt.ownership VALUES
                 ('{identifier(asset)}','{identifier(owner)}','{identifier(trade)}',1,{sequence});
@@ -250,9 +252,11 @@ class LedgerTests(unittest.TestCase):
         self.tool("migrate", str(previous))
         self.enroll(); self.submit()
         images = self.sql("SELECT md5(string_agg(after_image::text,'|' ORDER BY sequence)) FROM dswt.audit_journal")
+        before = int(self.sql("SELECT max(sequence) FROM dswt.audit_journal"))
         self.tool("migrate", str(self.migrations))
         # Later migrations may journal new rows; the images that existed must not change.
-        old = "FROM dswt.audit_journal WHERE table_name NOT IN ('identity_variants', 'offer_destinations')"
+        old = f"FROM dswt.audit_journal WHERE sequence <= {before}"
+        self.assertEqual(self.sql("SELECT allow_custom::int||':'||requires_custom::int FROM dswt.offer_preferences"), "0:0")
         self.assertEqual(self.sql(f"SELECT count(*) {old} AND recorded_at IS NOT NULL"), "0")
         self.assertEqual(self.sql(f"SELECT md5(string_agg(after_image::text,'|' ORDER BY sequence)) {old}"), images)
         self.tool("verify")

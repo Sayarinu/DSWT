@@ -39,7 +39,8 @@ class Result(IntEnum):
 # has zero there. A reply repeats its request's version.
 VERSION_SERVER_RETURNS = 2
 VERSION_REFUSAL_REASON = 3
-VERSIONS = (1, VERSION_SERVER_RETURNS, VERSION_REFUSAL_REASON)
+VERSION_CUSTOM = 4
+VERSIONS = (1, VERSION_SERVER_RETURNS, VERSION_REFUSAL_REASON, VERSION_CUSTOM)
 
 
 class Refusal(IntEnum):
@@ -140,7 +141,10 @@ def decode_request(packet):
     mutates = operation in (Operation.SUBMIT, Operation.CANCEL, Operation.ACKNOWLEDGE)
     if mutates != (counter != 0) or counter == (1 << 64) - 1:
         raise ValueError("Invalid mutation counter")
-    if operation == Operation.ENROLL:
+    if version == VERSION_CUSTOM:
+        if operation != Operation.SUBMIT or len(payload) != 145 or payload[144] > 1:
+            raise ValueError("Invalid custom submission")
+    elif operation == Operation.ENROLL:
         if not 5 <= len(payload) <= 69 or payload[4] != len(payload) - 5:
             raise ValueError("Invalid enrollment hints")
     elif len(payload) != REQUEST_SIZES[operation]:

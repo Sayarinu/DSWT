@@ -318,6 +318,7 @@ grpc::Status TradeService::Submit(grpc::ServerContext *context, const v1::Submit
     detail::AppendUnsigned(body, request->escrow_generation(), sizeof(std::uint64_t));
     body += request->pokemon().pk4();
     body += request->pokemon().sha256();
+    if (request->allow_custom()) body.push_back(1);
     const auto hash = detail::MutationHash(wire::kSubmit, request->context(), body);
     // The owner's game family decides how the payload is read and which pool it joins.
     auto family = detail::GameFamily::None;
@@ -337,6 +338,7 @@ grpc::Status TradeService::Submit(grpc::ServerContext *context, const v1::Submit
     std::array<unsigned char, wire::kPk4Size> data{};
     std::copy(request->pokemon().pk4().begin(), request->pokemon().pk4().end(), data.begin());
     const auto legality = validator_ ? validator_(data, format) : LegalityDecision{};
+    const bool custom = legality.verdict == LegalityVerdict::Custom;
     Allocate([&] {
       Session session(connection_info_, request->context().auth(), *recovery_, true, *admission_, permit);
       if (!session.Begin(request->context(), hash, *reply)) return;
@@ -347,12 +349,13 @@ grpc::Status TradeService::Submit(grpc::ServerContext *context, const v1::Submit
       const bool destinations = legality.destinations != 0 &&
           (legality.destinations & ~FormatDestinations(format)) == 0;
       if (legality.verdict == LegalityVerdict::Unavailable ||
-          (legality.verdict == LegalityVerdict::Legal && !destinations)) {
+          ((legality.verdict == LegalityVerdict::Legal || custom) && !destinations)) {
         session.Publish(*reply, v1::RESULT_UNAVAILABLE); return;
       }
-      if (legality.verdict == LegalityVerdict::Illegal) {
+      if (legality.verdict == LegalityVerdict::Illegal || (custom && !request->allow_custom())) {
         Rejected(session, request->context(), wire::kSubmit, hash, v1::RESULT_ILLEGAL_POKEMON, *reply, {}, request->pokemon().sha256(),
                  static_cast<v1::RefusalReason>(RefusalFor(legality.reasons)));
+        Telemetry::Global().SubmissionRefused(format == PokemonFormat::PK5, request->allow_custom());
         return;
       }
       const auto asset = detail::RandomIdentifier(), trade = detail::RandomIdentifier();
@@ -364,7 +367,9 @@ grpc::Status TradeService::Submit(grpc::ServerContext *context, const v1::Submit
           {HexBytes(trade), HexBytes(session.auth.save_id()), HexBytes(asset), sequence});
       session.database.Parameters("INSERT INTO dswt.offer_destinations VALUES ($1::uuid,$2::smallint)",
           {HexBytes(trade), std::to_string(legality.destinations)});
-      // A legal verdict covers the names, so the offer passes the current screening.
+      session.database.Parameters("INSERT INTO dswt.offer_preferences VALUES ($1::uuid,$2::boolean,$3::boolean)",
+          {HexBytes(trade), request->allow_custom() ? "true" : "false", custom ? "true" : "false"});
+      // Both accepted verdicts cover the names, so the offer passes the current screening.
       session.database.Parameters("INSERT INTO dswt.offer_screenings VALUES ($1::uuid,$2::smallint,false)",
           {HexBytes(trade), std::to_string(kNameRule)});
       session.database.Parameters("INSERT INTO dswt.ownership VALUES ($1::uuid,$2::uuid,$3::uuid,1,$4::numeric)",

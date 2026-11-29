@@ -55,6 +55,7 @@ typedef struct CpAppSave {
 } CpAppSave;
 
 typedef struct CpApp {
+    unsigned char depositAllowCustom;
     CpUiModel model;
     const CpAppPlatform *platform;
 

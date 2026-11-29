@@ -3,9 +3,9 @@ SHA-256 through `PokemonLegality.Validate`. The request's `format` names the
 structure: `FORMAT_PK4` (0, the default, so older callers stay valid) or
 `FORMAT_PK5` (1); other values are invalid arguments. The reply's `format`
 echoes the format the validator read; a worker reply naming another format is
-unavailable, and the server treats a mismatched reply the same way. It returns a boolean, the
-exact payload hash, policy `pkhex-26.08.26-74b88906-dswt5`, up to eight stable reason codes and, when
-legal, the destination games that can hold the Pokémon. It never
+unavailable, and the server treats a mismatched reply the same way. It returns separate retail legality and custom compatibility verdicts, the exact
+payload hash, policy `pkhex-26.08.26-74b88906-dswt6`, up to eight stable reason
+codes and, for an accepted verdict, the destination games that can hold the Pokémon. It never
 returns a Pokémon or repairs data. No ROM, save, UI, sprite or package icon is
 included in the build context or runtime.
 
@@ -45,14 +45,21 @@ Spiky-eared Pichu, fused Kyurem or battle-only forms). N's Pokémon trade
 normally, as the core treats them. The game must reject attached capsules and protect its last usable
 party Pokémon before escrow: those facts are absent from canonical PK4.
 
-Analysis assumes no home game. Gen IV and Gen V are separate pools. A legal
+Custom compatibility permits specific encounter, evolution, move learnset and
+ability inconsistencies. Other findings, including independent RNG failures,
+still prevent acceptance. Custom checking also bounds stored values such as
+experience, move IDs, PP, ability IDs and EV totals. The server accepts a custom
+verdict only with the owner's consent and requires the other offer to consent
+before matching.
+
+Analysis assumes no home game. Gen IV and Gen V are separate pools. An accepted
 PK4 reply's `destinations` sets bit 0 for Diamond/Pearl, bit 1 for Platinum and
-bit 2 for HeartGold/SoulSilver; a legal PK5 reply sets bit 3 (8) for Black/White
+bit 2 for HeartGold/SoulSilver; an accepted PK5 reply sets bit 3 (8) for Black/White
 and bit 4 (16) for Black 2/White 2. A bit is set when that game's pinned PKHeX
 tables accept the species/form, held item and ball byte it reads
 (`Policy.Destinations` cites each rule), so Black 2/White 2 forms such as the
 Therian Formes fit only bit 4. A reply never sets the other format's bits.
-Legal Pokémon that fit no game are rejected. An empty set never means every game: the server treats a legal reply
+Legal Pokémon that fit no game are rejected. An empty set never means every game: the server treats an accepted reply
 without destinations, such as one from an older validator, as unavailable.
 
 | Reason | Meaning |

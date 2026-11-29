@@ -6,7 +6,7 @@
 #define WT_MENU_WIDTH 144
 #define WT_MENU_HEIGHT 32
 #define WT_MENU_SPACING 40
-#define WT_MENU_MAX_ACTIONS 3
+#define WT_MENU_MAX_ACTIONS 4
 
 /* A new screen must see a release before accepting another touch. */
 static int WtMenu_Touch(int *blocked, int pressed, int held, int x, int y, int count)

@@ -106,6 +106,7 @@ typedef struct WtEngine {
     unsigned char frame[WT_WIRE_REQUEST_MAX];
     size_t frameSize;
     int synchronized, blocked;
+    unsigned char depositAllowCustom;
     /* Recovery state for the pending operation; preparing a new ACK resets
      * this to zero. The decoded reply owns the current wire result. */
     int lastResult;
@@ -125,6 +126,7 @@ int WtEngine_Open(WtEngine *, WtJournalIO, WtEngineIO);
 void WtEngine_Close(WtEngine *);
 int WtEngine_Enroll(WtEngine *, uint32_t build);
 int WtEngine_Deposit(WtEngine *, unsigned slot);
+int WtEngine_SetCustomPreference(WtEngine *, enum WtCustomPreference);
 /* Zero selects the recovery request. Pending mutation bytes always take
  * precedence. Returned frame belongs to the engine and contains a credential.
  * With WT_ABANDON_UNSENT, an escrow REMOVE finds kept is never submitted: the

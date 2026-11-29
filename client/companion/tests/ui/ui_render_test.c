@@ -8,6 +8,7 @@
 
 #include "ui/demo.h"
 #include "ui/render.h"
+#include "wonder_trade/journal.h"
 
 static uint8_t sTopText[CP_CANVAS_BYTES], sBottomText[CP_CANVAS_BYTES];
 static CpScreen sTop = { .text = { .tiles = sTopText } }, sBottom = { .text = { .tiles = sBottomText } };
@@ -16,7 +17,7 @@ static const char *kNames[CP_UI_STATE_COUNT] = {
     "BOOT", "SAVE_PICKER", "RECOVERY", "CONNECTING", "MENU", "PICKER", "CONFIRM",
     "COLLECT_CONFIRM", "CANCEL_CONFIRM", "PINGING", "RECEIVED", "MESSAGE", "ERROR", "RESTART", "CLOSING", "EXIT",
     "WIFI_LIST", "WIFI_KEYBOARD", "WIFI_JOINING", "WIFI_JOINED", "WIFI_FAILED", "WIFI_FORGET",
-    "WIFI_FORGET_FAILED", "LANGUAGE", "SUMMARY", "GAME_LIST"
+    "WIFI_FORGET_FAILED", "LANGUAGE", "SUMMARY", "GAME_LIST", "CUSTOM"
 };
 
 static void Dump(const char *directory, unsigned index, const CpUi *ui)
@@ -41,6 +42,13 @@ static int Inked(const CpCanvas *canvas, int x, int y, int w, int h, uint8_t col
     for (j = y; j < y + h; j++)
         for (i = x; i < x + w; i++)
             if (CpCanvas_Get(canvas, i, j) == colour) return 1;
+    return 0;
+}
+
+static int StoreCustom(void *context, int allow)
+{
+    (void)context;
+    (void)allow;
     return 0;
 }
 
@@ -74,6 +82,20 @@ int main(int argc, char **argv)
         frame++;
         assert(frame < 100000);
     }
+    demo.model.storeCustom = StoreCustom;
+    demo.model.customPreference = WT_CUSTOM_UNSET;
+    demo.model.needsLanguage = 0;
+    demo.model.busy = 0;
+    CpUi_Start(&ui, &demo.model);
+    demo.model.busy = 0;
+    memset(&input, 0, sizeof(input));
+    CpUi_Frame(&ui, &demo.model, &input);
+    assert(ui.state == CP_UI_CUSTOM);
+    CpRender_Draw(&ui, &demo.model, &sTop, &sBottom);
+    assert(Inked(&sTop.text, 0, 24, 256, 168, CP_INK_DARK));
+    assert(Inked(&sBottom.text, 56, 40, 144, 112, CP_INK_DARK));
+    if (argc > 1) Dump(argv[1], dumps++, &ui);
+    seen[ui.state] = 1;
     for (state = 0; state < CP_UI_STATE_COUNT; state++) {
         if (state == CP_UI_EXIT) continue;
         if (!seen[state]) fprintf(stderr, "never reached %s\n", kNames[state]);
