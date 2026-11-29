@@ -77,6 +77,15 @@ unsigned LoadSubmissionWorkers() {
   return value;
 }
 
+unsigned LoadValidatorWorkers() {
+  // WorkerRunner accepts a single digit, and treats an empty value as its default.
+  const auto workers = Environment("WT_VALIDATOR_WORKERS", "");
+  if (workers.empty()) return kDefaultValidatorWorkers;
+  if (workers.size() != 1 || workers.front() < '1' || workers.front() > '0' + static_cast<int>(kMaximumValidatorWorkers))
+    throw std::invalid_argument("WT_VALIDATOR_WORKERS must be between 1 and 8");
+  return static_cast<unsigned>(workers.front() - '0');
+}
+
 ServerConfig LoadServerConfig() {
   ServerConfig config{Environment("WT_HTTP_ADDRESS", "0.0.0.0"), HttpPort(),
                       Environment("WT_GRPC_ADDRESS", "127.0.0.1:50051"),
@@ -107,6 +116,7 @@ BackendConfig LoadBackendConfig() {
       Environment("WT_LEGALITY_TARGET", "127.0.0.1:50052"), Required("WT_LEGALITY_POLICY")};
   PrivateAddress(config.address, true);
   PrivateAddress(config.legality_address, false);
+  config.validator_workers = LoadValidatorWorkers();
   config.metrics_port = LoadMetricsPort();
   config.submission_workers = LoadSubmissionWorkers();
   return config;

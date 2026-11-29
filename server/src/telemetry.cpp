@@ -149,6 +149,21 @@ void Telemetry::Record(Operation operation, unsigned result, std::chrono::micros
   } catch (...) { dropped_logs_.fetch_add(1, std::memory_order_relaxed); }
 }
 
+void Telemetry::ValidatorQueued(LegalitySource source) noexcept {
+  ++validator_queues_[static_cast<unsigned>(source)].depth;
+}
+
+void Telemetry::ValidatorDequeued(LegalitySource source, std::chrono::microseconds wait) noexcept {
+  auto &queue = validator_queues_[static_cast<unsigned>(source)];
+  --queue.depth;
+  queue.wait_us += wait.count();
+  ++queue.waits;
+}
+
+void Telemetry::ValidatorRejected(LegalitySource source) noexcept {
+  ++validator_queues_[static_cast<unsigned>(source)].rejected;
+}
+
 void Telemetry::SetLedger(LedgerMetrics metrics) {
   std::lock_guard<std::mutex> lock(ledger_mutex_);
   ledger_ = metrics;
@@ -183,6 +198,21 @@ std::string Telemetry::Render() const {
   output << "# TYPE dswt_dropped_logs_total counter\ndswt_dropped_logs_total{service=\"" << role << "\"} " << dropped_logs_.load() + log_queue_->dropped.load() << '\n';
   output << "# TYPE dswt_admission_rejections_total counter\ndswt_admission_rejections_total{service=\"" << role << "\"} " << refused_.load() << '\n';
   if (role_ == TelemetryRole::Backend) {
+    constexpr const char *sources[] = {"wonder_trade", "gts", "companion_friend_trade"};
+    static_assert(std::size(sources) == static_cast<unsigned>(LegalitySource::Count));
+    output << "# TYPE dswt_validator_queue_depth gauge\n";
+    for (unsigned i = 0; i < std::size(sources); ++i)
+      output << "dswt_validator_queue_depth{source=\"" << sources[i] << "\"} " << validator_queues_[i].depth.load() << '\n';
+    output << "# HELP dswt_validator_queue_wait_seconds Time spent waiting for dispatch, including expired waits.\n"
+           << "# TYPE dswt_validator_queue_wait_seconds summary\n";
+    for (unsigned i = 0; i < std::size(sources); ++i) {
+      output << "dswt_validator_queue_wait_seconds_count{source=\"" << sources[i] << "\"} " << validator_queues_[i].waits.load() << '\n';
+      output << "dswt_validator_queue_wait_seconds_sum{source=\"" << sources[i] << "\"} "
+             << validator_queues_[i].wait_us.load() / static_cast<double>(std::micro::den) << '\n';
+    }
+    output << "# TYPE dswt_validator_queue_rejections_total counter\n";
+    for (unsigned i = 0; i < std::size(sources); ++i)
+      output << "dswt_validator_queue_rejections_total{source=\"" << sources[i] << "\"} " << validator_queues_[i].rejected.load() << '\n';
     std::lock_guard<std::mutex> lock(ledger_mutex_);
     for (const auto &value : {std::pair{"database_up", static_cast<double>(ledger_.up)},
         std::pair{"ledger_sample_success_timestamp_seconds", last_ledger_success_},

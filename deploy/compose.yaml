@@ -140,7 +140,7 @@ services:
     <<: [*hardened, *private-network]
     image: dswt-validator:${DSWT_VERSION}
     environment:
-      WT_VALIDATOR_WORKERS: "2"
+      WT_VALIDATOR_WORKERS: &validator-workers "2"
     tmpfs: ["/tmp:rw,noexec,nosuid,nodev,size=64m"]
     mem_limit: 512m
     pids_limit: 128
@@ -158,6 +158,7 @@ services:
       DSWT_DATABASE_URL: host=/run/dswt-database port=5432 dbname=dswt user=dswt_service
       WT_LEGALITY_POLICY: pkhex-26.08.26-74b88906-dswt6
       WT_METRICS_PORT: "9092"
+      WT_VALIDATOR_WORKERS: *validator-workers
       WT_SUBMISSION_WORKERS: "4"
     volumes: [socket:/run/dswt-database]
 

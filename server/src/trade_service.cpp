@@ -348,7 +348,7 @@ grpc::Status TradeService::Submit(grpc::ServerContext *context, const v1::Submit
       // fails closed. Gen IV and Gen V offers never share a pool.
       const bool destinations = legality.destinations != 0 &&
           (legality.destinations & ~FormatDestinations(format)) == 0;
-      if (legality.verdict == LegalityVerdict::Unavailable ||
+      if (legality.verdict == LegalityVerdict::Busy || legality.verdict == LegalityVerdict::Unavailable ||
           ((legality.verdict == LegalityVerdict::Legal || custom) && !destinations)) {
         session.Publish(*reply, v1::RESULT_UNAVAILABLE); return;
       }

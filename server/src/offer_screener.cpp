@@ -45,7 +45,7 @@ std::size_t OfferScreener::Poll(std::size_t limit, const std::atomic<bool> *stop
     std::array<unsigned char, wire::kPk4Size> data{};
     std::copy(offer.pk4.begin(), offer.pk4.end(), data.begin());
     const auto verdict = validator_ ? validator_(data, offer.format) : LegalityDecision{};
-    if (verdict.verdict == LegalityVerdict::Unavailable) continue;
+    if (verdict.verdict == LegalityVerdict::Busy || verdict.verdict == LegalityVerdict::Unavailable) continue;
     const bool refused = verdict.verdict == LegalityVerdict::Illegal &&
         std::find(verdict.reasons.begin(), verdict.reasons.end(), kInappropriateName) != verdict.reasons.end();
     // The offer may have been cancelled meanwhile; a screening of it is still true.

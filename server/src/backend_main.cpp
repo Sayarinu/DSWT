@@ -33,13 +33,16 @@ int main() {
     const auto config = LoadBackendConfig();
     Telemetry::Global().Initialize(TelemetryRole::Backend);
     MetricsServer metrics(config.metrics_port, config.connection_info);
-    LegalityClient legality(config.legality_address, config.legality_policy);
+    LegalityClient legality(config.legality_address, config.legality_policy,
+                            kMaximumLegalityTimeout, config.validator_workers);
     // No attestation bypass: enrollment/operations stay PROCESSING until the
     // cluster's WAL archive covers them.
     WalArchiveBarrier recovery(config.connection_info);
     auto admission = std::make_shared<detail::ServiceAdmission>(config.submission_workers);
     IdentityService identities(config.connection_info, recovery.Barrier(), admission);
-    const SubmissionValidator validate = [&](const auto &data, auto format) { return legality.CheckNewSubmission(data, format); };
+    const SubmissionValidator validate = [&](const auto &data, auto format) {
+      return legality.CheckNewSubmission(LegalitySource::WonderTrade, data, format);
+    };
     TradeService trades(config.connection_info, validate, recovery.Barrier(), admission);
     OfferScreener screener(config.connection_info, validate);
     grpc::ServerBuilder builder;

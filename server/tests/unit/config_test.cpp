@@ -39,10 +39,10 @@ protected:
   }
 
 private:
-  const std::array<const char *, 15> names_{"WT_ENROLLMENTS_PER_HOUR", "WT_ENROLLMENTS_PER_NETWORK", "WT_SUBMISSION_WORKERS", "WT_HTTP_ADDRESS", "WT_HTTP_PORT", "WT_GRPC_ADDRESS", "WT_GRPC_TARGET",
+  const std::array<const char *, 16> names_{"WT_ENROLLMENTS_PER_HOUR", "WT_ENROLLMENTS_PER_NETWORK", "WT_SUBMISSION_WORKERS", "WT_HTTP_ADDRESS", "WT_HTTP_PORT", "WT_GRPC_ADDRESS", "WT_GRPC_TARGET",
       "WT_TRADE_TARGET", "WT_TLS_CERTIFICATE", "WT_TLS_PRIVATE_KEY", "WT_BACKEND_ADDRESS", "DSWT_DATABASE_URL",
-      "WT_LEGALITY_TARGET", "WT_LEGALITY_POLICY", "WT_METRICS_PORT"};
-  std::array<std::optional<std::string>, 15> saved_;
+      "WT_LEGALITY_TARGET", "WT_LEGALITY_POLICY", "WT_METRICS_PORT", "WT_VALIDATOR_WORKERS"};
+  std::array<std::optional<std::string>, 16> saved_;
 };
 
 TEST_F(ConfigTest, EnrollmentLimitsHaveBoundedOverrides) {
@@ -78,6 +78,20 @@ TEST_F(ConfigTest, SubmissionWorkersDefaultToFourWithinBounds) {
   for (const char *workers : {"", "0", "17", "-1", "+4", "4x"}) {
     Set("WT_SUBMISSION_WORKERS", workers);
     EXPECT_THROW(LoadSubmissionWorkers(), std::invalid_argument) << workers;
+  }
+}
+
+TEST_F(ConfigTest, BackendUsesTheValidatorWorkerLimit) {
+  Set("DSWT_DATABASE_URL", "dbname=synthetic");
+  Set("WT_LEGALITY_POLICY", "synthetic-policy");
+  EXPECT_EQ(LoadBackendConfig().validator_workers, 2u);
+  for (const char *workers : {"", "1", "8"}) {
+    Set("WT_VALIDATOR_WORKERS", workers);
+    EXPECT_EQ(LoadBackendConfig().validator_workers, *workers ? static_cast<unsigned>(*workers - '0') : 2u);
+  }
+  for (const char *workers : {"0", "9", "01", "2x", "-1"}) {
+    Set("WT_VALIDATOR_WORKERS", workers);
+    EXPECT_THROW(LoadBackendConfig(), std::invalid_argument);
   }
 }
 

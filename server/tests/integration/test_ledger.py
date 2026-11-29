@@ -294,6 +294,9 @@ class LedgerTests(unittest.TestCase):
                 time.sleep(0.05)
             self.assertIn("dswt_queued_offers 1\n", text)
             self.assertIn("dswt_pending_deliveries 0\n", text)
+            for source in ("wonder_trade", "gts", "companion_friend_trade"):
+                for metric in ("depth", "wait_seconds_count", "wait_seconds_sum", "rejections_total"):
+                    self.assertIn(f'dswt_validator_queue_{metric}{{source="{source}"}} 0\n', text)
             self.assertIn("dswt_unknown_queue_ages 0\n", text)
             self.assertNotIn("dswt_oldest_queue_age_seconds NaN", text)
             self.assertNotIn(identifier(1), text)
