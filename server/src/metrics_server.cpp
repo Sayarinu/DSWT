@@ -22,8 +22,8 @@ constexpr unsigned kConcurrentScrapes = 16;
 constexpr auto kSampleInterval = std::chrono::seconds(5);
 class Scrape : public std::enable_shared_from_this<Scrape> {
 public:
-  Scrape(tcp::socket socket, std::shared_ptr<std::atomic<unsigned>> active)
-      : stream_(std::move(socket)), active_(std::move(active)) {
+  Scrape(tcp::socket socket, std::shared_ptr<std::atomic<unsigned>> active, MetricsServer::Render render)
+      : stream_(std::move(socket)), active_(std::move(active)), render_(std::move(render)) {
     parser_.header_limit(kMetricsHeaderBytes); parser_.body_limit(0);
   }
   ~Scrape() { active_->fetch_sub(1); }
@@ -40,7 +40,7 @@ public:
       else {
         self->response_.result(http::status::ok);
         self->response_.set(http::field::content_type, "text/plain; version=0.0.4; charset=utf-8");
-        self->response_.body() = Telemetry::Global().Render();
+        self->response_.body() = self->render_();
       }
       self->response_.prepare_payload();
       self->stream_.expires_after(std::chrono::seconds(2));
@@ -56,16 +56,17 @@ private:
   http::request_parser<http::empty_body> parser_;
   http::response<http::string_body> response_;
   std::shared_ptr<std::atomic<unsigned>> active_;
+  MetricsServer::Render render_;
 };
 
 class Listener : public std::enable_shared_from_this<Listener> {
 public:
-  Listener(asio::io_context &io, unsigned short port)
-      : acceptor_(io, tcp::endpoint(asio::ip::make_address("127.0.0.1"), port)) {}
+  Listener(asio::io_context &io, unsigned short port, MetricsServer::Render render)
+      : acceptor_(io, tcp::endpoint(asio::ip::make_address("127.0.0.1"), port)), render_(std::move(render)) {}
   void Run() {
     acceptor_.async_accept([self = shared_from_this()](beast::error_code error, tcp::socket socket) {
       if (!error) {
-        if (self->active_->fetch_add(1) < kConcurrentScrapes) std::make_shared<Scrape>(std::move(socket), self->active_)->Run();
+        if (self->active_->fetch_add(1) < kConcurrentScrapes) std::make_shared<Scrape>(std::move(socket), self->active_, self->render_)->Run();
         else self->active_->fetch_sub(1);
       }
       if (self->acceptor_.is_open()) self->Run();
@@ -74,6 +75,7 @@ public:
   void Stop() { beast::error_code ignored; acceptor_.close(ignored); }
 private:
   tcp::acceptor acceptor_;
+  MetricsServer::Render render_;
   std::shared_ptr<std::atomic<unsigned>> active_ = std::make_shared<std::atomic<unsigned>>(0);
 };
 using Clock = std::chrono::steady_clock;
@@ -151,7 +153,8 @@ struct MetricsServer::Impl {
   std::condition_variable changed;
   std::atomic<bool> stopped{false};
   std::thread sampler, network;
-  Impl(unsigned short port, std::string database) : listener(std::make_shared<Listener>(io, port)) {
+  Impl(unsigned short port, std::string database, Render render)
+      : listener(std::make_shared<Listener>(io, port, std::move(render))) {
     listener->Run();
     try {
       network = std::thread([this] { try { io.run(); } catch (...) {} });
@@ -177,8 +180,9 @@ struct MetricsServer::Impl {
   ~Impl() { Stop(); }
 };
 
-MetricsServer::MetricsServer(unsigned short port, std::string database) {
-  if (port) impl_ = std::make_unique<Impl>(port, std::move(database));
+MetricsServer::MetricsServer(unsigned short port, std::string database, Render render) {
+  if (!render) render = [] { return Telemetry::Global().Render(); };
+  if (port) impl_ = std::make_unique<Impl>(port, std::move(database), std::move(render));
 }
 MetricsServer::~MetricsServer() = default;
 

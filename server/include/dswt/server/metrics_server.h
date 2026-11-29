@@ -2,6 +2,7 @@
 
 #include "dswt/server/telemetry.h"
 
+#include <functional>
 #include <memory>
 #include <string>
 
@@ -11,7 +12,8 @@ namespace dswt::server {
 // A single bounded read-only ledger sampler runs independently of RPC workers.
 class MetricsServer {
 public:
-  MetricsServer(unsigned short port, std::string database = {});
+  using Render = std::function<std::string()>;
+  MetricsServer(unsigned short port, std::string database = {}, Render render = {});
   ~MetricsServer();
 private:
   struct Impl;

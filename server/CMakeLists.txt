@@ -97,6 +97,17 @@ add_executable(dswt-matcher src/matcher_main.cpp)
 target_link_libraries(dswt-matcher PRIVATE dswt_trading dswt_server)
 target_compile_options(dswt-matcher PRIVATE -Wall -Wextra -Wpedantic)
 
+add_library(dswt_match_protocol STATIC
+    src/match/browser.cpp src/match/cipher.cpp src/match/filter.cpp
+    src/match/nat.cpp src/match/registry.cpp)
+target_compile_features(dswt_match_protocol PUBLIC cxx_std_20)
+target_compile_options(dswt_match_protocol PRIVATE -Wall -Wextra -Wpedantic)
+target_link_libraries(dswt_match_protocol PRIVATE OpenSSL::Crypto)
+
+add_executable(dswt-match src/match_main.cpp src/match/config.cpp src/match/service.cpp)
+target_link_libraries(dswt-match PRIVATE dswt_match_protocol dswt_server)
+target_compile_options(dswt-match PRIVATE -Wall -Wextra -Wpedantic)
+
 include(CTest)
 if(BUILD_TESTING)
     unset(CMAKE_CXX_CLANG_TIDY)

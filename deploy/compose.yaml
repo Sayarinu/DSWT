@@ -136,6 +136,13 @@ services:
     volumes:
       - {type: bind, source: ./tls, target: /tls, read_only: true}
 
+  match:
+    <<: [*server, *private-network]
+    entrypoint: [/usr/local/bin/dswt-match]
+    environment:
+      WT_MATCH_ADDRESS: 127.0.0.1
+      WT_METRICS_PORT: "9149"
+
   validator:
     <<: [*hardened, *private-network]
     image: dswt-validator:${DSWT_VERSION}

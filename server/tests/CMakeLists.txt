@@ -90,3 +90,12 @@ add_test(NAME integration.device_fixture_connection_guards
     COMMAND Python3::Interpreter "${CMAKE_CURRENT_SOURCE_DIR}/integration/test_device_fixture.py"
         $<TARGET_FILE:dswt-device-fixture>)
 set_tests_properties(integration.device_fixture_connection_guards PROPERTIES TIMEOUT 15 LABELS "integration")
+
+add_executable(dswt-match-tests unit/match_protocol_test.cpp)
+target_link_libraries(dswt-match-tests PRIVATE dswt_match_protocol GTest::gtest_main)
+target_include_directories(dswt-match-tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/../src")
+target_compile_options(dswt-match-tests PRIVATE -Wall -Wextra -Wpedantic)
+gtest_discover_tests(dswt-match-tests TEST_PREFIX "unit." PROPERTIES LABELS "unit")
+add_test(NAME integration.match
+    COMMAND Python3::Interpreter "${CMAKE_CURRENT_SOURCE_DIR}/integration/test_match.py" $<TARGET_FILE:dswt-match>)
+set_tests_properties(integration.match PROPERTIES TIMEOUT 45 LABELS "integration")
