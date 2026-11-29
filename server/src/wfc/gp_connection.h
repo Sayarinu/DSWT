@@ -33,7 +33,7 @@ private:
   asio::experimental::channel<void(boost::system::error_code, bool)> writer_;
   std::atomic<bool> closed_{false};
   GpSession session_;
-  std::string profile_, status_{kOnline};
+  std::string address_, profile_, status_{kOnline};
   std::set<std::string> buddies_;
   // Gen V resolves a roster login name in its type-4 callback before it can accept status for that PID.
   std::map<std::string, BuddyNotice> awaiting_profile_;

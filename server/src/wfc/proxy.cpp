@@ -32,6 +32,12 @@ bool ProxyPeers::Trusted(const Address &address) const {
   return std::find(peers_.begin(), peers_.end(), address) != peers_.end();
 }
 
+std::string ClientAddress(const Address &address) {
+  if (address.is_v6() && address.to_v6().is_v4_mapped())
+    return boost::asio::ip::make_address_v4(boost::asio::ip::v4_mapped, address.to_v6()).to_string();
+  return address.to_string();
+}
+
 Address ProxySource(std::string_view line, const Address &peer) {
   if (line.size() > kProxyLineLimit || !line.ends_with("\r\n")) throw Rejected(Failure::Malformed);
   line.remove_suffix(2);

@@ -39,13 +39,32 @@ protected:
   }
 
 private:
-  const std::array<const char *, 32> names_{"WT_WFC_MESSAGES_PER_SECOND", "WT_WFC_GPSP_PORT", "WT_WFC_GPSP_CONNECTIONS", "WT_WFC_DOMAIN", "WT_WFC_HTTP_ADDRESS", "WT_WFC_NAS_CONNECTIONS","WT_WFC_GP_CONNECTIONS",
-      "WT_WFC_KEEPALIVE_MS","WT_WFC_PROXY_PEERS","WT_WFC_PROXY_V1","WT_WFC_ADDRESS", "WT_WFC_SERVICE_HOST", "WT_WFC_NAS_PORT",
+  const std::array<const char *, 35> names_{"WT_WFC_MESSAGES_PER_SECOND", "WT_WFC_GPSP_PORT", "WT_WFC_GPSP_CONNECTIONS", "WT_WFC_DOMAIN", "WT_WFC_HTTP_ADDRESS", "WT_WFC_NAS_CONNECTIONS","WT_WFC_GP_CONNECTIONS",
+      "WT_WFC_KEEPALIVE_MS","WT_WFC_GTS_LOGIN_SECONDS","WT_WFC_PROXY_PEERS","WT_WFC_PROXY_V1","WT_WFC_ADDRESS", "WT_WFC_SERVICE_HOST", "WT_WFC_NAS_PORT",
       "WT_WFC_GP_PORT", "WT_WFC_CONNECTIONS", "WT_WFC_LOGINS_PER_SECOND", "WT_ENROLLMENTS_PER_HOUR", "WT_ENROLLMENTS_PER_NETWORK", "WT_SUBMISSION_WORKERS", "WT_HTTP_ADDRESS", "WT_HTTP_PORT", "WT_GRPC_ADDRESS", "WT_GRPC_TARGET",
       "WT_TRADE_TARGET", "WT_TLS_CERTIFICATE", "WT_TLS_PRIVATE_KEY", "WT_BACKEND_ADDRESS", "DSWT_DATABASE_URL",
-      "WT_LEGALITY_TARGET", "WT_LEGALITY_POLICY", "WT_METRICS_PORT", "WT_VALIDATOR_WORKERS"};
-  std::array<std::optional<std::string>, 32> saved_;
+      "WT_LEGALITY_TARGET", "WT_LEGALITY_POLICY", "WT_METRICS_PORT", "WT_VALIDATOR_WORKERS", "WT_GTS_PORT", "WT_GTS_CHALLENGE_KEY"};
+  std::array<std::optional<std::string>, 35> saved_;
 };
+
+TEST_F(ConfigTest, GtsDefaultsAndOverrides) {
+  const auto defaults = LoadGtsConfig();
+  EXPECT_EQ(defaults.port, kDefaultGtsPort);
+  EXPECT_EQ(defaults.host, "gamestats2.gs.dswt.sayarin.xyz");
+  EXPECT_TRUE(defaults.challenge_key.empty());
+  Set("WT_GTS_PORT", "18082");
+  Set("WT_WFC_DOMAIN", "example.test");
+  Set("WT_TRADE_TARGET", "127.0.0.1:1234");
+  auto config = LoadGtsConfig();
+  EXPECT_EQ(config.port, 18082);
+  EXPECT_EQ(config.host, "gamestats2.gs.example.test");
+  EXPECT_EQ(config.target, "127.0.0.1:1234");
+  Set("WT_GTS_PORT", "65536");
+  EXPECT_THROW(LoadGtsConfig(), std::invalid_argument);
+  Set("WT_GTS_PORT", "0");
+  Set("WT_TRADE_TARGET", "0.0.0.0:1234");
+  EXPECT_THROW(LoadGtsConfig(), std::invalid_argument);
+}
 
 TEST_F(ConfigTest, EnrollmentLimitsHaveBoundedOverrides) {
   EXPECT_EQ(LoadServerConfig().enrollments_per_hour, kDefaultEnrollmentsPerHour);
@@ -81,6 +100,7 @@ TEST_F(ConfigTest, WfcDefaultsToPrivateListenersWithBoundedOverrides) {
   Set("WT_WFC_MESSAGES_PER_SECOND", "1");
   EXPECT_EQ(LoadWfcConfig().message_rate, 1u);
   EXPECT_EQ(cfg.keepalive_ms, 60000u);
+  EXPECT_EQ(cfg.gts_login_seconds, 3600u);
   EXPECT_FALSE(cfg.proxy_v1);
   Set("WT_WFC_NAS_CONNECTIONS", "1");
   Set("WT_WFC_GP_CONNECTIONS", "3");
@@ -93,6 +113,13 @@ TEST_F(ConfigTest, WfcDefaultsToPrivateListenersWithBoundedOverrides) {
   Set("WT_WFC_KEEPALIVE_MS", "0");
   EXPECT_THROW(LoadWfcConfig(), std::invalid_argument);
   Set("WT_WFC_KEEPALIVE_MS", "100");
+  Set("WT_WFC_GTS_LOGIN_SECONDS", "3601");
+  EXPECT_THROW(LoadWfcConfig(), std::invalid_argument);
+  Set("WT_WFC_GTS_LOGIN_SECONDS", "1");
+  Set("WT_WFC_KEEPALIVE_MS", "501");
+  EXPECT_THROW(LoadWfcConfig(), std::invalid_argument);
+  Set("WT_WFC_KEEPALIVE_MS", "100");
+  EXPECT_EQ(LoadWfcConfig().gts_login_seconds, 1u);
   Set("WT_WFC_NAS_PORT", "0");
   EXPECT_EQ(LoadWfcConfig().nas_port, 0);
   Set("WT_WFC_GP_PORT", "65536");

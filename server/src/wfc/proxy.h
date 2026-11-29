@@ -15,5 +15,6 @@ public:
 private:
   std::vector<Address> peers_;
 };
+std::string ClientAddress(const Address &address);
 Address ProxySource(std::string_view line, const Address &peer);
 } // namespace dswt::server::wfc

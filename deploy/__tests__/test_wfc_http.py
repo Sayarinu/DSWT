@@ -25,6 +25,9 @@ class WfcDeploymentTests(unittest.TestCase):
         self.assertEqual(env["WT_WFC_GP_PORT"], "29900")
         self.assertEqual(env.get("WT_WFC_PROXY_V1", "0"), "0")
         self.assertEqual(env["WT_WFC_DOMAIN"], "dswt.sayarin.xyz")
+        self.assertEqual(env["WT_GTS_PORT"], services["gts"]["environment"]["WT_GTS_PORT"])
+        alerts = (COMPOSE.parent / "observability/rules.yml").read_text()
+        self.assertRegex(alerts, r'alert: ServiceDown\s+expr: up\{job=~"[^"]*\bgts\b[^"]*"\} == 0')
         ports = {(name, port["host_ip"], int(port["published"]), port["target"], port["protocol"])
                  for name, service in services.items() for port in service.get("ports", [])}
         self.assertEqual(ports, {

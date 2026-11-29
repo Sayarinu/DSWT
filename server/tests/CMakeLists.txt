@@ -115,6 +115,16 @@ add_test(NAME integration.device_fixture_connection_guards
         $<TARGET_FILE:dswt-device-fixture>)
 set_tests_properties(integration.device_fixture_connection_guards PROPERTIES TIMEOUT 15 LABELS "integration")
 
+target_sources(dswt-unit-tests PRIVATE unit/gts_codec_test.cpp unit/gts_gateway_test.cpp)
+target_link_libraries(dswt-unit-tests PRIVATE dswt_gts_wire)
+add_executable(dswt-gts-validator-fixture integration/gts_validator.cpp)
+target_link_libraries(dswt-gts-validator-fixture PRIVATE dswt_protocol dswt_legality)
+add_test(NAME integration.gts_http
+    COMMAND Python3::Interpreter "${CMAKE_CURRENT_SOURCE_DIR}/integration/test_gts_http.py"
+        $<TARGET_FILE:dswt-ledger> "${CMAKE_CURRENT_SOURCE_DIR}/../migrations"
+        $<TARGET_FILE:dswt-gts> $<TARGET_FILE:dswt-backend> $<TARGET_FILE:dswt-gts-validator-fixture> $<TARGET_FILE:dswt-wfc>)
+set_tests_properties(integration.gts_http PROPERTIES TIMEOUT 180 LABELS "integration")
+
 add_executable(dswt-match-tests unit/match_protocol_test.cpp)
 target_link_libraries(dswt-match-tests PRIVATE dswt_match_protocol GTest::gtest_main)
 target_include_directories(dswt-match-tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/../src")

@@ -28,6 +28,11 @@ ROOT = Path(__file__).resolve().parents[2]
 PINS = Path(__file__).with_name("pins.json")
 PUBLIC_SELFTESTS = Path(__file__).with_name("public-selftests.json")
 SERVICES = ("server", "validator")
+SERVER_CODEC_INPUTS = (
+    "client/core/src/wonder_trade/pokemon_codec.c",
+    "client/core/include/wonder_trade/pokemon_codec.h",
+    "client/core/include/wonder_trade/wire_layout.h",
+)
 SOURCE_REPOSITORY = "https://github.com/Sayarinu/DSWT"
 
 
@@ -65,6 +70,8 @@ def context_files(root, service, tracked):
             included.add(path)
     expected = {p for p in tracked if p.startswith(service + "/") and (root / p).exists()}
     expected.update(("LICENSE", "NOTICE"))
+    if service == "server":
+        expected.update(SERVER_CODEC_INPUTS)
     if service == "validator":
         expected.add("server/proto/trade.proto")
     if included != expected:

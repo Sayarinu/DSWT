@@ -5,6 +5,7 @@
 #include "dswt/server/trade_service.h"
 #include "dswt/server/wal_archive_barrier.h"
 #include "admission.h"
+#include "gts/service.h"
 #include "dswt/server/metrics_server.h"
 
 #include <boost/asio.hpp>
@@ -44,6 +45,9 @@ int main() {
       return legality.CheckNewSubmission(LegalitySource::WonderTrade, data, format);
     };
     TradeService trades(config.connection_info, validate, recovery.Barrier(), admission);
+    gts::Service gts(config.connection_info, recovery.Barrier(), [&](const auto &data, auto format) {
+      return legality.CheckNewSubmission(LegalitySource::Gts, data, format);
+    });
     OfferScreener screener(config.connection_info, validate);
     grpc::ServerBuilder builder;
     int port = 0;
@@ -58,6 +62,7 @@ int main() {
     builder.SetSyncServerOption(grpc::ServerBuilder::MAX_POLLERS, kMaximumPollers);
     builder.RegisterService(&identities);
     builder.RegisterService(&trades);
+    builder.RegisterService(&gts);
     auto server = builder.BuildAndStart();
     if (!server || port == 0) throw std::runtime_error("cannot start private trade backend");
     std::cout << "Trade backend listening on loopback port " << port << std::endl;

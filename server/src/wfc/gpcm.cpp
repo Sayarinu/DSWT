@@ -21,7 +21,7 @@ void GpSession::CheckKey(const Fields &fields) const {
   if (!Online() || !Equal(Require(fields, "sesskey"), key_)) throw Rejected(Failure::Session);
 }
 
-std::optional<std::string> GpSession::Handle(const Store &store, const Command &cmd) {
+std::optional<std::string> GpSession::Handle(const Store &store, const Command &cmd, const std::string &address) {
   const auto &f = cmd.fields;
   if (!Online()) {
     if (cmd.name != "login") throw Rejected(Failure::Session);
@@ -40,7 +40,7 @@ std::optional<std::string> GpSession::Handle(const Store &store, const Command &
         (generation_ == Generation::V && Require(f, "partnerid") != family.partner))
       throw Rejected(Failure::Session);
     Decimal(Require(f, "port"), 0, UINT16_MAX);
-    const auto identity = store.Redeem(token, client, challenge_, response, generation_);
+    const auto identity = store.Redeem(token, client, challenge_, response, generation_, address);
     profile_ = identity.profile;
     key_ = SessionKey();
     return "\\lc\\2\\sesskey\\" + key_ + "\\userid\\" + identity.user + "\\profileid\\" + profile_ + "\\proof\\" +

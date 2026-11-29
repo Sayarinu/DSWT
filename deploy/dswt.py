@@ -33,7 +33,7 @@ VOLUMES = ("data", "socket", "archive", "prometheus", "alertmanager", "metrics")
 RESTORE_TABLES = ("save_identities", "payloads", "offers", "ownership", "matches", "receipts", "trade_events", "audit_journal")
 # Checks the archive's size every 10 minutes; rotate-archive.sh holds the threshold.
 ROTATION = f"*/10 * * * * {REMOTE}/rotate-archive.sh 2>&1 | logger -t dswt-archive"
-APPLICATIONS = ("netns", "validator", "gateway", "backend", "matcher", "wfc", "match", "prometheus", "alertmanager",
+APPLICATIONS = ("netns", "validator", "gateway", "gts", "backend", "matcher", "wfc", "match", "prometheus", "alertmanager",
                 "node-exporter", "grafana")
 
 
@@ -225,6 +225,25 @@ class Target:
         subprocess.run([*self.ssh, self.address, f"umask 027; cat > {path}.new && mv {path}.new {path}"],
                        input=value, text=True, check=True)
 
+    def write_environment(self, version):
+        # Install the completed key atomically; concurrent deploys use the winning file.
+        self.run(f"""set -eu
+cd {REMOTE}
+umask 077
+key=secrets/gts-challenge-key
+tmp=$(mktemp ./secrets/gts-key.XXXXXXXX)
+envtmp=$(mktemp ./.env.XXXXXXXX)
+trap 'rm -f "$tmp" "$envtmp"' EXIT
+if ! test -e "$key"; then
+    openssl rand -hex 32 > "$tmp"
+    ln "$tmp" "$key" || test -f "$key"
+fi
+test "$(wc -c < "$key")" -eq 65
+grep -Eqx '[0-9a-f]{{64}}' "$key"
+printf 'DSWT_VERSION=%s\\nDSWT_UID=%s\\nDSWT_GID=%s\\nWT_GTS_CHALLENGE_KEY=' {shlex.quote(version)} "$(id -u)" "$(id -g)" > "$envtmp"
+cat "$key" >> "$envtmp"
+mv "$envtmp" .env""")
+
     def sync(self, version):
         transport = " ".join(shlex.quote(part) for part in self.ssh)
         self.run(f"install -d -m 0700 {REMOTE}/tls {REMOTE}/secrets && install -d -m 0755 {REMOTE}/observability")
@@ -263,8 +282,7 @@ class Target:
         password = local_secret("DSWT_BACKUP_PASSWORD")
         if not password:
             raise ValueError("Set DSWT_BACKUP_PASSWORD in the ignored .env, and keep a copy outside this machine")
-        self.run(f"printf 'DSWT_VERSION={version}\\nDSWT_UID=%s\\nDSWT_GID=%s\\n' \"$(id -u)\" \"$(id -g)\""
-                 f" > {REMOTE}/.env.new && mv {REMOTE}/.env.new {REMOTE}/.env")
+        self.write_environment(version)
         for volume in VOLUMES:
             self.run(f"docker volume create dswt-{volume} >/dev/null")
         self.run(f"touch {REMOTE}/secrets/rclone.conf && chmod 0640 {REMOTE}/secrets/rclone.conf")

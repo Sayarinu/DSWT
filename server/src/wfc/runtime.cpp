@@ -4,14 +4,18 @@ namespace dswt::server::wfc {
 namespace {
 constexpr unsigned kNasConnectionsPerNetwork = 4, kPeerConnections = 16, kPeerConnectionsPerSecond = 32;
 constexpr unsigned kBurstSeconds = 4, kGlobalMultiplier = 4, kCommandsPerSecond = 64;
+constexpr auto kGtsLoginRefresh = std::chrono::minutes(5);
 constexpr unsigned kDatabaseWorkers = 4, kDatabaseJobs = 32;
 constexpr std::array<std::string_view, static_cast<unsigned>(Failure::Count)> kReasons{
     "malformed", "account", "collision", "token", "proof", "session", "buddy", "rate", "capacity", "internal"};
 } // namespace
 
 State::State(const WfcConfig &config, asio::io_context &io)
-    : store(config.database), host(config.service_host), domain(config.domain), proxy_v1(config.proxy_v1),
-      proxies(config.proxy_peers), keepalive(config.keepalive_ms),
+    : store(config.database, config.gts_login_seconds), host(config.service_host), domain(config.domain), gts_port(config.gts_port),
+      proxy_v1(config.proxy_v1), proxies(config.proxy_peers),
+      keepalive(config.keepalive_ms),
+      login_refresh(std::min<std::chrono::milliseconds>(kGtsLoginRefresh,
+          std::chrono::milliseconds(std::chrono::seconds(config.gts_login_seconds)) / 2)),
       nas_connections({config.nas_connections, kNasConnectionsPerNetwork, kPeerConnectionsPerSecond * kBurstSeconds,
                        kPeerConnectionsPerSecond}),
       gp_connections({config.gp_connections, kPeerConnections, kPeerConnectionsPerSecond * kBurstSeconds,

@@ -49,14 +49,14 @@ def command(name, **fields):
     return ("\\" + name + "\\" + "".join(f"\\{k}\\{v}" for k, v in fields.items())).encode() + FINAL
 
 
-class WfcFixture(LedgerFixture):
-    def launch(self, **overrides):
+class WfcClient:
+    def launch_wfc(self, **overrides):
         with socket.socket() as reservation:
             reservation.bind(("127.0.0.1", 0))
             self.metrics_port = reservation.getsockname()[1]
         env = dict(self.env, DSWT_DATABASE_URL=f"dbname={self.database}", WT_WFC_ADDRESS="127.0.0.1",
                    WT_WFC_NAS_PORT="0", WT_WFC_GP_PORT="0", WT_WFC_GPSP_PORT="0", WT_METRICS_PORT=str(self.metrics_port),
-                   WT_WFC_LOGINS_PER_SECOND="64", WT_WFC_SERVICE_HOST="services.test")
+                   WT_WFC_LOGINS_PER_SECOND="64", WT_WFC_SERVICE_HOST="services.test", WT_GTS_PORT="0")
         self.process = subprocess.Popen([self.wfc], env=env | overrides, stdout=subprocess.PIPE, text=True)
         self.addCleanup(self.shutdown, self.process)
         with selectors.DefaultSelector() as selector:
@@ -77,8 +77,8 @@ class WfcFixture(LedgerFixture):
                 process.wait()
             process.stdout.close()
 
-    def http(self, body, path="/ac", method="POST", host=NAS_HOST, headers=None):
-        conn = http.client.HTTPConnection("127.0.0.1", self.nas_port, timeout=3)
+    def nas_http(self, body, path="/ac", method="POST", host=NAS_HOST, headers=None, timeout=3):
+        conn = http.client.HTTPConnection("127.0.0.1", self.nas_port, timeout=timeout)
         # The DS sends HTTP/1.0 and a length-delimited form.
         conn._http_vsn, conn._http_vsn_str = 10, "HTTP/1.0"
         try:
@@ -92,7 +92,7 @@ class WfcFixture(LedgerFixture):
             conn.close()
 
     def nas(self, action, **fields):
-        status, body = self.http(form(ACCOUNT | {"action": action} | fields))
+        status, body = self.nas_http(form(ACCOUNT | {"action": action} | fields))
         self.assertEqual(status, 200)
         return decode(body)
 
@@ -106,8 +106,8 @@ class WfcFixture(LedgerFixture):
         finally:
             conn.close()
 
-    def connect(self):
-        sock = socket.create_connection(("127.0.0.1", self.gp_port), timeout=3)
+    def connect(self, source="127.0.0.1"):
+        sock = socket.create_connection(("127.0.0.1", self.gp_port), timeout=3, source_address=(source, 0))
         self.addCleanup(sock.close)
         return sock
 
@@ -122,16 +122,16 @@ class WfcFixture(LedgerFixture):
         self.assertEqual(len(parts) % 2, 0)
         return dict(zip(parts[::2], parts[1::2], strict=True))
 
-    def ticket(self, save=SAVE):
-        fields = self.nas("login", gsbrcd=save, gamecd="IREO" if save.startswith("IRAJ") else "IPKE")
+    def ticket(self, save=SAVE, game_code=None):
+        fields = self.nas("login", gsbrcd=save, gamecd=game_code or ("IREO" if save.startswith("IRAJ") else ACCOUNT["gamecd"]))
         self.assertEqual(fields["returncd"], "001")
         self.assertEqual(fields["locator"], "gamespy.com")
         self.assertRegex(fields["datetime"], r"^\d{14}$")
         self.assertRegex(fields["challenge"], r"^[a-zA-Z0-9]{8}$")
         return fields
 
-    def login(self, ticket, *, bad=False, gen_v=False):
-        sock = self.connect()
+    def login(self, ticket, *, bad=False, source="127.0.0.1", gen_v=False):
+        sock = self.connect(source)
         greeting = self.receive(sock)
         self.assertEqual(greeting["lc"], "1")
         client, server = "kX4x32", greeting["challenge"]
@@ -150,6 +150,10 @@ class WfcFixture(LedgerFixture):
             self.assertGreater(int(reply["profileid"]), 0)
             self.assertEqual(reply["proof"], challenge_hash(nas, token, server, client))
         return sock, reply
+
+class WfcFixture(WfcClient, LedgerFixture):
+    launch = WfcClient.launch_wfc
+    http = WfcClient.nas_http
 
 
 class WfcTests(WfcFixture):
@@ -223,6 +227,9 @@ class WfcTests(WfcFixture):
         expired = self.ticket()
         self.assertEqual(self.sql("SELECT bool_and(expires_at BETWEEN now() + "
                                   "interval '110 seconds' AND now()+interval '120 seconds') FROM dswt.wfc_tokens"), "t")
+        self.assertEqual(self.sql("SELECT count(*) FROM dswt.wfc_login_addresses WHERE expires_at BETWEEN "
+                                  "now()+interval '59 minutes' AND now()+interval '1 hour'"), "1")
+        self.sql("UPDATE dswt.wfc_login_addresses SET expires_at=now()")
         self.sql("UPDATE dswt.wfc_tokens SET expires_at=now()-interval '1 second'")
         self.assertIn("error", self.login(expired)[1])
         metrics = self.metrics()
@@ -232,7 +239,8 @@ class WfcTests(WfcFixture):
         self.launch()
         # Wait for the service's startup expiry sweep to finish.
         deadline = time.monotonic() + 3
-        while self.sql("SELECT count(*) FROM dswt.wfc_tokens") != "0":
+        while self.sql("SELECT (SELECT count(*) FROM dswt.wfc_tokens) + "
+                       "(SELECT count(*) FROM dswt.wfc_login_addresses)") != "0":
             self.assertLess(time.monotonic(), deadline)
             time.sleep(0.02)
 
@@ -300,7 +308,7 @@ class WfcTests(WfcFixture):
         self.assertEqual(decode(self.http(word, "/pr", host="NaS.DsWt.SaYaRiN.xYz:8081")[1])["prwords"], "0")
         self.assertEqual(self.http(b"", "/", "GET")[0], 404)
         for path in ("/pokemondpds/worldexchange/info.asp?pid=1", "/ac"):
-            self.assertEqual(self.http(b"", path, "GET", "GAMESTATS2.GS.dswt.sayarin.xyz:80"), (404, b""))
+            self.assertEqual(self.http(b"", path, "GET", "GAMESTATS2.GS.dswt.sayarin.xyz:80"), (502, b""))
         hosts = (None, "unknown.test", NAS_HOST + ".invalid", NAS_HOST + ":bad", NAS_HOST + ":65536",
                  NAS_HOST + ":80:80", "x" * 260, "prefix" + NAS_HOST)
         for host in hosts:
@@ -312,6 +320,22 @@ class WfcTests(WfcFixture):
         expected = {"nas": 2, "conntest": 3, "gamestats2": 2, "unknown": len(hosts) + 1}
         self.assertCountEqual(counters, [f'dswt_wfc_http_requests_total{{route="{r}"}} {n}' for r, n in expected.items()])
 
+    def test_gts_proxy_bounds_reply_length_and_wait(self):
+        with socket.socket() as upstream, ThreadPoolExecutor(max_workers=1) as pool:
+            upstream.bind(("127.0.0.1", 0))
+            upstream.listen()
+            upstream.settimeout(5)
+            self.launch(WT_GTS_PORT=str(upstream.getsockname()[1]))
+            for header, expected in ((b"HTTP/1.0 200 OK\r\nContent-Length: 99999\r\n\r\n", 502), (b"", 504)):
+                request = pool.submit(self.http, b"", "/", "GET", "gamestats2.gs.dswt.sayarin.xyz", timeout=10)
+                sock, _ = upstream.accept()
+                with sock:
+                    sock.settimeout(3)
+                    self.assertIn(b"GET / HTTP/1.0", sock.recv(2048))
+                    if header:
+                        sock.sendall(header)
+                    self.assertEqual(request.result(timeout=9), (expected, b""))
+
     def test_domain_override_selects_all_three_routes(self):
         self.launch(WT_WFC_DOMAIN="Games.TEST")
         data = form(ACCOUNT | {"action": "acctcreate"})
@@ -319,7 +343,7 @@ class WfcTests(WfcFixture):
         status, answer = self.http(data, host="nas.games.test")
         self.assertEqual((status, decode(answer)["returncd"]), (200, "002"))
         self.assertEqual(self.http(b"", "/", "GET", "conntest.games.test"), (200, b"OK\n"))
-        self.assertEqual(self.http(b"", "/", "GET", "gamestats2.gs.games.test"), (404, b""))
+        self.assertEqual(self.http(b"", "/", "GET", "gamestats2.gs.games.test"), (502, b""))
         self.assertIn('dswt_wfc_http_requests_total{route="gamestats2"} 1', self.metrics())
 
     def test_direct_listener_rejects_proxy_preamble_and_uses_socket_peer(self):

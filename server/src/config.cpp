@@ -1,6 +1,7 @@
 #include <cstdint>
 #include "dswt/server/config.h"
 
+#include <chrono>
 #include <cstdlib>
 #include <charconv>
 #include <stdexcept>
@@ -8,6 +9,9 @@
 
 namespace dswt::server {
 namespace {
+constexpr unsigned short kDefaultNasPort = 8081;
+constexpr unsigned short kDefaultGpPort = 29900;
+constexpr unsigned short kDefaultGpspPort = 29901;
 constexpr unsigned kMaximumEnrollments = 1000000;
 constexpr unsigned kMaximumSubmissionWorkers = 16;
 constexpr unsigned kMaximumMatcherWorkers = 8;
@@ -47,8 +51,8 @@ std::string Required(const char *name) {
 
 } // namespace
 
-static unsigned short Port(const char *name, const char *fallback) {
-  const auto port = Environment(name, fallback);
+static unsigned short Port(const char *name, unsigned short fallback) {
+  const auto port = Environment(name, std::to_string(fallback).c_str());
   unsigned value = 0;
   const auto parsed = std::from_chars(port.data(), port.data() + port.size(), value);
   if (parsed.ec != std::errc{} || parsed.ptr != port.data() + port.size() || value > UINT16_MAX)
@@ -56,7 +60,15 @@ static unsigned short Port(const char *name, const char *fallback) {
   return static_cast<unsigned short>(value);
 }
 
-unsigned short LoadMetricsPort() { return Port("WT_METRICS_PORT", "0"); }
+unsigned short LoadMetricsPort() { return Port("WT_METRICS_PORT", 0); }
+
+GtsConfig LoadGtsConfig() {
+  GtsConfig config{Port("WT_GTS_PORT", kDefaultGtsPort), LoadMetricsPort(),
+                   "gamestats2.gs." + Environment("WT_WFC_DOMAIN", "dswt.sayarin.xyz"),
+                   Environment("WT_TRADE_TARGET", "127.0.0.1:50053"), Environment("WT_GTS_CHALLENGE_KEY", "")};
+  PrivateAddress(config.target, false);
+  return config;
+}
 
 static unsigned UnsignedLimit(const char *name, unsigned fallback, unsigned maximum = kMaximumEnrollments) {
   const char *text = std::getenv(name);
@@ -75,6 +87,7 @@ WfcConfig LoadWfcConfig() {
   constexpr unsigned kDefaultLoginsPerSecond = 4, kMaximumLoginsPerSecond = 64, kMaxHostLength = 63;
   constexpr char kDefaultDomain[] = "dswt.sayarin.xyz";
   constexpr unsigned kDefaultKeepaliveMs = 60000, kMaxKeepaliveMs = 300000;
+  constexpr unsigned kGtsLoginWindowSeconds = 3600;
   const auto proxy = Environment("WT_WFC_PROXY_V1", "0");
   if (proxy != "0" && proxy != "1") throw std::invalid_argument("WT_WFC_PROXY_V1 must be 0 or 1");
   const auto connections = UnsignedLimit("WT_WFC_CONNECTIONS", kDefaultConnections, kMaximumConnections);
@@ -96,15 +109,18 @@ WfcConfig LoadWfcConfig() {
   const auto address = Environment("WT_WFC_ADDRESS", "127.0.0.1");
   const auto default_service_host = "nas." + domain;
   WfcConfig config{Required("DSWT_DATABASE_URL"), address, Environment("WT_WFC_HTTP_ADDRESS", address.c_str()), domain,
-      Environment("WT_WFC_SERVICE_HOST", default_service_host.c_str()), Port("WT_WFC_NAS_PORT", "8081"),
-      Port("WT_WFC_GP_PORT", "29900"), Port("WT_WFC_GPSP_PORT", "29901"), LoadMetricsPort(),
+      Environment("WT_WFC_SERVICE_HOST", default_service_host.c_str()), Port("WT_WFC_NAS_PORT", kDefaultNasPort),
+      Port("WT_WFC_GP_PORT", kDefaultGpPort), Port("WT_WFC_GPSP_PORT", kDefaultGpspPort), Port("WT_GTS_PORT", kDefaultGtsPort), LoadMetricsPort(),
       UnsignedLimit("WT_WFC_NAS_CONNECTIONS", connections, kMaximumConnections),
       UnsignedLimit("WT_WFC_GP_CONNECTIONS", connections, kMaximumConnections),
       UnsignedLimit("WT_WFC_GPSP_CONNECTIONS", connections, kMaximumConnections),
       UnsignedLimit("WT_WFC_MESSAGES_PER_SECOND", kDefaultMessageRate, kMaximumMessageRate),
       UnsignedLimit("WT_WFC_LOGINS_PER_SECOND", kDefaultLoginsPerSecond, kMaximumLoginsPerSecond),
       UnsignedLimit("WT_WFC_KEEPALIVE_MS", kDefaultKeepaliveMs, kMaxKeepaliveMs),
+      UnsignedLimit("WT_WFC_GTS_LOGIN_SECONDS", kGtsLoginWindowSeconds, kGtsLoginWindowSeconds),
       proxy == "1", Environment("WT_WFC_PROXY_PEERS", "")};
+  if (std::chrono::milliseconds(config.keepalive_ms) * 2 > std::chrono::seconds(config.gts_login_seconds))
+    throw std::invalid_argument("WFC keepalive must fit twice within the GTS login window");
   if (config.service_host.empty() || config.service_host.size() > kMaxHostLength ||
       config.service_host.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.-") != std::string::npos)
     throw std::invalid_argument("invalid WFC service host");

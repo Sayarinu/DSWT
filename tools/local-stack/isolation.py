@@ -218,7 +218,7 @@ def listener_evidence(local):
 
 def production_files(archive):
     required = {"usr/local/bin/dswt-server", "usr/local/bin/dswt-backend", "usr/local/bin/dswt-matcher",
-                "usr/local/bin/dswt-ledger", "usr/local/bin/dswt-wfc", "usr/local/bin/dswt-match",
+                "usr/local/bin/dswt-ledger", "usr/local/bin/dswt-gts", "usr/local/bin/dswt-wfc", "usr/local/bin/dswt-match",
                 "usr/share/dswt/LICENSE", "usr/share/dswt/NOTICE"}
     found, count = {}, 0
     for member in archive:
@@ -305,7 +305,7 @@ def main():
                 report["database_system_id"] = local.manifest["database_system_id"]
                 report["production"] = production_evidence(local, args.production_image, directory)
                 binaries = local.compose("exec", "-T", "gateway", "sha256sum", "/build/dswt-server", "/build/dswt-backend", "/build/dswt-ledger",
-                                         "/build/dswt-matcher", "/build/dswt-wfc", "/build/dswt-match",
+                                         "/build/dswt-matcher", "/build/dswt-gts", "/build/dswt-wfc", "/build/dswt-match",
                                          capture=True, timeout=30).stdout
                 compiled = {}
                 for line in binaries.splitlines():

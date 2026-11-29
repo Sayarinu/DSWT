@@ -28,12 +28,13 @@ struct Roster {
 
 class Store {
 public:
-  explicit Store(std::string database) : database_(std::move(database)) {}
+  Store(std::string database, unsigned login_seconds) : database_(std::move(database)), login_seconds_(login_seconds) {}
   void Create(const std::string &nas_id, const std::string &password) const;
   void CheckUser(const std::string &nas_id, const std::string &password) const;
   Ticket Issue(const std::string &nas_id, const std::string &password, const std::string &save) const;
   Identity Redeem(const std::string &token, const std::string &client, const std::string &server,
-                  const std::string &response, Generation generation) const;
+                  const std::string &response, Generation generation, const std::string &address) const;
+  void RefreshLogin(const std::string &profile, const std::string &address) const;
   void Expire() const;
   std::string Lastname(const std::string &profile, Generation generation) const;
   void Update(const std::string &profile, const std::string &lastname) const;
@@ -47,5 +48,6 @@ public:
 
 private:
   std::string database_;
+  unsigned login_seconds_;
 };
 } // namespace dswt::server::wfc

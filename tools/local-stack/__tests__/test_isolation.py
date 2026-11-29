@@ -512,7 +512,7 @@ class ProductionTests(unittest.TestCase):
         stream = io.BytesIO()
         with tarfile.open(fileobj=stream, mode="w") as archive:
             for name in ("usr/local/bin/dswt-server", "usr/local/bin/dswt-backend", "usr/local/bin/dswt-matcher",
-                         "usr/local/bin/dswt-ledger", "usr/local/bin/dswt-wfc", "usr/local/bin/dswt-match",
+                         "usr/local/bin/dswt-ledger", "usr/local/bin/dswt-gts", "usr/local/bin/dswt-wfc", "usr/local/bin/dswt-match",
                          "usr/share/dswt/LICENSE", "usr/share/dswt/NOTICE", extra):
                 if name and name != omit:
                     info = tarfile.TarInfo(name)

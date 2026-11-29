@@ -26,7 +26,7 @@ MAIN_ONLY = "github.repository == 'Sayarinu/DSWT' && github.ref == 'refs/heads/m
 DEPLOY_SECRETS = ("DISCORD_WEBHOOK_URL", "DISCORD_ALERT_USER_ID", "DSWT_BACKUP_PASSWORD", "R2_ACCOUNT_ID", "DSWT_BACKUPS_KEY",
                   "DSWT_CONNECTION_JSON", "DSWT_KNOWN_HOSTS", "DSWT_SSH_KEY", "DSWT_TAILNET_HOST")
 # Everything the deployed images, the files synced to the server and the deploy itself are built from.
-DEPLOY_PATHS = ["server/**", "validator/**", "LICENSE", "NOTICE", "deploy/**", "!deploy/terraform/**",
+DEPLOY_PATHS = ["server/**", "client/core/src/wonder_trade/pokemon_codec.c", "client/core/include/wonder_trade/pokemon_codec.h", "client/core/include/wonder_trade/wire_layout.h", "validator/**", "LICENSE", "NOTICE", "deploy/**", "!deploy/terraform/**",
                 "protocol/**", ".github/workflows/deploy.yml", ".github/workflows/publish-images.yml"]
 # The publisher hands the deployer the digests it audited and pushed, so a moved tag can't change what deploys.
 PUBLISHED_DIGESTS = {f"{image}_digest": "${{ steps.push.outputs.%s }}" % image for image in ("server", "validator")}

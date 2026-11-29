@@ -1,5 +1,6 @@
 #include "dswt/server/gts_store.h"
 #include "postgres.h"
+#include "dswt/server/legality_client.h"
 
 #include <gtest/gtest.h>
 
@@ -13,7 +14,8 @@ bool Covered(std::uint64_t pos) { return pos > 0; }
 
 GtsUpload Upload(GtsGeneration gen, unsigned species = 25, unsigned want = 26, unsigned gender = 1,
                  unsigned level = 50, unsigned country = 7, char marker = 'A') {
-  GtsUpload u{std::string(gen == four ? 292 : 296, marker), std::string(136, 0)};
+  GtsUpload u{std::string(gen == four ? 292 : 296, marker), std::string(136, 0),
+              gen == four ? kGenIVDestinations : kGenVDestinations};
   u.core[8] = static_cast<char>(species);
   u.core[0x40] = static_cast<char>((gender - 1) << 1);
   u.record[0xec] = static_cast<char>(species);

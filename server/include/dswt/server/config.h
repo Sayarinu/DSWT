@@ -46,6 +46,13 @@ struct BackendConfig {
   unsigned validator_workers = kDefaultValidatorWorkers;
 };
 
+inline constexpr unsigned short kDefaultGtsPort = 8082;
+struct GtsConfig {
+  unsigned short port, metrics_port;
+  std::string host, target, challenge_key;
+};
+GtsConfig LoadGtsConfig();
+
 struct MatcherConfig {
   std::string connection_info;
   unsigned short metrics_port = 0;
@@ -54,8 +61,8 @@ struct MatcherConfig {
 
 struct WfcConfig {
   std::string database, address, http_address, domain, service_host;
-  unsigned short nas_port, gp_port, gpsp_port, metrics_port;
-  unsigned nas_connections, gp_connections, gpsp_connections, message_rate, login_rate, keepalive_ms;
+  unsigned short nas_port, gp_port, gpsp_port, gts_port, metrics_port;
+  unsigned nas_connections, gp_connections, gpsp_connections, message_rate, login_rate, keepalive_ms, gts_login_seconds;
   bool proxy_v1;
   std::string proxy_peers;
 };

@@ -42,9 +42,10 @@ struct State {
   Store store;
   std::string host, domain;
   std::array<std::atomic<std::uint64_t>, static_cast<unsigned>(HttpRoute::Count)> http_requests{};
+  unsigned short gts_port;
   bool proxy_v1;
   ProxyPeers proxies;
-  std::chrono::milliseconds keepalive;
+  std::chrono::milliseconds keepalive, login_refresh;
   Quota nas_connections, gp_connections, gpsp_connections, messages, logins, global, commands;
   // Publish each committed roster edit before the next edit or login snapshot.
   asio::experimental::channel<void(boost::system::error_code, bool)> roster_turn;

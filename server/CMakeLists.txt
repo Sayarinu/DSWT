@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.22)
-project(dswt_server LANGUAGES CXX)
+project(dswt_server LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -13,7 +13,7 @@ find_package(PostgreSQL 16 REQUIRED)
 find_package(OpenSSL 3 REQUIRED COMPONENTS Crypto SSL)
 
 set(PROTO_DIR "${CMAKE_CURRENT_SOURCE_DIR}/proto")
-foreach(schema IN ITEMS connectivity trade)
+foreach(schema IN ITEMS connectivity trade gts)
     add_custom_command(
         OUTPUT ${schema}.pb.cc ${schema}.pb.h ${schema}.grpc.pb.cc ${schema}.grpc.pb.h
         COMMAND protobuf::protoc
@@ -26,7 +26,7 @@ foreach(schema IN ITEMS connectivity trade)
 endforeach()
 
 add_library(dswt_protocol STATIC
-    connectivity.pb.cc connectivity.grpc.pb.cc trade.pb.cc trade.grpc.pb.cc)
+    connectivity.pb.cc connectivity.grpc.pb.cc trade.pb.cc trade.grpc.pb.cc gts.pb.cc gts.grpc.pb.cc)
 target_include_directories(dswt_protocol PUBLIC "${CMAKE_CURRENT_BINARY_DIR}")
 target_link_libraries(dswt_protocol PUBLIC gRPC::grpc++ protobuf::libprotobuf)
 
@@ -68,7 +68,7 @@ target_compile_options(dswt-server PRIVATE -Wall -Wextra -Wpedantic)
 add_library(dswt_ledger STATIC src/ledger_store.cpp src/identity_store.cpp src/postgres.cpp
     src/gts_record.cpp src/gts_store.cpp src/recovery_gate.cpp)
 target_include_directories(dswt_ledger PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/include")
-target_link_libraries(dswt_ledger PRIVATE dswt_encoding dswt_protocol dswt_admission PostgreSQL::PostgreSQL OpenSSL::Crypto)
+target_link_libraries(dswt_ledger PRIVATE dswt_telemetry dswt_encoding dswt_protocol dswt_admission PostgreSQL::PostgreSQL OpenSSL::Crypto)
 target_compile_features(dswt_ledger PRIVATE cxx_std_20)
 target_compile_options(dswt_ledger PRIVATE -Wall -Wextra -Wpedantic)
 
@@ -90,6 +90,20 @@ add_library(dswt_trading STATIC src/trade_service.cpp src/identity_service.cpp s
 target_include_directories(dswt_trading PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/include")
 target_link_libraries(dswt_trading PUBLIC dswt_protocol PRIVATE dswt_server dswt_ledger dswt_legality dswt_encoding dswt_admission dswt_telemetry PostgreSQL::PostgreSQL OpenSSL::Crypto)
 target_compile_options(dswt_trading PRIVATE -Wall -Wextra -Wpedantic)
+
+set(CLIENT_CORE "${CMAKE_CURRENT_SOURCE_DIR}/../client/core")
+add_library(dswt_pokemon STATIC "${CLIENT_CORE}/src/wonder_trade/pokemon_codec.c")
+target_include_directories(dswt_pokemon PUBLIC "${CLIENT_CORE}/include")
+target_sources(dswt_trading PRIVATE src/gts/service.cpp)
+target_link_libraries(dswt_trading PRIVATE dswt_pokemon)
+
+add_library(dswt_gts_wire STATIC src/gts/codec.cpp src/gts/gateway.cpp)
+target_compile_features(dswt_gts_wire PRIVATE cxx_std_20)
+target_compile_options(dswt_gts_wire PRIVATE -Wall -Wextra -Wpedantic)
+target_link_libraries(dswt_gts_wire PUBLIC dswt_server PRIVATE dswt_admission dswt_encoding dswt_telemetry OpenSSL::Crypto)
+add_executable(dswt-gts src/gts_main.cpp)
+target_link_libraries(dswt-gts PRIVATE dswt_gts_wire dswt_admission dswt_telemetry)
+target_compile_options(dswt-gts PRIVATE -Wall -Wextra -Wpedantic)
 
 add_executable(dswt-backend src/backend_main.cpp)
 target_link_libraries(dswt-backend PRIVATE dswt_trading dswt_server)

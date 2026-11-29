@@ -1,11 +1,12 @@
 #include "gts_record.h"
+#include "game_variant.h"
 
 #include <climits>
 #include <stdexcept>
 
 namespace dswt::server::gts {
 namespace {
-constexpr std::size_t kPk5Party = 220, kRecord4 = 292, kRecord5 = 296;
+constexpr std::size_t kPk5Party = 220;
 constexpr std::size_t kOffer = 0xec, kRequest = 0xf0, kTrainer = 0xf6, kDeposit = 0xf8, kExchange = 0x100,
                       kPid = 0x108, kFlag4 = 0x121, kFlag5 = 0x123;
 constexpr std::size_t kOfferLevel = 0xef, kRequestMinimum = 0xf3, kRequestMaximum = 0xf4;
@@ -52,7 +53,7 @@ void Check(GtsGeneration gen, GtsCriteria c) {
     throw std::invalid_argument("invalid GTS criteria");
 }
 void Check(GtsGeneration gen, const GtsUpload &u) {
-  if (u.record.size() != (gen == GtsGeneration::Four ? kRecord4 : kRecord5) || u.core.size() != kCore)
+  if (u.record.size() != (gen == GtsGeneration::Four ? kRecord4Size : kRecord5Size) || u.core.size() != kCore)
     throw std::invalid_argument("invalid GTS upload size");
   const auto *raw = reinterpret_cast<const unsigned char *>(u.record.data());
   const auto level = raw[kOfferLevel];
@@ -63,6 +64,24 @@ void Check(GtsGeneration gen, const GtsUpload &u) {
       ((Byte(u.core, kCoreGender) >> 1) & kGenderMask) + 1 != raw[kOffer + 2])
     throw std::invalid_argument("invalid GTS offered summary");
 }
+std::uint32_t Destination(GtsGeneration gen, unsigned version) {
+  if (gen == GtsGeneration::Five) {
+    if (version == detail::Black || version == detail::White) return kDestinationBW;
+    if (version == detail::Black2 || version == detail::White2) return kDestinationB2W2;
+    return kGenVDestinations;
+  }
+  if (version == detail::Diamond || version == detail::Pearl) return kDestinationDP;
+  if (version == detail::HeartGold || version == detail::SoulSilver) return kDestinationHGSS;
+  if (version == detail::Platinum) return kDestinationPt;
+  // An unidentified game can receive only a core that fits its entire generation.
+  return kGenIVDestinations;
+}
+
+unsigned GameVersion(GtsGeneration gen, std::string_view record) {
+  constexpr std::size_t kGameVersion4 = 0x122, kGameVersion5 = 0x124;
+  return Byte(record, gen == GtsGeneration::Four ? kGameVersion4 : kGameVersion5);
+}
+
 bool Accepts(std::string_view request, std::string_view offer) {
   const auto gender = Byte(request, kRequest + 2), level = Byte(offer, kOfferLevel);
   const auto maximum = Byte(request, kRequestMaximum);

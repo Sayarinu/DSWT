@@ -137,6 +137,18 @@ services:
     volumes:
       - {type: bind, source: ./tls, target: /tls, read_only: true}
 
+  # Only trusted services share this loopback interface. WFC sets X-DSWT-Peer
+  # from its socket or trusted PROXY listener; this GTS port is never published.
+  gts:
+    <<: [*server, *private-network]
+    entrypoint: [/usr/local/bin/dswt-gts]
+    environment:
+      WT_GTS_PORT: &gts-port "8082"
+      WT_WFC_DOMAIN: ${WT_WFC_DOMAIN:-dswt.sayarin.xyz}
+      WT_GTS_CHALLENGE_KEY: ${WT_GTS_CHALLENGE_KEY:-}
+      WT_TRADE_TARGET: 127.0.0.1:50053
+      WT_METRICS_PORT: "9097"
+
   wfc:
     <<: [*server, *private-network]
     depends_on:
@@ -152,6 +164,7 @@ services:
       WT_WFC_NAS_PORT: "8081"
       WT_WFC_GP_PORT: "29900"
       WT_WFC_GPSP_PORT: "29901"
+      WT_GTS_PORT: *gts-port
       WT_METRICS_PORT: "9094"
     volumes: [socket:/run/dswt-database]
 

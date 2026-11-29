@@ -10,7 +10,7 @@ TEST(GtsRecord, RejectsMalformedUploadsBeforeOpeningADatabaseConnection) {
   std::mt19937 random(954);
   for (auto gen : {GtsGeneration::Four, GtsGeneration::Five}) {
     for (unsigned size = 0; size <= 432; ++size) {
-      GtsUpload upload{std::string(size, 0), std::string(136, 0)};
+      GtsUpload upload{std::string(size, 0), std::string(136, 0), 0};
       for (char &c : upload.record)
         c = static_cast<char>(random());
       EXPECT_THROW(store.Post({1, gen}, upload), std::invalid_argument);

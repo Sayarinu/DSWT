@@ -72,6 +72,38 @@ Task HandleNas(State &state, const std::string &peer, const Request &request, Re
   }
 }
 
+Task ForwardGts(const State &state, const Address &address, const Request &request, Reply &reply) {
+  if (request.method() != http::verb::get || !request.body().empty()) {
+    reply.result(http::status::bad_request);
+    co_return;
+  }
+  // Rebuild the headers at the trust boundary. The original request may have
+  // multiple peer headers, or a Connection field naming other headers.
+  Request forwarded{http::verb::get, request.target(), kHttp10};
+  forwarded.set(http::field::host, "gamestats2.gs." + state.domain);
+  forwarded.set("X-DSWT-Peer", ClientAddress(address));
+  forwarded.keep_alive(false);
+  beast::tcp_stream upstream(co_await asio::this_coro::executor);
+  constexpr auto kConnectTimeout = std::chrono::seconds(1);
+  constexpr auto kReplyTimeout = kBackendTimeout + std::chrono::seconds(2);
+  try {
+    upstream.expires_after(kConnectTimeout);
+    co_await upstream.async_connect(tcp::endpoint(asio::ip::address_v4::loopback(), state.gts_port), use_awaitable);
+    upstream.expires_after(kReplyTimeout);
+    co_await http::async_write(upstream, forwarded, use_awaitable);
+    http::response_parser<http::string_body> parser;
+    parser.header_limit(kHeaderLimitBytes);
+    parser.body_limit(kGrpcMessageLimit);
+    beast::flat_buffer buffer(kHeaderLimitBytes + kGrpcMessageLimit);
+    co_await http::async_read(upstream, buffer, parser, use_awaitable);
+    reply.result(parser.get().result_int());
+    reply.set(http::field::content_type, "application/octet-stream");
+    reply.body() = std::move(parser.get().body());
+  } catch (const boost::system::system_error &error) {
+    reply.result(error.code() == beast::error::timeout ? http::status::gateway_timeout : http::status::bad_gateway);
+  }
+}
+
 void HandleConntest(const Request &request, Reply &reply) {
   if (request.target() != "/")
     reply.result(http::status::not_found);
@@ -124,8 +156,7 @@ Task ServeHttp(tcp::socket socket, State &state, Address address, std::unique_pt
       HandleConntest(request, reply);
       break;
     case HttpRoute::Gamestats:
-      // LUNE-955 will forward requests for the gamestats2.gs host here.
-      reply.result(http::status::not_found);
+      co_await ForwardGts(state, address, request, reply);
       break;
     default:
       reply.result(http::status::not_found);

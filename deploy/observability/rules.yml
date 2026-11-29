@@ -1,10 +1,14 @@
 groups:
   - name: dswt
     rules:
+      - record: dswt_gts_deposits_per_second
+        expr: rate(dswt_gts_deposits_total[5m])
+      - record: dswt_gts_searches_per_second
+        expr: rate(dswt_requests_total{service="gts",operation="search",result="ok"}[5m])
       - record: dswt_wfc_logins_per_second
         expr: rate(dswt_wfc_logins_total[1m])
       - alert: ServiceDown
-        expr: up{job=~"gateway|backend|wfc"} == 0
+        expr: up{job=~"gateway|backend|wfc|gts"} == 0
         for: 1m
         labels: {severity: critical}
         annotations: {summary: "{{ $labels.job }} metrics endpoint is unreachable"}

@@ -2,7 +2,10 @@
 
 #include "dswt/server/recovery_barrier.h"
 
+#include <chrono>
 #include <cstdint>
+#include <ctime>
+#include <limits>
 #include <memory>
 #include <string>
 #include <vector>
@@ -25,6 +28,7 @@ struct GtsCriteria {
 // during screening. The store preserves the complete original party image.
 struct GtsUpload {
   std::string record, core;
+  std::uint32_t destinations = 0;
 };
 
 // Application reply bytes (before HTTP framing). Database and WAL-coverage
@@ -32,15 +36,16 @@ struct GtsUpload {
 // Malformed inputs throw std::invalid_argument. All methods are thread-safe.
 class GtsStore {
 public:
-  GtsStore(std::string connection_info, RecoveryBarrier barrier);
+  GtsStore(std::string connection_info, RecoveryBarrier barrier, std::chrono::milliseconds archive_wait = {});
   ~GtsStore();
+  void SetProfile(GtsProfile owner, const std::string &profile);
   std::string Post(GtsProfile owner, const GtsUpload &);
   // Callers must reject requests older than the cartridge's two-minute timeout.
-  std::string PostFinish(GtsProfile owner);
+  std::string PostFinish(GtsProfile owner, std::time_t expires = std::numeric_limits<std::time_t>::max());
   std::vector<std::string> Search(GtsProfile requester, GtsCriteria, std::uint8_t country, std::uint8_t count);
   std::string Exchange(GtsProfile searcher, std::uint32_t target, const GtsUpload &);
   // Callers must reject requests older than two minutes because finish names only the searcher.
-  std::string ExchangeFinish(GtsProfile searcher);
+  std::string ExchangeFinish(GtsProfile searcher, std::time_t expires = std::numeric_limits<std::time_t>::max());
   std::string Result(GtsProfile owner);
   std::string Get(GtsProfile owner);
   std::string Delete(GtsProfile owner);

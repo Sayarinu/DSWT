@@ -30,6 +30,7 @@ GpConnection::GpConnection(tcp::socket socket, State &state)
 }
 
 Task GpConnection::Run(const std::string &peer) {
+  address_ = ClientAddress(stream_.socket().remote_endpoint().address());
   co_await Send(session_.Greeting());
   std::string pending;
   for (;;) {
@@ -79,10 +80,10 @@ Task GpConnection::Run(const std::string &peer) {
         reply = co_await state_.Database([&] {
           // A replacement login can revoke this connection while its command waits for a worker.
           if (closed_) throw Rejected(Failure::Session);
-          return session_.Handle(state_.store, cmd);
+          return session_.Handle(state_.store, cmd, address_);
         });
       } else
-        reply = session_.Handle(state_.store, cmd);
+        reply = session_.Handle(state_.store, cmd, address_);
       if (closed_) co_return;
       if (!session_.Online()) co_return;
       if (profile_.empty()) {
@@ -182,11 +183,24 @@ Task GpConnection::Drain(std::shared_ptr<GpConnection> self) {
 }
 
 Task GpConnection::Keepalive(std::shared_ptr<GpConnection> connection) {
+  auto &state = connection->state_;
+  auto refresh_at = std::chrono::steady_clock::now() + state.login_refresh;
   try {
     while (connection->stream_.socket().is_open()) {
-      connection->heartbeat_.expires_after(connection->state_.keepalive);
+      connection->heartbeat_.expires_after(state.keepalive);
       co_await connection->heartbeat_.async_wait(use_awaitable);
       co_await connection->Send(std::string(kKeepaliveFrame));
+      if (std::chrono::steady_clock::now() < refresh_at) continue;
+      try {
+        co_await state.Database([&] {
+          if (!connection->closed_) state.store.RefreshLogin(connection->profile_, connection->address_);
+        });
+      } catch (const Rejected &error) {
+        state.Fail(error.reason);
+      } catch (const std::exception &) {
+        state.Fail(Failure::Internal);
+      }
+      refresh_at = std::chrono::steady_clock::now() + state.login_refresh;
     }
   } catch (const boost::system::system_error &) {
     connection->Close();

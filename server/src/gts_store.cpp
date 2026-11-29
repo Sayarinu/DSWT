@@ -2,6 +2,8 @@
 
 #include "admission.h"
 #include "gts_record.h"
+#include "game_variant.h"
+#include "dswt/server/telemetry.h"
 #include "postgres.h"
 #include "recovery_gate.h"
 #include "trade_encoding.h"
@@ -28,27 +30,44 @@ struct Listing {
   std::string state, revision, hash, record;
   bool same_generation = true;
   std::uint64_t version = 0;
+  unsigned destinations = 0;
 };
 
 Listing ReadLocked(Database &db, std::uint32_t pid, GtsGeneration gen) {
   const auto rows =
       db.Parameters("SELECT state,revision,encode(post_hash,'hex'),encode(party||padding||metadata,'hex'),"
-                    "version,generation FROM dswt.gts_listings WHERE owner=$1 FOR UPDATE",
+                    "version,generation,coalesce((SELECT destinations FROM dswt.gts_listing_destinations d "
+                    "WHERE d.owner=l.owner AND d.revision=l.revision),0) "
+                    "FROM dswt.gts_listings l WHERE owner=$1 FOR UPDATE",
                     {to_string(pid)});
   if (!PQntuples(rows.get()))
     return {};
-  enum Column { State, Revision, Hash, Record, Version, Generation };
+  enum Column { State, Revision, Hash, Record, Version, Generation, Destinations };
   const auto value = [&](int col) { return PQgetvalue(rows.get(), 0, col); };
   Listing listing{value(State),
                   value(Revision),
                   value(Hash),
                   UnhexBytes(value(Record)),
                   std::stoi(value(Generation)) == static_cast<int>(gen),
-                  detail::Unsigned(value(Version))};
+                  detail::Unsigned(value(Version)), static_cast<unsigned>(std::stoul(value(Destinations)))};
   return listing;
 }
 
 std::string UploadHash(const GtsUpload &u) { return HexBytes(detail::HashBytes(u.record + u.core)); }
+
+void CheckScreened(GtsGeneration gen, const GtsUpload &u) {
+  gts::Check(gen, u);
+  const auto allowed = gen == GtsGeneration::Four ? kGenIVDestinations : kGenVDestinations;
+  const auto sender = gts::Destination(gen, gts::GameVersion(gen, u.record));
+  if ((u.destinations & ~allowed) || (u.destinations & sender) != sender)
+    throw std::invalid_argument("invalid GTS screening destinations");
+}
+
+void SaveDestinations(Database &db, GtsProfile p, const Result &row, unsigned destinations) {
+  db.Parameters("INSERT INTO dswt.gts_listing_destinations(owner,revision,destinations) VALUES ($1,$2,$3) "
+                "ON CONFLICT(owner) DO UPDATE SET revision=excluded.revision,destinations=excluded.destinations",
+                {to_string(p.pid), PQgetvalue(row.get(), 0, 1), to_string(destinations)});
+}
 
 struct Visibility {
   std::string key;
@@ -79,8 +98,9 @@ public:
     Refresh(to_string(owner));
     return ReadLocked(db, owner, gen);
   }
-  void Commit(const Visibility &seen) {
+  void Commit(const Visibility &seen, bool published = false) {
     tx.Commit();
+    if (published) Telemetry::Global().GtsDepositPublished();
     for (const auto &change : changes_)
       if (!gate_.Covers(db, change.key, change.version))
         throw std::runtime_error("GTS recovery barrier pending");
@@ -122,7 +142,8 @@ std::string SetState(Request &r, GtsProfile owner, const char *state) {
                       "expires_at=CASE WHEN $2='listed' THEN clock_timestamp()+$3::interval ELSE expires_at END "
                       "WHERE owner=$1 RETURNING version",
                       {to_string(owner.pid), state, kDepositLifetime});
-  return r.Reply(gts::Success, ListingVersion(owner.pid, Version(row)));
+  r.Commit(ListingVersion(owner.pid, Version(row)), std::string_view(state) == "listed");
+  return gts::Reply(gts::Success);
 }
 
 enum class OwnerAction { Result, Get, Delete, Return, Publish };
@@ -137,7 +158,7 @@ struct GtsStore::Impl {
                                                  kProfileRequestsPerSecond};
   detail::Quota admission{kLimits};
 
-  std::string Owner(GtsProfile p, OwnerAction action) {
+  std::string Owner(GtsProfile p, OwnerAction action, std::time_t expires = std::numeric_limits<std::time_t>::max()) {
     gts::Check(p);
     Request r(info, gate, admission, p);
     const auto listing = r.Load(p.pid, p.generation);
@@ -147,6 +168,7 @@ struct GtsStore::Impl {
       return r.Reply(read ? gts::Empty : gts::Unavailable, seen);
     }
     if (action == OwnerAction::Publish) {
+      if (std::time(nullptr) > expires) throw std::invalid_argument("expired GTS finish");
       if (listing.state == "pending")
         return SetState(r, p, "listed");
       return r.Reply(listing.state == "listed" || listing.state == "reserved" || listing.state == "traded"
@@ -176,19 +198,40 @@ struct GtsStore::Impl {
     return r.Reply(listing.state == "listed" ? gts::Listed : gts::Empty, seen);
   }
 
-  Impl(std::string connection, RecoveryBarrier barrier) : info(std::move(connection)), gate(std::move(barrier)) {}
+  Impl(std::string connection, RecoveryBarrier barrier, std::chrono::milliseconds wait)
+      : info(std::move(connection)), gate(std::move(barrier), wait) {}
 };
 
-GtsStore::GtsStore(std::string info, RecoveryBarrier barrier)
-    : impl_(std::make_unique<Impl>(std::move(info), std::move(barrier))) {}
+GtsStore::GtsStore(std::string info, RecoveryBarrier barrier, std::chrono::milliseconds wait)
+    : impl_(std::make_unique<Impl>(std::move(info), std::move(barrier), wait)) {}
 GtsStore::~GtsStore() = default;
+
+void GtsStore::SetProfile(GtsProfile p, const std::string &profile) {
+  gts::Check(p);
+  if (profile.size() != gts::kProfileSize) throw std::invalid_argument("invalid GTS profile length");
+  Request r(impl_->info, impl_->gate, impl_->admission, p);
+  const auto pid = to_string(p.pid);
+  r.db.Parameters("INSERT INTO dswt.gts_profiles AS current(owner,profile) VALUES ($1,decode($2,'hex')) "
+                  "ON CONFLICT(owner) DO UPDATE SET profile=excluded.profile,version=excluded.version "
+                  "WHERE current.profile <> excluded.profile", {pid, HexBytes(profile)});
+  auto row = r.db.Parameters("SELECT version FROM dswt.gts_profiles WHERE owner=$1", {pid});
+  r.Commit({"profile/" + pid, Version(row)});
+}
 
 std::string GtsStore::Post(GtsProfile p, const GtsUpload &u) {
   gts::Check(p);
-  gts::Check(p.generation, u);
+  CheckScreened(p.generation, u);
   Request r(impl_->info, impl_->gate, impl_->admission, p);
   const auto old = r.Load(p.pid, p.generation);
   const auto hash = UploadHash(u);
+  // A retry can screen a deposit staged by a caller predating stored eligibility.
+  if (old.same_generation && old.hash == hash && !old.destinations &&
+      (old.state == "pending" || old.state == "listed")) {
+    auto row = r.db.Parameters("UPDATE dswt.gts_listings SET version=nextval('dswt.gts_version') "
+                               "WHERE owner=$1 RETURNING version,revision", {to_string(p.pid)});
+    SaveDestinations(r.db, p, row, u.destinations);
+    return r.Reply(gts::Success, ListingVersion(p.pid, Version(row)));
+  }
   if (old.same_generation && old.hash == hash && old.state == "pending")
     return r.Reply(gts::Success, ListingVersion(p.pid, old.version));
   if (old.state != "pending" && !old.state.empty() && old.state != "expired" && old.state != "returned" &&
@@ -204,10 +247,11 @@ std::string GtsStore::Post(GtsProfile p, const GtsUpload &u) {
       "revision=excluded.revision,version=excluded.version,generation=excluded.generation,state=excluded.state,"
       "posted_at=excluded.posted_at,expires_at=excluded.expires_at,post_hash=excluded.post_hash,core=excluded."
       "core,"
-      "party=excluded.party,padding=excluded.padding,metadata=excluded.metadata RETURNING version",
+      "party=excluded.party,padding=excluded.padding,metadata=excluded.metadata RETURNING version,revision",
       {to_string(p.pid), Gen(p), hash, HexBytes(u.core), HexBytes(record.substr(0, party)),
        HexBytes(record.substr(party, gts::kPartySlot - party)), HexBytes(record.substr(gts::kPartySlot)),
        kDepositLifetime});
+  SaveDestinations(r.db, p, row, u.destinations);
   return r.Reply(gts::Success, ListingVersion(p.pid, Version(row)));
 }
 
@@ -215,11 +259,17 @@ std::vector<std::string> GtsStore::Search(GtsProfile p, GtsCriteria c, std::uint
   gts::Check(p);
   gts::Check(p.generation, c);
   Request r(impl_->info, impl_->gate, impl_->admission, p);
+  auto profile = r.db.Parameters("SELECT get_byte(profile,0) FROM dswt.gts_profiles WHERE owner=$1", {to_string(p.pid)});
+  // D/P skip setProfile at entry; other families supply their version there.
+  const auto fallback = p.generation == GtsGeneration::Four ? detail::Diamond : 0U;
+  const auto game = PQntuples(profile.get()) ? std::stoul(PQgetvalue(profile.get(), 0, 0)) : fallback;
+  const auto destination = gts::Destination(p.generation, game);
   auto rows = r.db.Parameters(R"sql(
     WITH hits AS MATERIALIZED (
         SELECT l.owner, l.revision, l.posted_at, e.attempt, l.party || l.padding || l.metadata AS record
         FROM dswt.gts_listings l LEFT JOIN dswt.gts_exchanges e ON e.revision=l.revision AND NOT e.finished
-        WHERE l.generation=$2 AND l.owner<>$1
+        JOIN dswt.gts_listing_destinations d ON d.owner=l.owner AND d.revision=l.revision
+        WHERE l.generation=$2 AND l.owner<>$1 AND (d.destinations & $10::int)=$10
           AND (l.state='listed' OR (l.state='reserved' AND e.reserved_until <= statement_timestamp()))
           AND expires_at > clock_timestamp() AND species=$3 AND ($4::int=$9::int OR gender IN ($4,$9))
           AND level >= $5 AND ($6=0 OR level <= $6) AND ($7=0 OR country=$7)
@@ -235,7 +285,8 @@ std::vector<std::string> GtsStore::Search(GtsProfile p, GtsCriteria c, std::uint
     )sql",
                               {to_string(p.pid), Gen(p), to_string(c.species), to_string(c.gender),
                                to_string(c.minimum), to_string(c.maximum), to_string(country),
-                               to_string(std::min<unsigned>(count, gts::kMaxResults)), to_string(gts::kEither)});
+                               to_string(std::min<unsigned>(count, gts::kMaxResults)), to_string(gts::kEither),
+                               to_string(destination)});
   std::vector<std::string> records;
   std::vector<std::pair<std::uint32_t, std::string>> elapsed;
   for (int i = 0; i < PQntuples(rows.get()); ++i) {
@@ -255,7 +306,7 @@ std::vector<std::string> GtsStore::Search(GtsProfile p, GtsCriteria c, std::uint
 std::string GtsStore::Exchange(GtsProfile p, std::uint32_t target, const GtsUpload &u) {
   gts::Check(p);
   gts::Check({target, p.generation});
-  gts::Check(p.generation, u);
+  CheckScreened(p.generation, u);
   Request r(impl_->info, impl_->gate, impl_->admission, p);
   const auto pid = to_string(p.pid), dest = to_string(target), hash = UploadHash(u);
   auto hit = r.db.Parameters("SELECT revisions[array_position(targets,$3::bigint)] FROM dswt.gts_searches WHERE "
@@ -284,6 +335,10 @@ std::string GtsStore::Exchange(GtsProfile p, std::uint32_t target, const GtsUplo
   if (p.pid == target || !listing.same_generation || listing.state != "listed" || revision != listing.revision ||
       !gts::Accepts(listing.record, u.record) || !gts::Accepts(u.record, listing.record))
     return r.Reply(gts::Unavailable, ListingVersion(target, listing.version));
+  const auto sender = gts::Destination(p.generation, gts::GameVersion(p.generation, u.record));
+  const auto receiver = gts::Destination(p.generation, gts::GameVersion(p.generation, listing.record));
+  if ((listing.destinations & sender) != sender || (u.destinations & receiver) != receiver)
+    return r.Reply(gts::CannotBeOffered, ListingVersion(target, listing.version));
   const auto arrival = gts::Arrival(p, u.record, listing.record, std::time(nullptr));
   r.db.Parameters(
       "UPDATE dswt.gts_listings SET state='reserved',version=nextval('dswt.gts_version') WHERE owner=$1", {dest});
@@ -304,9 +359,10 @@ std::string GtsStore::Exchange(GtsProfile p, std::uint32_t target, const GtsUplo
   return listing.record;
 }
 
-std::string GtsStore::ExchangeFinish(GtsProfile p) {
+std::string GtsStore::ExchangeFinish(GtsProfile p, std::time_t expires) {
   gts::Check(p);
   Request r(impl_->info, impl_->gate, impl_->admission, p);
+  if (std::time(nullptr) > expires) throw std::invalid_argument("expired GTS finish");
   const auto pid = to_string(p.pid);
   auto old = r.db.Parameters("SELECT finished,version,target FROM dswt.gts_exchanges "
                              "WHERE searcher=$1 AND generation=$2",
@@ -321,6 +377,7 @@ std::string GtsStore::ExchangeFinish(GtsProfile p) {
   if (*PQgetvalue(old.get(), 0, 0) == 't')
     return r.Reply(gts::Success, ExchangeVersion(p.pid, detail::Unsigned(PQgetvalue(old.get(), 0, 1))));
   r.Refresh(PQgetvalue(old.get(), 0, 2));
+  if (std::time(nullptr) > expires) throw std::invalid_argument("expired GTS finish");
   auto updated = r.db.Parameters(
       "UPDATE dswt.gts_listings l SET state='traded',version=nextval('dswt.gts_version'),core=e.core,"
       "party=substr(e.arrival,1,$2),padding=substr(e.arrival,$2+1,$3-$2),metadata=substr(e.arrival,$3+1) "
@@ -335,7 +392,7 @@ std::string GtsStore::ExchangeFinish(GtsProfile p) {
   return r.Reply(gts::Success, ExchangeVersion(p.pid, Version(row)));
 }
 
-std::string GtsStore::PostFinish(GtsProfile p) { return impl_->Owner(p, OwnerAction::Publish); }
+std::string GtsStore::PostFinish(GtsProfile p, std::time_t expires) { return impl_->Owner(p, OwnerAction::Publish, expires); }
 std::string GtsStore::Result(GtsProfile p) { return impl_->Owner(p, OwnerAction::Result); }
 std::string GtsStore::Get(GtsProfile p) { return impl_->Owner(p, OwnerAction::Get); }
 std::string GtsStore::Delete(GtsProfile p) { return impl_->Owner(p, OwnerAction::Delete); }
