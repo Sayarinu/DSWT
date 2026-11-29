@@ -3,6 +3,7 @@ include(GoogleTest)
 
 add_executable(dswt-unit-tests
     unit/admission_test.cpp
+    unit/gts_record_test.cpp
     unit/config_test.cpp
     unit/connectivity_service_test.cpp
     unit/game_variant_test.cpp
@@ -10,7 +11,7 @@ add_executable(dswt-unit-tests
     unit/wal_archive_barrier_test.cpp)
 target_sources(dswt-unit-tests PRIVATE unit/telemetry_test.cpp)
 target_include_directories(dswt-unit-tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/../src")
-target_link_libraries(dswt-unit-tests PRIVATE dswt_server dswt_admission dswt_telemetry GTest::gtest_main)
+target_link_libraries(dswt-unit-tests PRIVATE dswt_ledger dswt_server dswt_admission dswt_telemetry GTest::gtest_main)
 target_compile_options(dswt-unit-tests PRIVATE -Wall -Wextra -Wpedantic)
 gtest_discover_tests(dswt-unit-tests TEST_PREFIX "unit." PROPERTIES LABELS "unit")
 
@@ -44,6 +45,16 @@ add_executable(dswt-identity-tests integration/identity_test.cpp)
 target_include_directories(dswt-identity-tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/../src")
 target_link_libraries(dswt-identity-tests PRIVATE dswt_ledger PostgreSQL::PostgreSQL GTest::gtest_main)
 target_compile_options(dswt-identity-tests PRIVATE -Wall -Wextra -Wpedantic)
+
+add_executable(dswt-gts-tests integration/gts_test.cpp)
+target_include_directories(dswt-gts-tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/../src")
+target_link_libraries(dswt-gts-tests PRIVATE dswt_ledger PostgreSQL::PostgreSQL GTest::gtest_main)
+target_compile_options(dswt-gts-tests PRIVATE -Wall -Wextra -Wpedantic)
+
+add_test(NAME integration.gts
+    COMMAND Python3::Interpreter "${CMAKE_CURRENT_SOURCE_DIR}/integration/test_gts.py"
+        $<TARGET_FILE:dswt-ledger> "${CMAKE_CURRENT_SOURCE_DIR}/../migrations" $<TARGET_FILE:dswt-gts-tests>)
+set_tests_properties(integration.gts PROPERTIES TIMEOUT 60 LABELS "integration")
 
 add_test(NAME integration.ledger
     COMMAND Python3::Interpreter "${CMAKE_CURRENT_SOURCE_DIR}/integration/test_ledger.py"

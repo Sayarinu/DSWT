@@ -14,7 +14,7 @@ import sys
 import time
 import unittest
 
-from test_ledger import PostgresTestCase
+from test_ledger import LedgerFixture
 
 
 ENCODE = bytes.maketrans(b"+/=", b".-*")
@@ -49,7 +49,7 @@ def command(name, **fields):
     return ("\\" + name + "\\" + "".join(f"\\{k}\\{v}" for k, v in fields.items())).encode() + FINAL
 
 
-class WfcFixture(PostgresTestCase):
+class WfcFixture(LedgerFixture):
     def launch(self, **overrides):
         with socket.socket() as reservation:
             reservation.bind(("127.0.0.1", 0))

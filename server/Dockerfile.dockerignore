@@ -2,7 +2,11 @@
 **
 !LICENSE
 !NOTICE
+!server/src/gts_record.cpp
+!server/src/gts_record.h
+!server/src/gts_store.cpp
 !server/src/hex_digits.h
+!server/include/dswt/server/gts_store.h
 !server/include/dswt/server/http_limits.h
 !server/.clang-tidy
 !server/.gitignore
@@ -41,6 +45,7 @@
 !server/migrations/0009_custom_offers.sql
 !server/migrations/0010_wfc_profiles.sql
 !server/migrations/0011_wfc_buddies.sql
+!server/migrations/0012_gts.sql
 !server/proto/connectivity.proto
 !server/proto/trade.proto
 !server/src/admission.cpp
@@ -108,12 +113,14 @@
 !server/tests/integration/device_matcher_test.cpp
 !server/tests/integration/gateway_fixture.cpp
 !server/tests/integration/gateway_scenario.py
+!server/tests/integration/gts_test.cpp
 !server/tests/integration/identity_test.cpp
 !server/tests/integration/matcher_test.cpp
 !server/tests/integration/run_tests.py
 !server/tests/integration/server_fixture.py
 !server/tests/integration/test_backend.py
 !server/tests/integration/test_device_fixture.py
+!server/tests/integration/test_gts.py
 !server/tests/integration/test_http_gateway.py
 !server/tests/integration/test_ledger.py
 !server/tests/integration/test_malformed_requests.py
@@ -124,6 +131,7 @@
 !server/tests/unit/config_test.cpp
 !server/tests/unit/connectivity_service_test.cpp
 !server/tests/unit/game_variant_test.cpp
+!server/tests/unit/gts_record_test.cpp
 !server/tests/unit/http_request_handler_test.cpp
 !server/tests/unit/legality_client_test.cpp
 !server/tests/unit/telemetry_test.cpp

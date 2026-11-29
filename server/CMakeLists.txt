@@ -65,9 +65,11 @@ add_executable(dswt-server src/main.cpp)
 target_link_libraries(dswt-server PRIVATE dswt_server)
 target_compile_options(dswt-server PRIVATE -Wall -Wextra -Wpedantic)
 
-add_library(dswt_ledger STATIC src/ledger_store.cpp src/identity_store.cpp src/postgres.cpp)
+add_library(dswt_ledger STATIC src/ledger_store.cpp src/identity_store.cpp src/postgres.cpp
+    src/gts_record.cpp src/gts_store.cpp src/recovery_gate.cpp)
 target_include_directories(dswt_ledger PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/include")
-target_link_libraries(dswt_ledger PRIVATE PostgreSQL::PostgreSQL OpenSSL::Crypto)
+target_link_libraries(dswt_ledger PRIVATE dswt_encoding dswt_protocol dswt_admission PostgreSQL::PostgreSQL OpenSSL::Crypto)
+target_compile_features(dswt_ledger PRIVATE cxx_std_20)
 target_compile_options(dswt_ledger PRIVATE -Wall -Wextra -Wpedantic)
 
 add_executable(dswt-ledger src/ledger_main.cpp)
@@ -84,7 +86,7 @@ target_include_directories(dswt_admission PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/in
 target_link_libraries(dswt_admission PUBLIC Boost::system PRIVATE OpenSSL::Crypto)
 target_compile_options(dswt_admission PRIVATE -Wall -Wextra -Wpedantic)
 
-add_library(dswt_trading STATIC src/trade_service.cpp src/identity_service.cpp src/recovery_gate.cpp src/matcher_service.cpp src/match_worker.cpp src/offer_screener.cpp)
+add_library(dswt_trading STATIC src/trade_service.cpp src/identity_service.cpp src/matcher_service.cpp src/match_worker.cpp src/offer_screener.cpp)
 target_include_directories(dswt_trading PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/include")
 target_link_libraries(dswt_trading PUBLIC dswt_protocol PRIVATE dswt_server dswt_ledger dswt_legality dswt_encoding dswt_admission dswt_telemetry PostgreSQL::PostgreSQL OpenSSL::Crypto)
 target_compile_options(dswt_trading PRIVATE -Wall -Wextra -Wpedantic)
