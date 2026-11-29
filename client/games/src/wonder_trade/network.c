@@ -67,6 +67,7 @@ typedef struct WonderTradeTransport {
     volatile BOOL cancel;
     volatile int phase;
     int socket;
+    BOOL tlsOpened, visitSupported;
     volatile int result;
     u32 handshakeMs;
     u32 peakBytes;
@@ -216,12 +217,19 @@ static void WonderTradeNetwork_DrainSocket(WonderTradeTransport *transport)
     }
 }
 
-static int WonderTradeNetwork_OneExchange(WonderTradeTransport *transport)
+static void WonderTradeNetwork_CloseConnection(WonderTradeTransport *transport)
+{
+    if (transport->tlsOpened) {
+        WtTls_Close(&transport->tls);
+        transport->tlsOpened = FALSE;
+    }
+    WonderTradeNetwork_DrainSocket(transport);
+}
+
+static int WonderTradeNetwork_OpenConnection(WonderTradeTransport *transport)
 {
     static const unsigned char pins[2][32] = WONDER_TRADE_PINS;
-    WtHttpIO io = { transport, WonderTradeNetwork_WriteHttp, WonderTradeNetwork_ReadHttp, WonderTradeNetwork_WaitHttp };
-    int result = -1;
-    BOOL tlsStarted = FALSE;
+    int result;
     OSTick start = OS_GetTick();
     transport->deadline = start + OS_SecondsToTicks(30);
     transport->lastProgress = start;
@@ -234,36 +242,57 @@ static int WonderTradeNetwork_OneExchange(WonderTradeTransport *transport)
         if (result != SOCL_EINPROGRESS && result != SOCL_EALREADY) break;
         OS_Sleep(1);
     } while (!transport->cancel && OS_GetTick() < transport->deadline);
-    if (result != 0 || transport->cancel) goto done;
-    tlsStarted = TRUE;
+    if (result != 0 || transport->cancel) return transport->cancel ? -15 : result;
+    transport->tlsOpened = TRUE;
     result = WtTls_Open(&transport->tls, WONDER_TRADE_HOSTNAME, pins, transport,
         WonderTradeNetwork_Send, WonderTradeNetwork_Receive);
     transport->lastProgress = OS_GetTick();
-    if (result != 0) goto done;
+    if (result != 0) return result;
     do { result = WtTls_Handshake(&transport->tls); } while (WonderTradeNetwork_Wait(transport, result));
     if (result != 0 || !WonderTradeNetwork_Continue(transport)) {
-        result = result == 0 ? MBEDTLS_ERR_SSL_TIMEOUT : result; goto done;
+        return result == 0 ? MBEDTLS_ERR_SSL_TIMEOUT : result;
     }
     transport->handshakeMs = OS_TicksToMilliSeconds(OS_GetTick() - start);
-    transport->deadline = OS_GetTick() + OS_SecondsToTicks(15);
-    transport->lastProgress = OS_GetTick(); transport->phase = WT_TRANSPORT_REQUEST;
-    if (WtHttp_Exchange(&transport->http, io, WONDER_TRADE_AUTHORITY,
-            transport->requestSize ? transport->request : NULL, transport->requestSize) != 0) {
-        result = -12; goto done;
+    return 0;
+}
+
+static int WonderTradeNetwork_OneExchange(WonderTradeTransport *transport)
+{
+    WtHttpIO io = { transport, WonderTradeNetwork_WriteHttp, WonderTradeNetwork_ReadHttp, WonderTradeNetwork_WaitHttp };
+    int result;
+    for (;;) {
+        BOOL requestedVisit = transport->trading && transport->visitSupported;
+        if (!transport->tlsOpened) {
+            result = WonderTradeNetwork_OpenConnection(transport);
+            if (result != 0) goto done;
+        }
+        transport->lastProgress = OS_GetTick();
+        transport->deadline = transport->lastProgress + OS_SecondsToTicks(15);
+        transport->phase = WT_TRANSPORT_REQUEST;
+        if (WtHttp_ExchangeVisit(&transport->http, io, WONDER_TRADE_AUTHORITY,
+                transport->requestSize ? transport->request : NULL, transport->requestSize, requestedVisit) == 0) break;
+        WonderTradeNetwork_CloseConnection(transport);
+        transport->visitSupported = FALSE;
+        /* A gateway can close during a save or revert to close-only. Replay
+         * these exact bytes once, on a fresh authenticated connection. */
+        if (!requestedVisit || transport->cancel) { result = -12; goto done; }
     }
     if (transport->requestSize) {
         result = WtWire_Decode(transport->request, transport->requestSize,
             transport->http.body, transport->http.bodySize, WtFlash_Hash, &transport->reply) == 0 ? 0 : -18;
-        if (result == 0 && transport->trading) result = WtEngine_Reply(&transport->engine, transport->http.body, transport->http.bodySize);
+        if (result == 0 && transport->trading) {
+            result = WtEngine_Reply(&transport->engine, transport->http.body, transport->http.bodySize);
+            if (result >= 0) transport->visitSupported = transport->http.response.visitSupported;
+        }
     } else {
         result = transport->http.bodySize == sizeof(WT_ACK) - 1
             && memcmp(transport->http.body, WT_ACK, sizeof(WT_ACK) - 1) == 0 ? 0 : -14;
     }
 done:
+    if (result < 0 || !transport->visitSupported || !transport->http.response.keepAlive)
+        WonderTradeNetwork_CloseConnection(transport);
     mbedtls_platform_zeroize(transport->request, sizeof(transport->request));
     mbedtls_platform_zeroize(&transport->http, sizeof(transport->http));
-    if (tlsStarted) WtTls_Close(&transport->tls);
-    WonderTradeNetwork_DrainSocket(transport);
     return result;
 }
 
@@ -409,7 +438,7 @@ static void WonderTradeNetwork_Worker(void *arg)
     }
     transport->result = transport->flash.error ? transport->flash.error : result;
     transport->phase = WT_TRANSPORT_DRAINING;
-    WonderTradeNetwork_DrainSocket(transport);
+    WonderTradeNetwork_CloseConnection(transport);
     mbedtls_psa_crypto_free();
     mbedtls_memory_buffer_alloc_max_get(&peak, &blocks); transport->peakBytes = peak;
     mbedtls_memory_buffer_alloc_free();
@@ -440,6 +469,7 @@ static BOOL WonderTradeNetwork_FinishWorker(WonderTradeNetwork *network)
         network->error = -15;
     }
     network->handshakeMs = transport->handshakeMs;
+    network->visitSupported = transport->visitSupported;
     network->tlsPeakBytes = transport->peakBytes;
     stack = (const unsigned char *)(transport->thread.stackTop + sizeof(u32));
     size = transport->thread.stackBottom - transport->thread.stackTop - WT_STACK_GUARD_BYTES;
@@ -514,6 +544,7 @@ static BOOL WonderTradeNetwork_BeginRequest(WonderTradeNetwork *network, const u
     memset(transport, 0, sizeof(*transport));
     transport->requestSize = size;
     transport->trading = trading; transport->game = network->game;
+    transport->visitSupported = network->visitSupported;
     transport->slot = slot;
     transport->action = action;
     if (trading) network->canLeave = FALSE;
