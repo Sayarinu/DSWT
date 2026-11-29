@@ -281,6 +281,8 @@ class ReleaseTests(AppFixture):
         with zipfile.ZipFile(companion, "w") as archive:
             archive.writestr("dswt-companion-0.1.0/dswt.nds", b"companion ROM")
             archive.writestr("dswt-companion-0.1.0/LICENSE", b"license notice")
+        rom = directory / "dswt.nds"
+        rom.write_bytes(b"companion ROM")
         stray_notice = directory / "THIRD-PARTY-NOTICES.txt"
         stray_notice.write_bytes(b"standalone notice")
         with patch.object(release, "gh", FakeGitHub()) as github, self.assertRaisesRegex(ValueError, "differ"):
@@ -298,13 +300,14 @@ class ReleaseTests(AppFixture):
         github = FakeGitHub()
         with patch.object(release, "gh", github):
             result = release.publish("0.1.0", "owner/repo", directory, companion=True)
-        expected = {"SHA256SUMS", companion.name,
+        expected = {"SHA256SUMS", companion.name, rom.name,
                     *(f"dswt-patcher-0.1.0-{p}.zip" for p in release.PLATFORMS)}
         self.assertEqual(set(result["files"]), expected)
         self.assertEqual(set(github.assets), expected)
         sums = (directory / "SHA256SUMS").read_text()
         self.assertIn(f"{hashlib.sha256(companion.read_bytes()).hexdigest()}  {companion.name}\n", sums)
-        self.assertEqual(len(sums.splitlines()), 4)
+        self.assertIn(f"{hashlib.sha256(rom.read_bytes()).hexdigest()}  {rom.name}\n", sums)
+        self.assertEqual(len(sums.splitlines()), 5)
 
     def test_publish_cli_defaults_companion_to_false_and_passes_explicit_boolean(self):
         for flag, expected in (([], False), (["--companion", "false"], False), (["--companion", "true"], True)):
