@@ -138,15 +138,20 @@ if [[ "$build_mode" == modified ]]; then
     if [[ "$game" == black || "$game" == white ]]; then
         # The port tool and the client sources, read-only.
         docker_args+=(-v "$repo_root:/dswt:ro")
+        if [[ ${DSWT_WFC_RELEASE+x} ]]; then
+            docker_args+=(-e "DSWT_WFC_RELEASE=$DSWT_WFC_RELEASE")
+        fi
+        if [[ ${DSWT_WFC_DOMAIN+x} ]]; then
+            docker_args+=(-e "DSWT_WFC_DOMAIN=$DSWT_WFC_DOMAIN")
+        fi
     fi
 fi
 if [[ "${ROM_BUILD_HOST:-docker}" == macos ]]; then
-    build_macos_rom
-    exit
-fi
-docker build --platform linux/amd64 -f "$builder/Dockerfile" -t "$image" "$builder"
+    (build_macos_rom)
+else
+    docker build --platform linux/amd64 -f "$builder/Dockerfile" -t "$image" "$builder"
 
-exec docker run "${docker_args[@]}" "$image" bash -c '
+    docker run "${docker_args[@]}" "$image" bash -c '
     set -euo pipefail
     meson=subprojects/meson-1.12.0/meson.py
     wonder_trade=(-Dwonder_trade_tls_dir=/tls -Dwonder_trade_profile_header=/workspace/.git/dswt-connection.h)
@@ -204,7 +209,7 @@ exec docker run "${docker_args[@]}" "$image" bash -c '
             export DSD_ALLOW_STALE_SECURE_AREA=1
             python3 configure.py --no-download "$version" --wonder-trade-tls /tls \
                 --wonder-trade-profile /workspace/.git/dswt-connection.h --wonder-trade-msl /opt/pokebw2/msl
-            if [[ "$ROM_GAME" == black2 ]]; then rom=build/pokeblack2_us.nds; else rom=build/pokewhite2_us.nds; fi
+            if [[ "$ROM_GAME" == black2 ]]; then rom=build/pokeblack2_us.wfc-input.nds; else rom=build/pokewhite2_us.wfc-input.nds; fi
             ninja -j"$ROM_BUILD_JOBS" "$rom"
         fi
         exit
@@ -277,3 +282,16 @@ exec docker run "${docker_args[@]}" "$image" bash -c '
         make release NINJA="env -u NINJA ninja -j${ROM_BUILD_JOBS}"
     fi
 '
+fi
+if [[ "$build_mode" == modified && "$game" != black && "$game" != white ]]; then
+    wfc_args=(--connection-header "$workspace/.git/dswt-connection.h")
+    case "$game" in
+        platinum) product="$workspace/build/pokeplatinum.us" ;;
+        black2|white2)
+            product="$workspace/build/poke${game}_us"
+            wfc_args+=(--map "$workspace/build/${game:0:1}2_us/arm9.o.xMAP")
+            ;;
+        *) product="$workspace/build/$game.us/poke$game.us" ;;
+    esac
+    "$python" "$repo_root/scripts/build/configure-wfc.py" "$product.wfc-input.nds" "$product.nds" "${wfc_args[@]}"
+fi
