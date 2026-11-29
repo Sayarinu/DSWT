@@ -119,7 +119,7 @@ def publish(version, repository, directory, companion=False):
     directory = Path(directory)
     names = {f"dswt-patcher-{version}-{name}.zip" for name in PLATFORMS}
     if companion:
-        names.update({"dswt.nds", "THIRD-PARTY-NOTICES.txt"})
+        names.add(f"dswt-companion-{version}.zip")
     found = {path.name for path in directory.iterdir() if path.is_file()}
     if found != names | {archive_name(version)}:
         raise build.BuildError(f"Release files differ from the expected set: {sorted(found ^ (names | {archive_name(version)}))}")
