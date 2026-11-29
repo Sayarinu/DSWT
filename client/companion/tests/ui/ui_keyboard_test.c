@@ -124,7 +124,7 @@ static void TestPress(void)
 
 static void TestMove(void)
 {
-    int index, steps;
+    int index;
     /* Along a row, wrapping. */
     assert(CpKeyboard_Move(0, 1, 0) == 1 && CpKeyboard_Move(0, -1, 0) == 9 && CpKeyboard_Move(9, 1, 0) == 0);
     assert(CpKeyboard_Move(CP_KEY_INDEX_SHOW, 1, 0) == CP_KEY_INDEX_SHIFT);
@@ -140,9 +140,9 @@ static void TestMove(void)
     /* Every key is reached from the first by the D-pad alone. */
     for (index = 0; index < CP_KEY_COUNT; ++index) {
         int at = 0, row;
-        for (steps = 0, row = 0; row < 8 && at != index; ++row) {
+        for (row = 0; row < 8 && at != index; ++row) {
             int column;
-            for (column = 0; column < 12 && at != index; ++column, ++steps) at = CpKeyboard_Move(at, 1, 0);
+            for (column = 0; column < 12 && at != index; ++column) at = CpKeyboard_Move(at, 1, 0);
             if (at != index) at = CpKeyboard_Move(at, 0, 1);
         }
         assert(at == index);
