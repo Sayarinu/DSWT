@@ -2,7 +2,8 @@ name: Release patcher
 
 # Run by hand from main after `tools/patcher-app/release.py draft` has uploaded
 # dswt-VERSION.zip to the draft release vVERSION. Only the fetch and publish jobs
-# can write, and only to releases; the builds read source and nothing else.
+# can write, and only to releases; the companion build may also read packages,
+# and the other builds read source and nothing else.
 # tools/local-stack/policy.py holds this file to those rules.
 on:
   workflow_dispatch:
@@ -97,11 +98,18 @@ jobs:
     needs: fetch
     runs-on: ubuntu-24.04
     timeout-minutes: 20
+    permissions:
+      contents: read
+      packages: read
     steps:
       - name: Check out source
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
           persist-credentials: false
+      - name: Log in to GHCR for the builder base image
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: echo "$GH_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
       - name: Build with the public production profile
         env:
           CONNECTION_PROFILE: client/companion/production-connection-profile.json

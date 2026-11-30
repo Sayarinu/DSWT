@@ -2,6 +2,8 @@ from pathlib import Path
 import re
 import unittest
 
+from dockerfile_pins import additions
+
 
 ROOT = Path(__file__).resolve().parents[3]
 
@@ -39,7 +41,7 @@ class ServerBaseTests(unittest.TestCase):
         self.assertRegex(ubuntu, r"^FROM ubuntu:24\.04@sha256:[0-9a-f]{64}$")
         self.assertEqual(self.bases["base"][0], ubuntu)
         snapshot = re.search(r"^URIs: (\S+)$", (ROOT / "server/ubuntu.sources").read_text(), re.M)[1]
-        downloads = [line for line in self.bases["certificates"] if line.startswith("ADD ")]
+        downloads = additions(self.bases["certificates"])
         self.assertEqual(len(downloads), 1)
         self.assertRegex(downloads[0], rf"^ADD --checksum=sha256:[0-9a-f]{{64}} {re.escape(snapshot)}pool/.+/ca-certificates_[^/ ]+\.deb /tmp/ca\.deb$")
         self.assertIn("COPY server/ubuntu.sources /etc/apt/sources.list.d/ubuntu.sources", self.bases["base"])

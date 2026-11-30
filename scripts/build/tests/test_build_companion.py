@@ -154,10 +154,10 @@ def record(tool, args):
 
 
 class CompanionBuilderTests(unittest.TestCase):
-    def test_builder_image_is_pinned_by_digest(self):
-        dockerfile = (ROOT / 'tools/builders/companion-builder/Dockerfile').read_text()
+    def test_companion_base_pins_the_blocksds_toolchain(self):
+        dockerfile = (ROOT / 'tools/builder-bases/Dockerfile').read_text()
         self.assertRegex(dockerfile, re.compile(
-            r'^FROM skylyrac/blocksds:slim-v\d+\.\d+\.\d+@sha256:[0-9a-f]{64}$', re.M))
+            r'^FROM skylyrac/blocksds:slim-v\d+\.\d+\.\d+@sha256:[0-9a-f]{64} AS companion$', re.M))
 
     def test_placeholder_profile_names_no_real_server(self):
         profile = json.loads((ROOT / 'client/companion/connection-profile.json').read_text())

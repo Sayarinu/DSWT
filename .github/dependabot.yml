@@ -12,12 +12,6 @@ updates:
       - /tools/server-base
       - /tools/builder-bases
       - /validator
-      - /tools/bps-patch
-      - /tools/builders/companion-builder
-      - /tools/builders/rom-builder
-      - /tools/builders/rom-builder-dp
-      - /tools/builders/rom-builder-bw2
-      - /tools/builders/rom-builder-bw
     schedule:
       interval: weekly
   - package-ecosystem: docker-compose
