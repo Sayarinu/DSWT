@@ -10,6 +10,7 @@ updates:
       - /emulator
       - /server
       - /tools/server-base
+      - /tools/builder-bases
       - /validator
       - /tools/bps-patch
       - /tools/builders/companion-builder

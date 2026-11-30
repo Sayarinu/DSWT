@@ -136,7 +136,9 @@ def publisher(data):
     """Run by hand or by the deployer, from main only, able to write packages and nothing else."""
     require(data.get("on") == {"workflow_dispatch": "", "workflow_call": {"outputs": PUBLISHED_OUTPUTS}},
             "Publishing must only run by hand or from the deploy workflow, without inputs or secrets")
-    review_publish_job(data, PUBLISHED_DIGESTS)
+    jobs = data.get("jobs")
+    require(isinstance(jobs, dict) and set(jobs) == {"publish"}, "Publishing needs exactly one job")
+    review_publish_jobs(data, PUBLISHED_DIGESTS)
 
 
 def review_server_login(data):
@@ -155,32 +157,42 @@ def review_server_login(data):
 
 
 def base_publisher(data):
-    paths = ["tools/server-base/**", "server/ubuntu.sources", "tools/image-audit/pins.json", ".github/workflows/" + BASE_PUBLISHER]
+    paths = ["tools/server-base/**", "tools/builder-bases/**", "server/ubuntu.sources",
+             "tools/image-audit/pins.json", ".github/workflows/" + BASE_PUBLISHER]
     require(data.get("on") == {"workflow_dispatch": "", "push": {"branches": ["main"], "paths": paths}},
             "Publish bases only by hand or on main when the base inputs change")
-    require(data.get("permissions") == {}, "Only the base publish job may have permissions")
-    review_publish_job(data, None)
+    require(data.get("permissions") == {}, "Only base publish jobs may have permissions")
+    jobs = data.get("jobs", {})
+    require(isinstance(jobs, dict) and set(jobs) == {"publish", "builders"}, "Base publishing needs the server and builder jobs")
+    targets = ["flips", "rom-gen4", "rom-dp", "rom-bw", "rom-bw2", "dsd", "companion"]
+    strategy = {"fail-fast": "false", "matrix": {"target": targets}}
+    review_publish_jobs(data, None)
+    builders = jobs["builders"]
+    require(builders.get("strategy") == strategy, "Build only the reviewed builder bases")
+    require("strategy" not in jobs["publish"], "Publish the server bases in one job")
+    matrix_env = {"TARGET": "${{ matrix.target }}",
+                  "PLATFORMS": "${{ matrix.target == 'companion' && 'linux/amd64,linux/arm64' || 'linux/amd64' }}"}
+    require(builders.get("env") == matrix_env, "Take builder targets and platforms from the reviewed matrix")
+    for step in builders["steps"]:
+        env = step.get("env", {})
+        require(isinstance(env, dict) and matrix_env.keys().isdisjoint(env), "Builder steps must use the matrix environment")
 
 
-def review_publish_job(data, outputs):
-    jobs = data.get("jobs")
-    require(isinstance(jobs, dict) and set(jobs) == {"publish"}, "Publishing needs exactly one job")
-    job = jobs["publish"]
-    require(isinstance(job, dict) and job.get("if") == "github.ref == 'refs/heads/main'", "Publishing must only run from main")
-    require(job.get("permissions") == {"contents": "read", "packages": "write"}, "Publishing may only write packages")
-    require(job.get("outputs") == outputs, "Unexpected publisher outputs")
+def review_publish_jobs(data, outputs):
     # What remains must satisfy every contribution rule, without the two exceptions granted here.
     reviewed = copy.deepcopy(data)
     reviewed["on"] = "workflow_dispatch"
-    job = next(iter(reviewed["jobs"].values()))
-    del job["permissions"]
-    for step in job.get("steps", []):
-        if isinstance(step, dict) and isinstance(step.get("if"), str):
-            # Actions evaluates step conditions as expressions even without expression delimiters.
-            step["if"] = "${{ " + step["if"] + " }}"
-        if isinstance(step, dict) and isinstance(step.get("env"), dict) and step["env"].get("GH_TOKEN") == "${{ github.token }}":
-            require("run" in step and "uses" not in step, "Only commands may use the publishing token")
-            del step["env"]["GH_TOKEN"]
+    for job in reviewed["jobs"].values():
+        require(isinstance(job, dict) and job.get("if") == "github.ref == 'refs/heads/main'", "Publishing must only run from main")
+        require(job.pop("permissions", None) == {"contents": "read", "packages": "write"}, "Publishing may only write packages")
+        require(job.get("outputs") == outputs, "Unexpected publisher outputs")
+        for step in job.get("steps", []):
+            if isinstance(step, dict) and isinstance(step.get("if"), str):
+                # Actions evaluates step conditions as expressions even without expression delimiters.
+                step["if"] = "${{ " + step["if"] + " }}"
+            if isinstance(step, dict) and isinstance(step.get("env"), dict) and step["env"].get("GH_TOKEN") == "${{ github.token }}":
+                require("run" in step and "uses" not in step, "Only commands may use the publishing token")
+                del step["env"]["GH_TOKEN"]
     workflow(reviewed)
 
 

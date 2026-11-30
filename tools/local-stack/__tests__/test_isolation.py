@@ -148,7 +148,23 @@ class WorkflowTests(unittest.TestCase):
         real = policy.yaml.load(path.read_text(), Loader=policy.WorkflowLoader)
         policy.base_publisher(real)
         job = lambda d: d["jobs"]["publish"]
+        builders = lambda d: d["jobs"]["builders"]
         changes = [
+            lambda d: d["on"]["push"]["paths"].remove("tools/builder-bases/**"),
+            lambda d: d["on"]["push"]["paths"].append("tools/builders/**"),
+            lambda d: d["jobs"].pop("builders"),
+            lambda d: builders(d)["strategy"]["matrix"]["target"].remove("companion"),
+            lambda d: builders(d)["strategy"]["matrix"].update(include=[{"target": "production"}]),
+            lambda d: builders(d)["env"].update(TARGET="flips"),
+            lambda d: builders(d)["env"].update(PLATFORMS="linux/amd64"),
+            lambda d: builders(d)["steps"][-2]["env"].update(TARGET="flips"),
+            lambda d: builders(d).update({"if": "always()"}),
+            lambda d: builders(d)["permissions"].update({"contents": "write"}),
+            lambda d: builders(d).update({"runs-on": "self-hosted"}),
+            lambda d: builders(d)["steps"][0].update(uses="actions/checkout@v4"),
+            lambda d: builders(d)["steps"][-1].update(uses="actions/upload-artifact@v7"),
+            lambda d: builders(d)["steps"][0].update(env={"GH_TOKEN": "${{ github.token }}"}),
+            lambda d: builders(d)["steps"][1].update({"if": "github.token"}),
             lambda d: d["on"].update(pull_request=""),
             lambda d: d["on"].update(workflow_dispatch={"inputs": {"ref": {}}}),
             lambda d: d["on"]["push"].update(branches=["main", "staging"]),

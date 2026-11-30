@@ -3,6 +3,15 @@
     "build": "ghcr.io/sayarinu/dswt-server-build-base",
     "production": "ghcr.io/sayarinu/dswt-server-runtime-base"
   },
+  "builder_bases": {
+    "flips": "ghcr.io/sayarinu/dswt-flips-base",
+    "rom-gen4": "ghcr.io/sayarinu/dswt-rom-gen4-base",
+    "rom-dp": "ghcr.io/sayarinu/dswt-rom-dp-base",
+    "rom-bw": "ghcr.io/sayarinu/dswt-rom-bw-base",
+    "rom-bw2": "ghcr.io/sayarinu/dswt-rom-bw2-base",
+    "dsd": "ghcr.io/sayarinu/dswt-dsd-base",
+    "companion": "ghcr.io/sayarinu/dswt-companion-base"
+  },
   "trivy": {
     "version": "0.76.1",
     "revision": "e713f67f7d54decdcd9b3132c9751833dcced698",
