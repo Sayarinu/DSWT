@@ -40,6 +40,7 @@
 !server/migrations/0008_gen5_families.sql
 !server/migrations/0009_custom_offers.sql
 !server/migrations/0010_wfc_profiles.sql
+!server/migrations/0011_wfc_buddies.sql
 !server/proto/connectivity.proto
 !server/proto/trade.proto
 !server/src/admission.cpp
@@ -79,6 +80,12 @@
 !server/src/trade_service.cpp
 !server/src/telemetry.cpp
 !server/src/wal_archive_barrier.cpp
+!server/src/wfc/buddy_wire.cpp
+!server/src/wfc/buddy_wire.h
+!server/src/wfc/buddy_store.cpp
+!server/src/wfc/gp_connection.h
+!server/src/wfc/gp_friends.cpp
+!server/src/wfc/gpsp.cpp
 !server/src/wfc/gpcm.cpp
 !server/src/wfc/gpcm.h
 !server/src/wfc/main.cpp
@@ -122,6 +129,7 @@
 !server/tests/unit/telemetry_test.cpp
 !server/tests/unit/wal_archive_barrier_test.cpp
 !server/tests/integration/test_wfc.py
+!server/tests/integration/test_wfc_friends.py
 !server/tests/unit/wfc_wire_test.cpp
 !server/src/match/admission.h
 !server/src/match/browser.cpp

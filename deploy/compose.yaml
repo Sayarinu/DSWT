@@ -151,6 +151,7 @@ services:
       WT_WFC_DOMAIN: ${WT_WFC_DOMAIN:-dswt.sayarin.xyz}
       WT_WFC_NAS_PORT: "8081"
       WT_WFC_GP_PORT: "29900"
+      WT_WFC_GPSP_PORT: "29901"
       WT_METRICS_PORT: "9094"
     volumes: [socket:/run/dswt-database]
 

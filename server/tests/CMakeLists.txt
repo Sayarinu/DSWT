@@ -29,7 +29,10 @@ find_package(Python3 REQUIRED COMPONENTS Interpreter)
 add_test(NAME integration.wfc
     COMMAND Python3::Interpreter "${CMAKE_CURRENT_SOURCE_DIR}/integration/test_wfc.py"
         $<TARGET_FILE:dswt-wfc> $<TARGET_FILE:dswt-ledger> "${CMAKE_CURRENT_SOURCE_DIR}/../migrations")
-set_tests_properties(integration.wfc PROPERTIES TIMEOUT 90 LABELS "integration")
+add_test(NAME integration.wfc_friends
+    COMMAND Python3::Interpreter "${CMAKE_CURRENT_SOURCE_DIR}/integration/test_wfc_friends.py"
+        $<TARGET_FILE:dswt-wfc> $<TARGET_FILE:dswt-ledger> "${CMAKE_CURRENT_SOURCE_DIR}/../migrations")
+set_tests_properties(integration.wfc integration.wfc_friends PROPERTIES TIMEOUT 90 LABELS "integration")
 foreach(module IN ITEMS test_http_gateway test_backend test_malformed_requests)
     add_test(NAME integration.${module}
         COMMAND Python3::Interpreter "${CMAKE_CURRENT_SOURCE_DIR}/integration/run_tests.py"

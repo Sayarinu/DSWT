@@ -71,6 +71,7 @@ static unsigned UnsignedLimit(const char *name, unsigned fallback, unsigned maxi
 
 WfcConfig LoadWfcConfig() {
   constexpr unsigned kDefaultConnections = 128, kMaximumConnections = 512;
+  constexpr unsigned kDefaultMessageRate = 16, kMaximumMessageRate = 128;
   constexpr unsigned kDefaultLoginsPerSecond = 4, kMaximumLoginsPerSecond = 64, kMaxHostLength = 63;
   constexpr char kDefaultDomain[] = "dswt.sayarin.xyz";
   constexpr unsigned kDefaultKeepaliveMs = 60000, kMaxKeepaliveMs = 300000;
@@ -96,9 +97,11 @@ WfcConfig LoadWfcConfig() {
   const auto default_service_host = "nas." + domain;
   WfcConfig config{Required("DSWT_DATABASE_URL"), address, Environment("WT_WFC_HTTP_ADDRESS", address.c_str()), domain,
       Environment("WT_WFC_SERVICE_HOST", default_service_host.c_str()), Port("WT_WFC_NAS_PORT", "8081"),
-      Port("WT_WFC_GP_PORT", "29900"), LoadMetricsPort(),
+      Port("WT_WFC_GP_PORT", "29900"), Port("WT_WFC_GPSP_PORT", "29901"), LoadMetricsPort(),
       UnsignedLimit("WT_WFC_NAS_CONNECTIONS", connections, kMaximumConnections),
       UnsignedLimit("WT_WFC_GP_CONNECTIONS", connections, kMaximumConnections),
+      UnsignedLimit("WT_WFC_GPSP_CONNECTIONS", connections, kMaximumConnections),
+      UnsignedLimit("WT_WFC_MESSAGES_PER_SECOND", kDefaultMessageRate, kMaximumMessageRate),
       UnsignedLimit("WT_WFC_LOGINS_PER_SECOND", kDefaultLoginsPerSecond, kMaximumLoginsPerSecond),
       UnsignedLimit("WT_WFC_KEEPALIVE_MS", kDefaultKeepaliveMs, kMaxKeepaliveMs),
       proxy == "1", Environment("WT_WFC_PROXY_PEERS", "")};

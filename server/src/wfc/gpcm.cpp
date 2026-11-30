@@ -17,6 +17,10 @@ const std::string &Number(const Fields &fields, std::string_view key) {
 GpSession::GpSession() : challenge_(RandomHex(kChallengeBytes)) {}
 std::string GpSession::Greeting() const { return "\\lc\\1\\challenge\\" + challenge_ + "\\id\\1\\final\\"; }
 
+void GpSession::CheckKey(const Fields &fields) const {
+  if (!Online() || !Equal(Require(fields, "sesskey"), key_)) throw Rejected(Failure::Session);
+}
+
 std::optional<std::string> GpSession::Handle(const Store &store, const Command &cmd) {
   const auto &f = cmd.fields;
   if (!Online()) {
@@ -28,7 +32,15 @@ std::optional<std::string> GpSession::Handle(const Store &store, const Command &
     if (token.empty() || token.size() > kTokenMax || client.empty() || client.size() > kClientChallengeMax ||
         response.size() != kDigestLength)
       throw Rejected(Failure::Malformed);
-    const auto identity = store.Redeem(token, client, challenge_, response);
+    const auto &game = Require(f, "gamename");
+    generation_ = game == kGenIV.game ? Generation::IV : Generation::V;
+    const auto &family = FamilyFor(generation_);
+    if (game != family.game || Require(f, "productid") != family.product ||
+        Require(f, "namespaceid") != family.namespace_id ||
+        (generation_ == Generation::V && Require(f, "partnerid") != family.partner))
+      throw Rejected(Failure::Session);
+    Decimal(Require(f, "port"), 0, UINT16_MAX);
+    const auto identity = store.Redeem(token, client, challenge_, response, generation_);
     profile_ = identity.profile;
     key_ = SessionKey();
     return "\\lc\\2\\sesskey\\" + key_ + "\\userid\\" + identity.user + "\\profileid\\" + profile_ + "\\proof\\" +
@@ -40,7 +52,7 @@ std::optional<std::string> GpSession::Handle(const Store &store, const Command &
     if (f.contains("sesskey") && f.at("sesskey") != key_) throw Rejected(Failure::Session);
     return std::nullopt;
   }
-  if (Require(f, "sesskey") != key_) throw Rejected(Failure::Session);
+  CheckKey(f);
   if (cmd.name == "logout") {
     key_.clear();
     return "";
@@ -48,7 +60,7 @@ std::optional<std::string> GpSession::Handle(const Store &store, const Command &
   if (cmd.name == "getprofile") {
     const auto &profile = Number(f, "profileid");
     const auto &id = Number(f, "id");
-    return "\\pi\\\\profileid\\" + profile + "\\lastname\\" + store.Lastname(profile) + "\\sig\\" +
+    return "\\pi\\\\profileid\\" + profile + "\\lastname\\" + store.Lastname(profile, generation_) + "\\sig\\" +
            RandomHex(kSignatureBytes) + "\\id\\" + id + "\\final\\";
   }
   // Only the lastname in a retail updatepro is needed for login read-back.

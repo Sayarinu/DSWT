@@ -21,6 +21,7 @@ class WfcDeploymentTests(unittest.TestCase):
         env = wfc["environment"]
         self.assertEqual(env["WT_WFC_HTTP_ADDRESS"], "0.0.0.0")
         self.assertEqual(env["WT_WFC_ADDRESS"], "127.0.0.1")
+        self.assertEqual(env["WT_WFC_GPSP_PORT"], "29901")
         self.assertEqual(env["WT_WFC_GP_PORT"], "29900")
         self.assertEqual(env.get("WT_WFC_PROXY_V1", "0"), "0")
         self.assertEqual(env["WT_WFC_DOMAIN"], "dswt.sayarin.xyz")

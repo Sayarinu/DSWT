@@ -54,8 +54,8 @@ struct MatcherConfig {
 
 struct WfcConfig {
   std::string database, address, http_address, domain, service_host;
-  unsigned short nas_port, gp_port, metrics_port;
-  unsigned nas_connections, gp_connections, login_rate, keepalive_ms;
+  unsigned short nas_port, gp_port, gpsp_port, metrics_port;
+  unsigned nas_connections, gp_connections, gpsp_connections, message_rate, login_rate, keepalive_ms;
   bool proxy_v1;
   std::string proxy_peers;
 };

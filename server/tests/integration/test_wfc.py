@@ -49,13 +49,13 @@ def command(name, **fields):
     return ("\\" + name + "\\" + "".join(f"\\{k}\\{v}" for k, v in fields.items())).encode() + FINAL
 
 
-class WfcTests(PostgresTestCase):
+class WfcFixture(PostgresTestCase):
     def launch(self, **overrides):
         with socket.socket() as reservation:
             reservation.bind(("127.0.0.1", 0))
             self.metrics_port = reservation.getsockname()[1]
         env = dict(self.env, DSWT_DATABASE_URL=f"dbname={self.database}", WT_WFC_ADDRESS="127.0.0.1",
-                   WT_WFC_NAS_PORT="0", WT_WFC_GP_PORT="0", WT_METRICS_PORT=str(self.metrics_port),
+                   WT_WFC_NAS_PORT="0", WT_WFC_GP_PORT="0", WT_WFC_GPSP_PORT="0", WT_METRICS_PORT=str(self.metrics_port),
                    WT_WFC_LOGINS_PER_SECOND="64", WT_WFC_SERVICE_HOST="services.test")
         self.process = subprocess.Popen([self.wfc], env=env | overrides, stdout=subprocess.PIPE, text=True)
         self.addCleanup(self.shutdown, self.process)
@@ -64,7 +64,7 @@ class WfcTests(PostgresTestCase):
             self.assertTrue(selector.select(timeout=5), "WFC startup timed out")
             line = self.process.stdout.readline()
         self.assertTrue(line.startswith("WFC listening on "), line)
-        self.nas_port, self.gp_port = map(int, line.split()[-2:])
+        self.nas_port, self.gp_port, self.gpsp_port = map(int, line.split()[-3:])
 
     def shutdown(self, process):
         if process.poll() is None:
@@ -123,21 +123,22 @@ class WfcTests(PostgresTestCase):
         return dict(zip(parts[::2], parts[1::2], strict=True))
 
     def ticket(self, save=SAVE):
-        fields = self.nas("login", gsbrcd=save)
+        fields = self.nas("login", gsbrcd=save, gamecd="IREO" if save.startswith("IRAJ") else "IPKE")
         self.assertEqual(fields["returncd"], "001")
         self.assertEqual(fields["locator"], "gamespy.com")
         self.assertRegex(fields["datetime"], r"^\d{14}$")
         self.assertRegex(fields["challenge"], r"^[a-zA-Z0-9]{8}$")
         return fields
 
-    def login(self, ticket, *, bad=False):
+    def login(self, ticket, *, bad=False, gen_v=False):
         sock = self.connect()
         greeting = self.receive(sock)
         self.assertEqual(greeting["lc"], "1")
         client, server = "kX4x32", greeting["challenge"]
         token, nas = ticket["token"], ticket["challenge"]
-        frame = command("login", challenge=client, authtoken=token, port="0", productid="0",
-                        gamename="pokemondpds", namespaceid="0", id="7",
+        family = (dict(productid="12230", gamename="syachi2ds", namespaceid="16", partnerid="11") if gen_v
+                  else dict(productid="10727", gamename="pokemondpds", namespaceid="0"))
+        frame = command("login", challenge=client, authtoken=token, port="0", **family, id="7",
                         response="0"*32 if bad else challenge_hash(nas, token, client, server))
         sock.sendall(frame[:-3])
         sock.sendall(frame[-3:])
@@ -150,6 +151,8 @@ class WfcTests(PostgresTestCase):
             self.assertEqual(reply["proof"], challenge_hash(nas, token, server, client))
         return sock, reply
 
+
+class WfcTests(WfcFixture):
     def test_save_login_profile_readback_and_durable_reconnect(self):
         self.launch()
         for _ in range(2):
@@ -262,17 +265,15 @@ class WfcTests(PostgresTestCase):
             self.assertLess(time.monotonic() - start, 3)
         self.assertEqual(profile["profileid"], reply["profileid"])
 
-    def test_roster_and_unknown_commands_are_ignored_with_bounded_labels(self):
+    def test_unknown_commands_are_ignored_with_bounded_labels(self):
         self.launch()
         sock, reply = self.login(self.ticket())
-        for name in ("addbuddy", "authadd", "bm", "status", "novel1", "novel2"):
-            value = "1" if name in ("bm", "status") else ""
-            sock.sendall(f"\\{name}\\{value}\\sesskey\\{reply['sesskey']}".encode() + FINAL)
+        for name in ("novel1", "novel2"):
+            sock.sendall(command(name, sesskey=reply["sesskey"]))
         sock.sendall(command("ka"))
         self.assertEqual(self.receive(sock), {"ka": ""})
         metrics = self.metrics()
-        for name, count in (("addbuddy", 1), ("authadd", 1), ("bm", 1), ("status", 1), ("other", 2)):
-            self.assertIn(f'dswt_wfc_ignored_commands_total{{command="{name}"}} {count}\n', metrics)
+        self.assertIn('dswt_wfc_ignored_commands_total{command="other"} 2\n', metrics)
         self.assertNotIn("novel", metrics)
         sock.sendall(command("novel", sesskey="wrong"))
         self.assertIn("fatal", self.receive(sock))

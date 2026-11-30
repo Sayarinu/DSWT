@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <array>
+#include <charconv>
 
 namespace dswt::server::wfc {
 namespace {
@@ -68,6 +69,15 @@ auto Md5(std::string_view input) {
 
 bool Digits(std::string_view text) { return !text.empty() && text.find_first_not_of("0123456789") == text.npos; }
 
+int Decimal(std::string_view text, int minimum, int maximum) {
+  int value = 0;
+  const auto result = std::from_chars(text.data(), text.data() + text.size(), value);
+  if (!Digits(text) || result.ec != std::errc{} || result.ptr != text.data() + text.size() || value < minimum || value > maximum ||
+      (text.size() > 1 && text.front() == '0'))
+    throw Rejected(Failure::Malformed);
+  return value;
+}
+
 std::string Encode64(std::string_view bytes) {
   if (bytes.size() > kBodyLimit) throw Rejected(Failure::Malformed);
   std::string encoded(kBase64Block * ((bytes.size() + 2) / kDecodedBlock) + 1, '\0');
@@ -126,7 +136,15 @@ Command ParseCommand(std::string_view frame) {
     frame.remove_prefix(separator + 1);
     const auto end = frame.find('\\');
     const auto value = frame.substr(0, end);
-    if (std::any_of(value.begin(), value.end(), [](unsigned char c) { return c < ' ' || c > '~'; }))
+    auto printable = value;
+    // DWC appends a single raw command octet after MAT and ASCII arguments after it.
+    if (cmd.name == "bm" && cmd.value == kBuddyMessage && key == "msg") {
+      for (std::string_view prefix : {kGenIV.match_prefix, kGenV.match_prefix}) {
+        if (value.starts_with(prefix) && value.size() > prefix.size() && value[prefix.size()] != 0)
+          printable.remove_prefix(prefix.size() + 1);
+      }
+    }
+    if (std::any_of(printable.begin(), printable.end(), [](unsigned char c) { return c < ' ' || c > '~'; }))
       throw Rejected(Failure::Malformed);
     if (cmd.name.empty()) {
       if ((key == "status" && !Digits(value)) ||
@@ -134,7 +152,8 @@ Command ParseCommand(std::string_view frame) {
            !value.empty()))
         throw Rejected(Failure::Malformed);
       cmd.name = key;
-    } else if (cmd.fields.size() >= kMaxFields || !cmd.fields.emplace(key, value).second) {
+      cmd.value = value;
+    } else if (key == cmd.name || cmd.fields.size() >= kMaxFields || !cmd.fields.emplace(key, value).second) {
       throw Rejected(Failure::Malformed);
     }
     if (end == frame.npos) break;
@@ -212,7 +231,8 @@ std::string FriendCode(std::uint32_t pid, Generation generation) {
   std::string input;
   for (unsigned i = 0; i < sizeof(pid); ++i)
     input += static_cast<char>(pid >> (kBitsPerByte * i));
-  input += generation == Generation::IV ? "JADA" : "JARI";
+  const std::string_view code = FamilyFor(generation).save_code;
+  input.append(code.rbegin(), code.rend());
   std::uint8_t checksum = 0;
   if (generation == Generation::IV) {
     for (unsigned char byte : input) {

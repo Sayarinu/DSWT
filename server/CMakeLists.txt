@@ -97,12 +97,13 @@ add_executable(dswt-matcher src/matcher_main.cpp)
 target_link_libraries(dswt-matcher PRIVATE dswt_trading dswt_server)
 target_compile_options(dswt-matcher PRIVATE -Wall -Wextra -Wpedantic)
 
-add_library(dswt_wfc STATIC src/wfc/wire.cpp src/wfc/store.cpp src/wfc/nas.cpp src/wfc/gpcm.cpp src/wfc/proxy.cpp)
+add_library(dswt_wfc STATIC src/wfc/wire.cpp src/wfc/buddy_wire.cpp src/wfc/store.cpp src/wfc/buddy_store.cpp src/wfc/nas.cpp src/wfc/gpcm.cpp src/wfc/proxy.cpp)
 target_compile_features(dswt_wfc PUBLIC cxx_std_20)
 target_link_libraries(dswt_wfc PRIVATE Boost::system dswt_ledger PostgreSQL::PostgreSQL OpenSSL::Crypto)
 target_compile_options(dswt_wfc PRIVATE -Wall -Wextra -Wpedantic)
 
-add_executable(dswt-wfc src/wfc/main.cpp src/wfc/http.cpp src/wfc/runtime.cpp src/wfc/gp_connection.cpp)
+add_executable(dswt-wfc src/wfc/main.cpp src/wfc/http.cpp src/wfc/runtime.cpp src/wfc/gp_connection.cpp
+    src/wfc/gp_friends.cpp src/wfc/gpsp.cpp)
 target_link_libraries(dswt-wfc PRIVATE dswt_wfc dswt_server dswt_admission)
 target_compile_options(dswt-wfc PRIVATE -Wall -Wextra -Wpedantic)
 

@@ -4,6 +4,7 @@
 
 namespace dswt::server::wfc {
 namespace {
+constexpr int kPendingLifetimeDays = 30;
 constexpr unsigned kTokenBytes = 24, kSaltBytes = 16, kMaxTokenUses = 3;
 
 std::string Authenticate(detail::Database &db, const std::string &id, const std::string &password,
@@ -56,14 +57,15 @@ Ticket Store::Issue(const std::string &id, const std::string &password, const st
 }
 
 Identity Store::Redeem(const std::string &token, const std::string &client, const std::string &server,
-                       const std::string &response) const {
+                       const std::string &response, Generation generation) const {
   detail::Database db(database_);
   detail::Transaction tx(db);
   auto row = db.Parameters(
       "WITH used AS (UPDATE dswt.wfc_tokens SET uses=uses+1 WHERE token_hash=sha256(convert_to($1,'UTF8')) "
       "AND uses < $2::smallint AND expires_at > clock_timestamp() RETURNING profileid,challenge) "
-      "SELECT p.userid,p.profileid,used.challenge FROM used JOIN dswt.wfc_profiles p USING (profileid)",
-      {token, std::to_string(kMaxTokenUses)});
+      "SELECT p.userid,p.profileid,used.challenge FROM used JOIN dswt.wfc_profiles p USING (profileid) "
+      "WHERE left(p.gsbrcd,4)=$3",
+      {token, std::to_string(kMaxTokenUses), FamilyFor(generation).save_code});
   if (!PQntuples(row.get())) throw Rejected(Failure::Token);
   Identity identity{PQgetvalue(row.get(), 0, 0), PQgetvalue(row.get(), 0, 1), PQgetvalue(row.get(), 0, 2)};
   if (!Equal(response, Proof(identity.challenge, token, client, server))) throw Rejected(Failure::Proof);
@@ -74,11 +76,14 @@ Identity Store::Redeem(const std::string &token, const std::string &client, cons
 void Store::Expire() const {
   detail::Database db(database_);
   db.Execute("DELETE FROM dswt.wfc_tokens WHERE expires_at <= now()");
+  db.Parameters("DELETE FROM dswt.wfc_buddies WHERE NOT authorised AND "
+                "requested_at <= now() - make_interval(days => $1::integer)", {std::to_string(kPendingLifetimeDays)});
 }
 
-std::string Store::Lastname(const std::string &profile) const {
+std::string Store::Lastname(const std::string &profile, Generation generation) const {
   detail::Database db(database_);
-  auto row = db.Parameters("SELECT lastname FROM dswt.wfc_profiles WHERE profileid=$1", {profile});
+  auto row = db.Parameters("SELECT lastname FROM dswt.wfc_profiles WHERE profileid=$1 AND left(gsbrcd,4)=$2",
+                           {profile, FamilyFor(generation).save_code});
   if (!PQntuples(row.get())) throw Rejected(Failure::Session);
   return PQgetvalue(row.get(), 0, 0);
 }
