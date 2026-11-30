@@ -70,10 +70,10 @@ hold it. Trade evolutions happen when you collect. If your party and PC are full
 your result waits until you make space.
 
 You can't offer an Egg, a Pokémon holding mail, one with a ball capsule, your last
-Pokémon that can battle, or an exact copy of one you already have. The server
-refuses illegal Pokémon, and Pokémon whose nickname or trainer name breaks the
-online name rules of the newest Pokémon games, and gives them back. It can't promise every Pokémon you
-receive is legitimate.
+Pokémon that can battle, or an exact copy of one you already have. For Pokémon with randomized encounters, enable
+**Allow custom Pokémon** in Wonder Trade. Custom Pokémon can match only with
+another player who enabled it. Standard offers use the usual legality checks.
+Unsupported data and blocked names are still refused.
 
 ## If something goes wrong
 
