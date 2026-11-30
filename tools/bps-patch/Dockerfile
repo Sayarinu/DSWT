@@ -2,9 +2,14 @@ FROM ghcr.io/sayarinu/dswt-flips-base@sha256:17cea282c0a1cfa61b8bd3bf74ac4121294
 
 COPY source/ /src/
 WORKDIR /src
-# Upstream's CLI Makefile target, optimized and statically linked without network access.
-RUN --network=none make TARGET=cli CFLAGS="-O2 -ffile-prefix-map=/src=." LFLAGS=-static \
-    && dpkg-query -W -f='${Package}=${Version}\n' g++ g++-13 libstdc++-13-dev libc6-dev binutils make > /toolchain.txt
+RUN --network=none make TARGET=cli CFLAGS="-O2 -ffile-prefix-map=/src=." LFLAGS=-static
+RUN --network=none dpkg-query -W -f='${Package}=${Version}\n' \
+        g++ \
+        g++-13 \
+        libstdc++-13-dev \
+        libc6-dev \
+        binutils \
+        make > /toolchain.txt
 
 FROM scratch
 COPY --from=build /src/flips /flips

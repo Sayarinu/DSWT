@@ -3,6 +3,8 @@ import json
 import re
 import unittest
 
+from dockerfile_pins import additions
+
 
 TOOLS = Path(__file__).resolve().parents[2]
 BUILDERS = {
@@ -51,7 +53,9 @@ class BuilderBaseTests(unittest.TestCase):
         repos = json.loads((TOOLS / "image-audit/pins.json").read_text())["builder_bases"]
         for target, (directory, stage) in BUILDERS.items():
             with self.subTest(target=target):
-                self.assertRegex(stages(directory)[stage][0],
+                recipe = stages(directory)
+                target_stage = recipe[stage] if stage else next(reversed(recipe.values()))
+                self.assertRegex(target_stage[0],
                                  rf"^FROM {re.escape(repos[target])}@sha256:[0-9a-f]{{64}}$")
 
     def test_published_bases_pin_their_upstream_image(self):
@@ -76,13 +80,12 @@ class BuilderBaseTests(unittest.TestCase):
                 self.assertTrue(source.endswith("> /etc/apt/sources.list.d/ubuntu.sources"))
 
     def test_only_the_snapshot_ca_package_is_added_to_any_base(self):
-        ca, = [line for line in self.bases["ubuntu-snapshot"] if line.startswith("ADD ")]
+        ca, = additions(self.bases["ubuntu-snapshot"])
         self.assertRegex(ca, r"^ADD --checksum=sha256:[0-9a-f]{64} https://snapshot\.ubuntu\.com/ubuntu/"
                              r"\d{8}T\d{6}Z/pool/main/c/ca-certificates/ca-certificates_[^/ ]+_all\.deb /tmp/ca\.deb$")
-        for target in BUILDERS:
+        for target, stage in self.bases.items():
             with self.subTest(target=target):
-                additions = [line for line in self.bases[target] if line.startswith(("COPY ", "ADD "))]
-                self.assertEqual(additions, [] if target in ("companion", "dsd") else [ca])
+                self.assertEqual(additions(stage), [] if target in ("companion", "dsd") else [ca])
 
     def test_base_labels_identify_source_and_snapshot_and_apt_retries_downloads(self):
         for target in BUILDERS:
@@ -109,4 +112,4 @@ class BuilderBaseTests(unittest.TestCase):
                     if cmd.startswith("printf "):
                         self.assertRegex(cmd, r"> /etc/apt/sources\.list(\.d/[a-z]+\.sources)?$")
                     self.assertNotRegex(cmd, r"[|;`$()<&]")
-                self.assertFalse([line for line in stage if line.split()[0] not in ("FROM", "RUN", "ADD", "ENV", "LABEL")])
+                self.assertFalse([line for line in stage if line.split()[0] not in ("FROM", "RUN", "ADD", "ARG", "ENV", "LABEL")])

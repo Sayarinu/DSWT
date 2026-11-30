@@ -5,6 +5,7 @@ import importlib.util
 import io
 from pathlib import Path
 import shutil
+from string import Template
 import subprocess
 import tarfile
 import tempfile
@@ -33,7 +34,14 @@ class PrepareRomMacosTests(unittest.TestCase):
     def test_sources_match_the_docker_build(self):
         dockerfile = (ROOT / 'tools/builders/rom-builder-bw2/Dockerfile').read_text()
         dsd = dockerfile.split(' AS dsd\n', 1)[1].split('\nFROM ', 1)[0]
-        downloads = [line.split()[1:3] for line in dsd.splitlines() if line.startswith('ADD ')]
+        arguments = {}
+        downloads = []
+        for line in dsd.splitlines():
+            if line.startswith('ARG '):
+                name, default = line[4:].split('=', 1)
+                arguments[name] = Template(default).substitute(arguments)
+            elif line.startswith('ADD '):
+                downloads.append(Template(line).substitute(arguments).split()[1:3])
         self.assertCountEqual(downloads, [[f'--checksum=sha256:{digest}', url] for url, digest, _ in native.SOURCES])
 
     def test_assets_are_copied_from_pinned_image_once_and_container_is_removed(self):
