@@ -10,7 +10,7 @@ import json
 import os
 from pathlib import Path
 import re
-import secrets
+import tempfile
 import struct
 import sys
 
@@ -134,17 +134,6 @@ def _padding(data, size):
         return None
     used = int.from_bytes(data[USED_SIZE:USED_SIZE + 4], "little")
     return size - len(data) if used and len(data) >= used else None
-
-
-def _matches(data, record):
-    """Whether the dump, padded to the record's size, has the record's SHA-256, without padding it."""
-    padding = _padding(data, record["size"])
-    if padding is None:
-        return False
-    digest = hashlib.sha256(data)
-    for start in range(0, padding, len(ERASED)):
-        digest.update(ERASED[:padding - start])
-    return digest.hexdigest() == record["sha256"]
 
 
 def restore(data, size):
@@ -290,25 +279,37 @@ def load_manifest(data):
     return manifest
 
 
-def select(manifest, data):
-    """Return (entry, full-size source) for an unmodified supported dump, or explain why not.
-
-    data is a bytearray; a trimmed dump is restored in place."""
+def select(manifest, data, *, allow_patched=False):
+    """Find an exact release digest and restore trimmed bytes in place."""
     entries = manifest["entries"]
-    for entry in entries:
-        if _matches(data, entry["input"]):
-            return entry, restore(data, entry["input"]["size"])
-    for entry in entries:
-        if _matches(data, entry["output"]):
-            raise BundleError(f"This ROM already has DSWT {manifest['version']} applied.")
+    original = hashlib.sha256(data)
+    digests = {len(data): original.hexdigest()}
+
+    def matches(record):
+        size = record["size"]
+        if size not in digests:
+            padding = _padding(data, size)
+            digests[size] = None
+            if padding is not None:
+                digest = original.copy()
+                for start in range(0, padding, len(ERASED)):
+                    digest.update(ERASED[:padding - start])
+                digests[size] = digest.hexdigest()
+        return digests[size] == record["sha256"]
+
+    for kind in ("input", "output"):
+        for entry in entries:
+            if matches(entry[kind]):
+                if kind == "output" and not allow_patched:
+                    raise BundleError(f"This ROM already has DSWT {manifest['version']} applied.")
+                return entry, restore(data, entry[kind]["size"])
     info = cartridge(data)
     if info is None:
-        raise BundleError(f"This file is not a {GAME_NAMES} ROM.")
+        raise BundleError("Choose a supported Pokémon DS cartridge dump.")
     supported = [entry for entry in entries if entry["game_code"] == info["game_code"]
                  and entry["revision"] == info["revision"]]
     if not supported:
-        names = ", ".join(sorted({title(entry) for entry in entries}))
-        raise BundleError(f"{describe(info)} is not supported yet. Supported: {names}.")
+        raise BundleError(f"{describe(info)} is not supported yet. Choose another dump.")
     if len(data) < HEADER_SIZE + 1 or len(data) > supported[0]["input"]["size"]:
         raise BundleError(f"{describe(info)} has an unexpected size; use a clean, decrypted dump.")
     raise BundleError(f"{describe(info)} was recognised, but this dump is modified, encrypted or damaged. "
@@ -349,40 +350,46 @@ def read_file(path, limit, label):
     return data
 
 
-def write_new(path, data):
-    """Write a new file through a flushed temporary file; never replace an existing path."""
+def write_new(path, data, *, numbered=False):
+    """Publish a complete file atomically, retrying occupied names when requested."""
     path = Path(path)
-    if path.name in ("", ".", "..") or os.path.lexists(path):
+    if path.name in ("", ".", ".."):
+        raise BundleError("Choose a file name")
+    if not numbered and os.path.lexists(path):
         raise BundleError(f"{path} already exists; choose a new file name")
     parent = path.parent.resolve(strict=True)
-    temporary = parent / f".{path.name}.{secrets.token_hex(8)}.partial"
+    candidate = path
+    number = 0
+    handle = tempfile.NamedTemporaryFile(dir=parent, suffix=".partial", delete=False)
+    temporary = Path(handle.name)
     try:
-        with open(temporary, "xb") as handle:
+        with handle:
             handle.write(data)
             handle.flush()
             os.fsync(handle.fileno())
-        if os.name == "nt":
-            os.rename(temporary, parent / path.name)  # Windows rename never replaces.
-        else:
+        while True:
             try:
-                os.link(temporary, parent / path.name)  # Fails if the name appeared meanwhile.
+                if os.name == "nt":
+                    os.rename(temporary, parent / candidate.name)
+                else:
+                    os.link(temporary, parent / candidate.name)
+                break
             except FileExistsError:
-                raise BundleError(f"{path} appeared while patching; it was preserved") from None
-            except OSError:
-                raise BundleError("This folder cannot create files safely; choose a folder on a local disk") from None
-    except FileExistsError:
-        raise BundleError(f"{path} appeared while patching; it was preserved") from None
+                if not numbered:
+                    raise BundleError(f"{candidate} appeared while patching; it was preserved") from None
+                number += 1
+                candidate = path.with_name(f"{path.stem} ({number}){path.suffix}")
+            except OSError as error:
+                raise BundleError("This folder cannot create files safely; choose a folder on a local disk") from error
     finally:
-        try:
-            os.unlink(temporary)
-        except FileNotFoundError:
-            pass
+        temporary.unlink(missing_ok=True)
     if os.name != "nt":
         fd = os.open(parent, os.O_RDONLY)
         try:
             os.fsync(fd)
         finally:
             os.close(fd)
+    return candidate
 
 
 def default_output(input_path):
@@ -390,13 +397,19 @@ def default_output(input_path):
     return input_path.with_name(f"{input_path.stem} (Wonder Trade).nds")
 
 
-def patch_file(bundle_dir, input_path, output_path=None):
-    """Patch one dump with a release bundle directory; return (entry, output path)."""
+def prepare_rom(bundle_dir, input_path, *, allow_patched=False):
+    """Return verified Wonder Trade bytes for a release source or an accepted release output."""
     bundle_dir = Path(bundle_dir)
     manifest = load_manifest(read_file(bundle_dir / "manifest.json", MAX_MANIFEST, "Manifest"))
-    entry, source = select(manifest, read_file(input_path, bps.MAX_FILE, "ROM"))
+    entry, source = select(manifest, read_file(input_path, bps.MAX_FILE, "ROM"), allow_patched=allow_patched)
+    if allow_patched and sha256(source) == entry["output"]["sha256"]:
+        return entry, source
     patch = read_file(bundle_dir / entry["patch"]["file"], bps.MAX_PATCH, "Patch")
-    target = patch_rom(entry, source, patch)
+    return entry, patch_rom(entry, source, patch)
+
+
+def patch_file(bundle_dir, input_path, output_path=None, *, numbered=False, allow_patched=False):
+    """Patch one dump with a release bundle directory; return (entry, output path)."""
+    entry, target = prepare_rom(bundle_dir, input_path, allow_patched=allow_patched)
     output_path = Path(output_path) if output_path else default_output(input_path)
-    write_new(output_path, target)
-    return entry, output_path
+    return entry, write_new(output_path, target, numbered=numbered)

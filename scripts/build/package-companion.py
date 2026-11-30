@@ -2,8 +2,6 @@
 """Check the built DS/DSi homebrew and zip only its reviewed release files."""
 
 import argparse
-import base64
-import io
 from pathlib import Path
 import re
 import struct
@@ -38,21 +36,16 @@ LICENSES = (
 )
 INSTALL = """DSWT
 
-Open Install-DSWT.html in your browser and download your own SD card kit.
-Copy its roms and _nds folders to the root of your SD card. The browser creates
-private seeds for first-time setup. Share the public installer with other players.
-Pick your language on first launch. Highlight a Game Card or SD save and press A
-to open it. Press Y on a party member to see its stats, IVs, EVs and moves.
-Choose Exit from the game list to leave DSWT.
-
-For a manual installation, back up your save first. Copy dswt.nds to your SD card
-and launch it in DSi mode through TWiLight Menu++ on your DSi or 3DS.
+Back up your save first. Copy dswt.nds to sd:/roms/nds/ on your SD card and
+launch it in DSi mode through TWiLight Menu++ on your DSi or 3DS.
 For a supported retail Game Card, insert it before launching DSWT. The app can
 use the cartridge session opened by TWiLight Menu++ without any BIOS files.
 For an SD save, keep your game ROM and its save on the SD card. The app opens
 the active TWiLight save slot for that game.
+Pick your language on first launch. Highlight a Game Card or SD save and press A
+to open it. Press Y on a party member to see its stats, IVs, EVs and moves.
 If first-time setup asks you to draw loops, follow the prompt to generate a
-private seed for that save. Future trades reuse the initialized save.
+private seed on your console. Choose Exit from the game list to leave DSWT.
 
 Setup, supported games and recovery:
 https://github.com/Sayarinu/DSWT/wiki/DS-Companion
@@ -72,25 +65,6 @@ def checked_rom(build):
     return data
 
 
-def download_installer(members):
-    """Embed the complete SD kit. Its first, uncompressed ZIP entry is filled by the browser."""
-    stream = io.BytesIO()
-    with zipfile.ZipFile(stream, "w") as bundle:
-        seed_path = "_nds/dswt/seeds.bin"
-        bundle.writestr(zipfile.ZipInfo(seed_path), bytes(32 * 64))
-        for name, content in sorted(members.items()):
-            path = "roms/nds/dswt.nds" if name == "dswt.nds" else f"_nds/dswt/{name}"
-            if name != "INSTALL.txt":
-                bundle.writestr(zipfile.ZipInfo(path), content, compress_type=zipfile.ZIP_DEFLATED)
-    with zipfile.ZipFile(stream) as bundle:
-        central_crc = bundle.start_dir + 16
-    # No ZIP extra field or data descriptor on this seekable output.
-    seed_offset = 30 + len(seed_path.encode("ascii"))
-    template = Path(__file__).with_name("companion-download.html").read_text(encoding="utf-8")
-    return (template.replace("__ZIP_BASE64__", base64.b64encode(stream.getvalue()).decode("ascii"))
-            .replace("__SEED_OFFSET__", str(seed_offset)).replace("__CENTRAL_CRC__", str(central_crc)))
-
-
 def package(version, build, output):
     if not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z.]+)?", version):
         raise ValueError("Use a release version such as 0.4.1")
@@ -101,9 +75,6 @@ def package(version, build, output):
     members.update({name: (ROOT / name).read_bytes() for name in LICENSES})
     output.mkdir(parents=True, exist_ok=True)
     (output / "dswt.nds").write_bytes(data)
-    installer = download_installer(members).encode("utf-8")
-    (output / f"dswt-companion-{version}.html").write_bytes(installer)
-    members["Install-DSWT.html"] = installer
     target = output / f"dswt-companion-{version}.zip"
     with zipfile.ZipFile(target, "w", compression=zipfile.ZIP_DEFLATED) as archive:
         for name, content in sorted(members.items()):
