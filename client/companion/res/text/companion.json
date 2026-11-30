@@ -901,6 +901,116 @@
       "es_ES": "Recibir",
       "ja_JP": "うけとる",
       "ko_KR": "받기"
+    },
+    {
+      "id": "Companion_Text_FriendTrade",
+      "en_US": "Friend Trade",
+      "fr_FR": "Échange entre amis",
+      "de_DE": "Freundestausch",
+      "it_IT": "Scambio con amici",
+      "es_ES": "Intercambio con amigos",
+      "ja_JP": "ともだちとこうかん",
+      "ko_KR": "친구와 교환"
+    },
+    {
+      "id": "Companion_Text_CreateCode",
+      "en_US": "Create a code",
+      "fr_FR": "Créer un code",
+      "de_DE": "Code erstellen",
+      "it_IT": "Crea un codice",
+      "es_ES": "Crear código",
+      "ja_JP": "コードをつくる",
+      "ko_KR": "코드 만들기"
+    },
+    {
+      "id": "Companion_Text_JoinCode",
+      "en_US": "Enter a code",
+      "fr_FR": "Saisir un code",
+      "de_DE": "Code eingeben",
+      "it_IT": "Inserisci codice",
+      "es_ES": "Introducir código",
+      "ja_JP": "コードをいれる",
+      "ko_KR": "코드 입력"
+    },
+    {
+      "id": "Companion_Text_EnterCode",
+      "en_US": "Enter 10 characters (0–9, a–f).\n{code}",
+      "fr_FR": "Saisis 10 caractères (0–9, a–f).\n{code}",
+      "de_DE": "10 Zeichen eingeben (0–9, a–f).\n{code}",
+      "it_IT": "Inserisci 10 caratteri (0–9, a–f).\n{code}",
+      "es_ES": "Introduce 10 caracteres (0–9, a–f).\n{code}",
+      "ja_JP": "10もじのコード (0–9, a–f)\n{code}",
+      "ko_KR": "10자리 코드 (0–9, a–f)\n{code}"
+    },
+    {
+      "id": "Companion_Text_ShareCode",
+      "en_US": "Trade code: {code}\nCheck status to see your friend's offer.",
+      "fr_FR": "Code : {code}\nVérifie l'offre de ton ami.",
+      "de_DE": "Tauschcode: {code}\nPrüfe das Angebot deines Freundes.",
+      "it_IT": "Codice: {code}\nControlla l'offerta del tuo amico.",
+      "es_ES": "Código: {code}\nConsulta la oferta de tu amigo.",
+      "ja_JP": "こうかんコード {code}\nあいてのポケモンをみよう。",
+      "ko_KR": "교환 코드 {code}\n친구의 제안을 확인하세요."
+    },
+    {
+      "id": "Companion_Text_PartnerOffer",
+      "en_US": "Your friend's offer. Confirm to trade.",
+      "fr_FR": "Offre de ton ami. Confirme pour échanger.",
+      "de_DE": "Angebot deines Freundes. Tausch bestätigen.",
+      "it_IT": "Offerta del tuo amico. Conferma lo scambio.",
+      "es_ES": "Oferta de tu amigo. Confirma el intercambio.",
+      "ja_JP": "あいてのポケモンです。こうかんする？",
+      "ko_KR": "친구의 포켓몬입니다. 교환할까요?"
+    },
+    {
+      "id": "Companion_Text_FriendMode",
+      "en_US": "Your friend chose a different Custom Trade setting.",
+      "fr_FR": "Ton ami a choisi un autre réglage d'échange personnalisé.",
+      "de_DE": "Dein Freund hat eine andere Einstellung für eigene Pokémon.",
+      "it_IT": "Il tuo amico ha scelto un'altra modalità di scambio.",
+      "es_ES": "Tu amigo ha elegido otro modo de intercambio.",
+      "ja_JP": "あいてとカスタムこうかんのせっていがちがいます。",
+      "ko_KR": "친구와 커스텀 교환 설정이 다릅니다."
+    },
+    {
+      "id": "Companion_Text_CheckCodeMode",
+      "en_US": "Check the code and make sure you both chose the same Custom Trade setting.",
+      "fr_FR": "Vérifiez le code et choisissez le même mode d'échange personnalisé.",
+      "de_DE": "Prüft den Code und wählt dieselbe Einstellung für eigene Pokémon.",
+      "it_IT": "Controllate il codice e scegliete la stessa modalità di scambio.",
+      "es_ES": "Comprobad el código y elegid el mismo modo de intercambio.",
+      "ja_JP": "コードと カスタムこうかんの せっていを ふたりで たしかめてください。",
+      "ko_KR": "코드와 두 사람의 커스텀 교환 설정을 확인하세요."
+    },
+    {
+      "id": "Companion_Text_CodeExpired",
+      "en_US": "This trade code is no longer available.",
+      "fr_FR": "Ce code n'est plus disponible.",
+      "de_DE": "Dieser Tauschcode ist nicht mehr verfügbar.",
+      "it_IT": "Questo codice non è più disponibile.",
+      "es_ES": "Este código ya no está disponible.",
+      "ja_JP": "このコードはつかえません。",
+      "ko_KR": "이 코드는 사용할 수 없습니다."
+    },
+    {
+      "id": "Companion_Text_OfferFriend",
+      "en_US": "Choose Pokémon",
+      "fr_FR": "Choisir un Pokémon",
+      "de_DE": "Pokémon wählen",
+      "it_IT": "Scegli Pokémon",
+      "es_ES": "Elegir Pokémon",
+      "ja_JP": "ポケモンをえらぶ",
+      "ko_KR": "포켓몬 고르기"
+    },
+    {
+      "id": "Companion_Text_StageFriend",
+      "en_US": "Show this Pokémon to your friend? You can confirm after seeing their offer.",
+      "fr_FR": "Montrer ce Pokémon à ton ami ? Tu pourras confirmer après avoir vu son offre.",
+      "de_DE": "Dieses Pokémon zeigen? Bestätige den Tausch, sobald du das andere Angebot siehst.",
+      "it_IT": "Mostrare questo Pokémon? Potrai confermare dopo aver visto l’offerta.",
+      "es_ES": "¿Mostrar este Pokémon? Podrás confirmar después de ver la oferta.",
+      "ja_JP": "このポケモンを あいてに みせますか？ あいてのポケモンを みてから こうかんできます。",
+      "ko_KR": "친구에게 이 포켓몬을 보여 줄까요? 친구의 제안을 보고 교환을 확정할 수 있습니다."
     }
   ]
 }

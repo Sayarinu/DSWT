@@ -37,7 +37,7 @@ class GatewayScenario:
         self.test = test
         self.env = {key: value for key, value in dict(test.env, PGDATABASE=test.database).items()
                     if not key.startswith('WT_')}
-        self.directory = test.root / 'gateway'
+        self.directory = test.root / ('gateway-' + test.database)
         self.directory.mkdir()
         self.certificate = self.directory / 'certificate.pem'
         self.key = self.directory / 'private-key.pem'
@@ -161,9 +161,9 @@ class GatewayScenario:
             self.test.assertEqual(payload, b'')
         return result, counter, highwater, payload
 
-    def enroll(self, credential=b'Q' * 32, *, port=None):
+    def enroll(self, credential=b'Q' * 32, *, port=None, variant=1):
         self.credentials.append(credential)
-        packet = bytearray(self.frame(1, struct.pack('<IB', 1, 0)))
+        packet = bytearray(self.frame(1, struct.pack('<IB', variant, 0)))
         packet[40:72] = credential
         first = self.post(packet, port=port)
         self.test.assertEqual(first[:3], (1, 1, 1))

@@ -139,7 +139,8 @@ class StackTests(StackFixture):
         inherited = {"COMPOSE_FILE": "/wrong.yaml", "COMPOSE_PROJECT_NAME": "production", "COMPOSE_PROFILES": "all",
                      "PGHOST": "remote.invalid", "PGSERVICE": "production", "DATABASE_URL": "private",
                      "DSWT_DATABASE_URL": "private", "DOCKER_DEFAULT_PLATFORM": "linux/amd64"}
-        with patch.dict(os.environ, inherited, clear=True), patch.object(stack, "command", side_effect=self.fake_command):
+        with patch.dict(os.environ, inherited | {"DOCKER_CONFIG": "/private/docker"}, clear=True), \
+                patch.object(stack, "command", side_effect=self.fake_command):
             local = self.make_stack()
             local.compose("down")
         arguments, options = self.calls[-1]
@@ -149,6 +150,7 @@ class StackTests(StackFixture):
         self.assertEqual(arguments[-1], "down")
         self.assertNotIn("--volumes", arguments)
         self.assertEqual(options["env"]["DSWT_LOCAL_PLATFORM"], "linux/arm64")
+        self.assertEqual(options["env"]["DOCKER_CONFIG"], "/private/docker")
         self.assertEqual(options["env"]["BUILDX_NO_DEFAULT_ATTESTATIONS"], "1")
         for key in inherited:
             self.assertNotIn(key, options["env"])

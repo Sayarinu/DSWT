@@ -1,4 +1,8 @@
 {
+  "server_bases": {
+    "build": "ghcr.io/sayarinu/dswt-server-build-base",
+    "production": "ghcr.io/sayarinu/dswt-server-runtime-base"
+  },
   "trivy": {
     "version": "0.76.1",
     "revision": "e713f67f7d54decdcd9b3132c9751833dcced698",

@@ -49,20 +49,29 @@ def blz_decode(data):
         raise RomError("compressed module has an invalid footer")
     out = bytearray(data) + bytearray(extra)
     source, target, end = len(data) - header, len(out), len(data) - encoded
-    while source > end:
+    while target > end:
+        if source <= end:
+            raise RomError("truncated compressed module")
         source -= 1
         flags = data[source]
         for _ in range(8):
-            if source <= end:
+            if target == end:
                 break
             if flags & 0x80:
                 source -= 2
+                if source < end:
+                    raise RomError("truncated compressed match")
                 pair = data[source] | data[source + 1] << 8
-                for _ in range((pair >> 12) + 3):
+                length, distance = (pair >> 12) + 3, (pair & 0xFFF) + 3
+                if length > target - end or target - 1 + distance >= len(out):
+                    raise RomError("invalid compressed match")
+                for _ in range(length):
                     target -= 1
-                    out[target] = out[target + (pair & 0xFFF) + 3]
+                    out[target] = out[target + distance]
             else:
                 source -= 1
+                if source < end:
+                    raise RomError("truncated compressed literal")
                 target -= 1
                 out[target] = data[source]
             flags = flags << 1 & 0xFF

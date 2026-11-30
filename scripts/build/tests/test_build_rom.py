@@ -74,6 +74,11 @@ record('profile', sys.argv[1:])
 assert Path(sys.argv[1]).is_file()
 Path(sys.argv[2]).write_text('configured profile')
 ''')
+        self.tool(self.scripts / 'build/configure-wfc.py', """
+record('wfc', sys.argv[1:])
+assert sys.argv[1].endswith('.wfc-input.nds') and sys.argv[2].endswith('.nds')
+assert sys.argv[3:5] == ['--connection-header', str(Path(os.environ['TEST_WORKSPACE']) / '.git/dswt-connection.h')]
+""")
         self.tool(binary / 'docker', '''
 record('docker', sys.argv[1:])
 if sys.argv[1] == 'run':
@@ -251,7 +256,7 @@ else:
                                     '--wonder-trade-profile', str(self.workspace / '.git/dswt-connection.h'),
                                     '--wonder-trade-msl', f'{assets}/msl']
                     self.assertEqual(self.calls_for('configure'), [options])
-                    target = [] if mode == 'pristine' else [f'build/poke{game}_us.nds']
+                    target = [] if mode == 'pristine' else [f'build/poke{game}_us.wfc-input.nds']
                     self.assertEqual(self.calls_for('ninja'), [['-j4', *target]])
                     self.assertEqual((self.workspace / f'orig/baserom_{version}.nds').read_bytes(), b'owned input')
                     self.assertEqual(dump.read_bytes(), b'owned input')
@@ -352,7 +357,10 @@ else:
                     self.assertEqual(self.calls_for('tls'), [[]])
                     self.assertEqual(self.calls_for('profile'), [[str(self.profile),
                                      str(self.workspace / '.git/dswt-connection.h')]])
-                    self.assertEqual(len(self.calls_for('python')), 4)
+                    self.assertEqual(len(self.calls_for('python')), 5)
+                    product = self.workspace / 'build/pokeplatinum.us'
+                    self.assertEqual(self.calls_for('wfc'), [[str(product) + '.wfc-input.nds', str(product) + '.nds',
+                                                              '--connection-header', str(self.workspace / '.git/dswt-connection.h')]])
                     meson = self.calls_for('meson')
                     self.assertEqual([call[0] for call in meson], ['setup', 'configure'] if fresh else ['configure'])
                     for call in meson:
@@ -514,7 +522,7 @@ else:
                     '--no-download', version, '--wonder-trade-tls', '/tls',
                     '--wonder-trade-profile', '/workspace/.git/dswt-connection.h',
                     '--wonder-trade-msl', '/opt/pokebw2/msl']])
-                self.assertEqual(self.calls_for('ninja'), [['-j1', 'build/' + rom]])
+                self.assertEqual(self.calls_for('ninja'), [['-j1', 'build/' + rom.replace('.nds', '.wfc-input.nds')]])
                 self.assert_docker('modified', '0', '1', 'dswt-rom-builder-bw2', 'tools/builders/rom-builder-bw2')
 
     def test_black_and_white_build_from_the_players_dump(self):
@@ -548,9 +556,20 @@ else:
                 report.parent.mkdir(parents=True, exist_ok=True)
                 report.write_text('{"identical": true}')
                 self.tool(self.scripts / 'port/port-bw.py', "record('port', sys.argv[1:])\n")
-                result = self.run_build(env=dict(env, WONDER_TRADE_PROFILE=str(self.profile)))
+                release_env = dict(env, WONDER_TRADE_PROFILE=str(self.profile))
+                release_env.pop('DSWT_WFC_RELEASE', None)
+                release_env.pop('DSWT_WFC_DOMAIN', None)
+                if game == 'white':
+                    release_env['DSWT_WFC_RELEASE'] = '1'
+                    release_env['DSWT_WFC_DOMAIN'] = 'dswt.games'
+                result = self.run_build(env=release_env)
                 self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
                 self.assertEqual(self.calls_for('prepare'), [['--game', 'bw']])
+                docker_run = self.calls_for('docker')[-1]
+                modes = [arg for arg in docker_run if arg.startswith('DSWT_WFC_RELEASE=')]
+                self.assertEqual(modes, ['DSWT_WFC_RELEASE=1'] if game == 'white' else [])
+                domains = [arg for arg in docker_run if arg.startswith('DSWT_WFC_DOMAIN=')]
+                self.assertEqual(domains, ['DSWT_WFC_DOMAIN=dswt.games'] if game == 'white' else [])
                 # The finished pristine link is reused; the port adds Wonder Trade to the dump.
                 self.assertEqual(self.calls_for('romlink'), [])
                 self.assertEqual(self.calls_for('port'), [[game, f'{game}.nds', f'build/dswt/{game}.nds',

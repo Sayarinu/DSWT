@@ -13,6 +13,7 @@ MAX_WORKFLOW_NESTING = 50
 
 
 PUBLISHER = "publish-images.yml"
+BASE_PUBLISHER = "publish-base-images.yml"
 DEPLOYER = "deploy.yml"
 RELEASER = "release.yml"
 RELEASE_INPUTS = {"inputs": {"version": {"description": "Release version, such as 0.1.0, of an existing draft release",
@@ -26,7 +27,7 @@ MAIN_ONLY = "github.repository == 'Sayarinu/DSWT' && github.ref == 'refs/heads/m
 DEPLOY_SECRETS = ("DISCORD_WEBHOOK_URL", "DISCORD_ALERT_USER_ID", "DSWT_BACKUP_PASSWORD", "R2_ACCOUNT_ID", "DSWT_BACKUPS_KEY",
                   "DSWT_CONNECTION_JSON", "DSWT_KNOWN_HOSTS", "DSWT_SSH_KEY", "DSWT_TAILNET_HOST")
 # Everything the deployed images, the files synced to the server and the deploy itself are built from.
-DEPLOY_PATHS = ["server/**", "validator/**", "LICENSE", "NOTICE", "deploy/**", "!deploy/terraform/**",
+DEPLOY_PATHS = ["server/**", "client/core/src/wonder_trade/pokemon_codec.c", "client/core/include/wonder_trade/pokemon_codec.h", "client/core/include/wonder_trade/wire_layout.h", "validator/**", "LICENSE", "NOTICE", "deploy/**", "!deploy/terraform/**",
                 "protocol/**", ".github/workflows/deploy.yml", ".github/workflows/publish-images.yml"]
 # The publisher hands the deployer the digests it audited and pushed, so a moved tag can't change what deploys.
 PUBLISHED_DIGESTS = {f"{image}_digest": "${{ steps.push.outputs.%s }}" % image for image in ("server", "validator")}
@@ -135,19 +136,50 @@ def publisher(data):
     """Run by hand or by the deployer, from main only, able to write packages and nothing else."""
     require(data.get("on") == {"workflow_dispatch": "", "workflow_call": {"outputs": PUBLISHED_OUTPUTS}},
             "Publishing must only run by hand or from the deploy workflow, without inputs or secrets")
+    review_publish_job(data, PUBLISHED_DIGESTS)
+
+
+def review_server_login(data):
+    """Allow the workflow token only in the server build's read-only GHCR login."""
+    require(data.get("permissions") == {"contents": "read"}, "Validation defaults to source read access")
+    for name, job in data["jobs"].items():
+        if name != "connectivity-server":
+            require("packages" not in job.get("permissions", {}), "Only the server build needs package access")
+    server = data["jobs"]["connectivity-server"]
+    require(server.get("permissions") == {"contents": "read", "packages": "read"}, "Server builds may only read source and packages")
+    login = {"env": {"GH_TOKEN": "${{ github.token }}"},
+             "run": 'echo "$GH_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin'}
+    matches = [step for step in server["steps"] if {k: v for k, v in step.items() if k != "name"} == login]
+    require(len(matches) == 1, "Server builds need one reviewed GHCR login")
+    del matches[0]["env"]["GH_TOKEN"]  # Review all remaining expressions under the contribution rules.
+
+
+def base_publisher(data):
+    paths = ["tools/server-base/**", "server/ubuntu.sources", "tools/image-audit/pins.json", ".github/workflows/" + BASE_PUBLISHER]
+    require(data.get("on") == {"workflow_dispatch": "", "push": {"branches": ["main"], "paths": paths}},
+            "Publish bases only by hand or on main when the base inputs change")
+    require(data.get("permissions") == {}, "Only the base publish job may have permissions")
+    review_publish_job(data, None)
+
+
+def review_publish_job(data, outputs):
     jobs = data.get("jobs")
     require(isinstance(jobs, dict) and set(jobs) == {"publish"}, "Publishing needs exactly one job")
     job = jobs["publish"]
     require(isinstance(job, dict) and job.get("if") == "github.ref == 'refs/heads/main'", "Publishing must only run from main")
     require(job.get("permissions") == {"contents": "read", "packages": "write"}, "Publishing may only write packages")
-    require(job.get("outputs") == PUBLISHED_DIGESTS, "Publishing must hand the deploy the digests it pushed")
+    require(job.get("outputs") == outputs, "Unexpected publisher outputs")
     # What remains must satisfy every contribution rule, without the two exceptions granted here.
     reviewed = copy.deepcopy(data)
     reviewed["on"] = "workflow_dispatch"
     job = next(iter(reviewed["jobs"].values()))
     del job["permissions"]
     for step in job.get("steps", []):
+        if isinstance(step, dict) and isinstance(step.get("if"), str):
+            # Actions evaluates step conditions as expressions even without expression delimiters.
+            step["if"] = "${{ " + step["if"] + " }}"
         if isinstance(step, dict) and isinstance(step.get("env"), dict) and step["env"].get("GH_TOKEN") == "${{ github.token }}":
+            require("run" in step and "uses" not in step, "Only commands may use the publishing token")
             del step["env"]["GH_TOKEN"]
     workflow(reviewed)
 
@@ -264,6 +296,7 @@ def audit(root):
         require(len(data) <= 256 * 1024, "Workflow too large to review")
         loaded = yaml.load(data, Loader=WorkflowLoader)
         if path.name == "validate.yml":
+            review_server_login(loaded)
             # Review the composite's actions under the same restrictions as the caller.
             action = ".github/actions/build-image/action.yml"
             content = (root / action).read_bytes()
@@ -283,6 +316,8 @@ def audit(root):
                 job["steps"] = steps
         if path.name == PUBLISHER:
             publisher(loaded)  # Never a required PR check: it does not run on pull requests.
+        elif path.name == BASE_PUBLISHER:
+            base_publisher(loaded)
         elif path.name == DEPLOYER:
             deployer(loaded)  # Neither is this one.
         elif path.name == RELEASER:

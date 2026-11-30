@@ -40,6 +40,7 @@ static void ShowSaves(CpUi *ui, CpUiModel *model)
 {
     if (ui->listCursor < 0 || ui->listCursor >= (int)model->saveCount) ui->listCursor = 0;
     ui->sourceFocus = 0;
+    ui->friendAction = ui->friendPicking = 0;
     ui->listTop = ui->listCursor >= CP_SOURCE_ROWS ? ui->listCursor - CP_SOURCE_ROWS + 1 : 0;
     Show(ui, CP_UI_SAVE_PICKER, model->saveCount ? Companion_Text_SourceMenuHint : Companion_Text_NoSaves);
 }
@@ -100,6 +101,11 @@ int CpUi_WifiFailureText(unsigned failure)
     }
 }
 
+static int RoomModeMatches(const CpUiModel *model)
+{
+    return model->room.allowCustom == (model->customPreference == WT_CUSTOM_ON);
+}
+
 int CpUi_Actions(const CpUi *ui, const CpUiModel *model, int labels[CP_UI_MAX_ACTIONS])
 {
     switch (ui->state) {
@@ -135,7 +141,25 @@ int CpUi_Actions(const CpUi *ui, const CpUiModel *model, int labels[CP_UI_MAX_AC
         if (model->serverTradeState == WT_TRADE_QUEUED) labels[0] = Companion_Text_CheckStatus;
         labels[1] = Pending(model) ? WonderTrade_Text_CancelOffer : WonderTrade_Text_Info;
         labels[2] = Companion_Text_ChangeGame;
+        if (!Pending(model) && model->friendTrade) { labels[3] = Companion_Text_FriendTrade; return 4; }
         return 3;
+    case CP_UI_FRIEND: {
+        int n = 0;
+        if (!model->room.code[0]) {
+            labels[n++] = Companion_Text_CreateCode;
+            labels[n++] = Companion_Text_JoinCode;
+        } else if (!RoomModeMatches(model)) {
+            labels[n++] = WonderTrade_Text_CancelOffer;
+        } else {
+            if (model->room.paired && !model->room.slot) labels[n++] = Companion_Text_OfferFriend;
+            if (model->room.slot && model->room.level) labels[n++] = WonderTrade_Text_ConfirmAction;
+            if (model->room.level && model->received.summary.ready) labels[n++] = Companion_Text_Summary;
+            labels[n++] = Companion_Text_CheckStatus;
+            labels[n++] = WonderTrade_Text_CancelOffer;
+        }
+        if (n < CP_UI_MAX_ACTIONS) labels[n++] = WonderTrade_Text_Back;
+        return n;
+    }
     case CP_UI_CUSTOM:
         labels[0] = ui->allowCustom ? WonderTrade_Text_CustomOn : WonderTrade_Text_CustomOff;
         labels[1] = WonderTrade_Text_ConfirmAction;
@@ -189,6 +213,8 @@ enum CpUiCard CpUi_Card(const CpUi *ui, const CpUiModel *model)
         return ui->partyCursor < (int)model->partyCount ? CP_UI_CARD_PARTY : CP_UI_CARD_NONE;
     case CP_UI_CONFIRM:
         return ui->selectedSlot >= 0 && ui->selectedSlot < (int)model->partyCount ? CP_UI_CARD_PARTY : CP_UI_CARD_NONE;
+    case CP_UI_FRIEND:
+        return model->room.level ? CP_UI_CARD_RECEIVED : CP_UI_CARD_NONE;
     case CP_UI_RECEIVED:
         return CP_UI_CARD_RECEIVED;
     case CP_UI_ERROR:
@@ -424,12 +450,35 @@ static void ActivateWifi(CpUi *ui, CpUiModel *model, int label)
     }
 }
 
+static void ShowFriend(CpUi *ui, const CpUiModel *model)
+{
+    ui->friendPicking = 0;
+    Show(ui, CP_UI_FRIEND, !model->room.code[0] ? Companion_Text_FriendTrade :
+        !RoomModeMatches(model) ? Companion_Text_FriendMode :
+        model->room.level ? (model->room.slot ? Companion_Text_PartnerOffer : Companion_Text_OfferFriend) : Companion_Text_ShareCode);
+}
+
+static void FriendCommand(CpUi *ui, CpUiModel *model, unsigned action, const unsigned char *code, int slot)
+{
+    ui->friendAction = action;
+    model->friendTrade(model->context, action, code, slot);
+    Show(ui, CP_UI_PINGING, WonderTrade_Text_Pinging);
+}
+
 static void PressKey(CpUi *ui, CpUiModel *model, int index)
 {
+    if (!CpKeyboard_Enabled(&ui->keyboard, index)) return;
     enum CpKeyKind kind = CpKeyboard_Press(&ui->keyboard, index);
-    ui->keyboard.cursor = index;
+    ui->keyboard.cursor = CpKeyboard_Move(&ui->keyboard, index, 0, 0);
     ui->sounds++;
     ui->dirty = 1;
+    if (ui->state == CP_UI_FRIEND_CODE) {
+        if (kind == CP_KEY_BACK) ShowFriend(ui, model);
+        if (kind == CP_KEY_JOIN && ui->keyboard.length == sizeof(model->room.code)
+            && strspn(ui->keyboard.text, "0123456789abcdef") == ui->keyboard.length)
+            FriendCommand(ui, model, WT_FRIEND_JOIN, (const unsigned char *)ui->keyboard.text, -1);
+        return;
+    }
     if (kind == CP_KEY_JOIN) Join(ui, model);
     else if (kind == CP_KEY_BACK) Back(ui, model);
     else ui->message = Companion_Text_WifiPassword;
@@ -439,7 +488,7 @@ static void KeyboardInput(CpUi *ui, CpUiModel *model, const CpUiInput *input)
 {
     int touched = -1, dx = 0, dy = 0;
     if (!input->touchHeld) ui->touchBlocked = 0;
-    else if (!ui->touchBlocked && input->touchPressed) touched = CpKeyboard_Touch(input->touchX, input->touchY);
+    else if (!ui->touchBlocked && input->touchPressed) touched = CpKeyboard_Touch(&ui->keyboard, input->touchX, input->touchY);
     if (touched >= 0) {
         PressKey(ui, model, touched);
         return;
@@ -449,7 +498,8 @@ static void KeyboardInput(CpUi *ui, CpUiModel *model, const CpUiInput *input)
          * it goes back to the list. */
         if (ui->keyboard.length) {
             CpKeyboard_Backspace(&ui->keyboard);
-            ui->message = Companion_Text_WifiPassword;
+            ui->keyboard.cursor = CpKeyboard_Move(&ui->keyboard, ui->keyboard.cursor, 0, 0);
+            if (ui->state != CP_UI_FRIEND_CODE) ui->message = Companion_Text_WifiPassword;
             ui->sounds++;
             ui->dirty = 1;
         } else {
@@ -466,7 +516,7 @@ static void KeyboardInput(CpUi *ui, CpUiModel *model, const CpUiInput *input)
     else if (input->pressed & CP_UI_KEY_UP) dy = -1;
     else if (input->pressed & CP_UI_KEY_DOWN) dy = 1;
     if (!dx && !dy) return;
-    ui->keyboard.cursor = CpKeyboard_Move(ui->keyboard.cursor, dx, dy);
+    ui->keyboard.cursor = CpKeyboard_Move(&ui->keyboard, ui->keyboard.cursor, dx, dy);
     ui->sounds++;
     ui->dirty = 1;
 }
@@ -487,6 +537,12 @@ static void PartySummary(CpUi *ui)
 static void Back(CpUi *ui, CpUiModel *model)
 {
     switch (ui->state) {
+    case CP_UI_FRIEND_CODE:
+        ShowFriend(ui, model);
+        break;
+    case CP_UI_FRIEND:
+        Show(ui, CP_UI_MENU, MenuMessage(model));
+        break;
     case CP_UI_WIFI_LIST:
         LeaveWifi(ui, model);
         break;
@@ -511,13 +567,16 @@ static void Back(CpUi *ui, CpUiModel *model)
     case CP_UI_SAVE_PICKER:
         break;
     case CP_UI_SUMMARY:
-        if (ui->summaryReturn == CP_UI_RECEIVED) Show(ui, CP_UI_RECEIVED, WonderTrade_Text_Completed);
-        else Show(ui, CP_UI_PICKER, Preview(ui, model) ? Companion_Text_GameCardParty : WonderTrade_Text_Choose);
+        if (ui->summaryReturn == CP_UI_FRIEND) ShowFriend(ui, model);
+        else if (ui->summaryReturn == CP_UI_RECEIVED) Show(ui, CP_UI_RECEIVED, WonderTrade_Text_Completed);
+        else Show(ui, CP_UI_PICKER, Preview(ui, model) ? Companion_Text_GameCardParty :
+            ui->friendPicking ? Companion_Text_OfferFriend : WonderTrade_Text_Choose);
         break;
     case CP_UI_RECOVERY:
         /* The game offers only "Connect and retry" here. */
         break;
     case CP_UI_PICKER:
+        if (ui->friendPicking) { ShowFriend(ui, model); break; }
         if (Preview(ui, model)) {
             model->ops->unload(model->context);
             ShowSaves(ui, model);
@@ -525,7 +584,7 @@ static void Back(CpUi *ui, CpUiModel *model)
         break;
     case CP_UI_CONFIRM:
         ui->selectedSlot = -1;
-        Show(ui, CP_UI_PICKER, WonderTrade_Text_Choose);
+        Show(ui, CP_UI_PICKER, ui->friendPicking ? Companion_Text_OfferFriend : WonderTrade_Text_Choose);
         break;
     case CP_UI_COLLECT_CONFIRM:
     case CP_UI_CANCEL_CONFIRM:
@@ -539,7 +598,7 @@ static void Back(CpUi *ui, CpUiModel *model)
             model->ops->unload(model->context);
             ShowSaves(ui, model);
         } else if (ui->state == CP_UI_MESSAGE && ui->messageReturn == CP_UI_PICKER) {
-            Show(ui, CP_UI_PICKER, WonderTrade_Text_Choose);
+            Show(ui, CP_UI_PICKER, ui->friendPicking ? Companion_Text_OfferFriend : WonderTrade_Text_Choose);
         } else if (!model->needsEntropy) {
             Show(ui, CP_UI_MENU, MenuMessage(model));
         } else {
@@ -571,7 +630,7 @@ static void Pick(CpUi *ui, CpUiModel *model, int slot)
         ShowMessage(ui, WonderTrade_Text_Ineligible, CP_UI_PICKER);
     } else {
         ui->selectedSlot = slot;
-        Show(ui, CP_UI_CONFIRM, WonderTrade_Text_Confirm);
+        Show(ui, CP_UI_CONFIRM, ui->friendPicking ? Companion_Text_StageFriend : WonderTrade_Text_Confirm);
     }
 }
 
@@ -584,6 +643,27 @@ static void Activate(CpUi *ui, CpUiModel *model, int choice)
         return;
     }
     switch (ui->state) {
+    case CP_UI_FRIEND:
+        if (label == Companion_Text_CreateCode) FriendCommand(ui, model, WT_FRIEND_CREATE, NULL, -1);
+        else if (label == Companion_Text_JoinCode) {
+            CpKeyboard_Reset(&ui->keyboard, sizeof(model->room.code));
+            ui->keyboard.hex = 1;
+            ui->keyboard.shown = 1;
+            Show(ui, CP_UI_FRIEND_CODE, Companion_Text_EnterCode);
+        } else if (label == Companion_Text_OfferFriend) {
+            ui->friendPicking = 1;
+            ui->partyCursor = 0;
+            Show(ui, CP_UI_PICKER, Companion_Text_OfferFriend);
+        } else if (label == WonderTrade_Text_ConfirmAction)
+            FriendCommand(ui, model, CP_FRIEND_CONFIRM, model->room.code, model->room.slot - 1);
+        else if (label == Companion_Text_Summary) {
+            ui->summaryReturn = CP_UI_FRIEND;
+            ui->summaryMoves = 0;
+            Show(ui, CP_UI_SUMMARY, Companion_Text_Summary);
+        } else if (label == Companion_Text_CheckStatus) FriendCommand(ui, model, WT_FRIEND_INSPECT, model->room.code, -1);
+        else if (label == WonderTrade_Text_CancelOffer) FriendCommand(ui, model, WT_FRIEND_CANCEL, model->room.code, -1);
+        else Back(ui, model);
+        break;
     case CP_UI_CUSTOM:
         if (choice == 0) {
             ui->allowCustom = !ui->allowCustom;
@@ -610,6 +690,10 @@ static void Activate(CpUi *ui, CpUiModel *model, int choice)
         if (choice == 1) {
             Back(ui, model);
         } else {
+            if (ui->state == CP_UI_CONFIRM && ui->friendPicking) {
+                FriendCommand(ui, model, WT_FRIEND_OFFER, model->room.code, ui->selectedSlot);
+                break;
+            }
             if (ui->state == CP_UI_CONFIRM) model->ops->trade(model->context, ui->selectedSlot);
             else model->ops->collect(model->context, ui->state == CP_UI_CANCEL_CONFIRM);
             Show(ui, CP_UI_PINGING, WonderTrade_Text_Pinging);
@@ -637,7 +721,8 @@ static void Activate(CpUi *ui, CpUiModel *model, int choice)
         }
         break;
     case CP_UI_MENU:
-        if (label == Companion_Text_CheckStatus || label == Companion_Text_ReceivePokemon) {
+        if (label == Companion_Text_FriendTrade) FriendCommand(ui, model, WT_FRIEND_RECOVER, NULL, -1);
+        else if (label == Companion_Text_CheckStatus || label == Companion_Text_ReceivePokemon) {
             if (label == Companion_Text_CheckStatus) model->ops->trade(model->context, -1);
             else model->ops->collect(model->context, 0);
             Show(ui, CP_UI_PINGING, WonderTrade_Text_Pinging);
@@ -645,8 +730,9 @@ static void Activate(CpUi *ui, CpUiModel *model, int choice)
             Close(ui, model);
         } else if (choice == 0) {
             if (!Pending(model)) {
+                ui->friendPicking = 0;
                 ui->partyCursor = 0;
-                Show(ui, CP_UI_PICKER, WonderTrade_Text_Choose);
+                Show(ui, CP_UI_PICKER, ui->friendPicking ? Companion_Text_OfferFriend : WonderTrade_Text_Choose);
             } else {
                 Show(ui, CP_UI_COLLECT_CONFIRM, WonderTrade_Text_ConfirmCollect);
             }
@@ -805,7 +891,7 @@ static void GameListInput(CpUi *ui, CpUiModel *model, const CpUiInput *input)
 
 int CpUi_SummaryHasMoves(const CpUi *ui, const CpUiModel *model)
 {
-    return !(ui->summaryReturn == CP_UI_RECEIVED ? model->received.summary.statsOnly :
+    return !((ui->summaryReturn == CP_UI_RECEIVED || ui->summaryReturn == CP_UI_FRIEND) ? model->received.summary.statsOnly :
         model->party[ui->partyCursor].summary.statsOnly);
 }
 
@@ -892,7 +978,7 @@ static void HandleInput(CpUi *ui, CpUiModel *model, const CpUiInput *input)
         PickerInput(ui, model, input);
         return;
     }
-    if (ui->state == CP_UI_WIFI_KEYBOARD) {
+    if (ui->state == CP_UI_WIFI_KEYBOARD || ui->state == CP_UI_FRIEND_CODE) {
         KeyboardInput(ui, model, input);
         return;
     }
@@ -956,6 +1042,7 @@ void CpUi_Frame(CpUi *ui, CpUiModel *model, const CpUiInput *input)
             ui->loading = 0;
             if (model->loadMessage >= 0) ShowMessage(ui, model->loadMessage, CP_UI_SAVE_PICKER);
             else if (Preview(ui, model)) {
+                ui->friendPicking = 0;
                 ui->partyCursor = 0;
                 Show(ui, CP_UI_PICKER, Companion_Text_GameCardParty);
             }
@@ -1013,13 +1100,24 @@ void CpUi_Frame(CpUi *ui, CpUiModel *model, const CpUiInput *input)
         if (model->net == CP_UI_NET_ERROR && ui->state == CP_UI_CONNECTING && model->wifiError && CpUi_HasWifi(model)) {
             /* No saved network worked: choose one. Back shows the error. */
             EnterWifi(ui, model, CP_UI_ERROR, 1);
+        } else if (model->net == CP_UI_NET_ERROR && ui->friendAction && ui->friendAction != CP_FRIEND_CONFIRM) {
+            int message = WonderTrade_Text_PingError;
+            if (model->error == -100 - WT_RESULT_NOT_FOUND)
+                message = ui->friendAction == WT_FRIEND_JOIN ? Companion_Text_CheckCodeMode : Companion_Text_CodeExpired;
+            else if (model->error == -100 - WT_RESULT_ILLEGAL_POKEMON) message = WonderTrade_Text_Rejected;
+            ui->friendAction = ui->friendPicking = 0;
+            if (model->canLeave) ShowMessage(ui, message, CP_UI_MENU);
+            else Show(ui, CP_UI_ERROR, message);
         } else if (model->net == CP_UI_NET_ERROR) {
+            ui->friendAction = ui->friendPicking = 0;
             Show(ui, CP_UI_ERROR, ui->state == CP_UI_CONNECTING ? WonderTrade_Text_ConnectionError : WonderTrade_Text_PingError);
         } else if (ui->state == CP_UI_CONNECTING && model->net == CP_UI_NET_READY) {
             model->ops->trade(model->context, -1);
             Show(ui, CP_UI_PINGING, WonderTrade_Text_Pinging);
         } else if (ui->state == CP_UI_PINGING && model->net == CP_UI_NET_RESPONSE) {
-            Respond(ui, model);
+            if (ui->friendAction && ui->friendAction != CP_FRIEND_CONFIRM && !Pending(model)) ShowFriend(ui, model);
+            else Respond(ui, model);
+            ui->friendAction = ui->friendPicking = 0;
         }
         return;
     default:

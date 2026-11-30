@@ -16,7 +16,8 @@ namespace dswt::server {
 class OfferScreener {
 public:
   // `rule` is the screening this records; tests screen again under a later rule.
-  OfferScreener(std::string connection_info, SubmissionValidator validator, int rule = kNameRule);
+  OfferScreener(std::string connection_info, SubmissionValidator validator, int rule = kNameRule,
+                SubmissionValidator friend_validator = {});
 
   // Screen up to `limit` offers and return how many were recorded. It never holds
   // a database transaction while waiting on the validator, and setting `stopped`
@@ -26,7 +27,7 @@ public:
 
 private:
   std::string connection_info_;
-  SubmissionValidator validator_;
+  SubmissionValidator validator_, friend_validator_;
   int rule_;
 };
 

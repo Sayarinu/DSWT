@@ -22,7 +22,10 @@ typedef struct FsServer {
     int matched;
     uint64_t nextCounter;
     FsEvent events[16];
-    unsigned eventCount, state, rejectSubmit, requests[8];
+    unsigned eventCount, state, rejectSubmit, requests[WT_OP_FRIEND + 1];
+    WtFriendView room;
+    unsigned roomCounter;
+    unsigned char offeredTrainer[WT_WIRE_FRIEND_TRAINER_SIZE];
 } FsServer;
 
 static FsServer server;
@@ -86,6 +89,24 @@ static inline int FsPost(void *arg, const unsigned char *request, size_t size,
     assert(WtWire_CheckRequest(request, size, FsHash) == 0);
     ++server.requests[operation];
     switch (operation) {
+    case WT_OP_FRIEND: {
+        unsigned action = body[0];
+        if (!server.roomCounter) server.roomCounter = 1;
+        if (action != WT_FRIEND_RECOVER && action != WT_FRIEND_INSPECT)
+            assert(counter == server.roomCounter++);
+        if (action == WT_FRIEND_CREATE || action == WT_FRIEND_JOIN) {
+            memcpy(server.room.code, "0123456789", 10);
+            memcpy(server.offeredTrainer, request + size - 1 - WT_WIRE_FRIEND_TRAINER_SIZE, WT_WIRE_FRIEND_TRAINER_SIZE);
+            server.room.paired = 1;
+        } else if (action == WT_FRIEND_OFFER) {
+            server.room.slot = body[11] + 1;
+            server.room.level = body[12];
+            memcpy(server.room.pokemon, body + 13, sizeof(server.room.pokemon));
+        } else if (action == WT_FRIEND_CANCEL) memset(&server.room, 0, sizeof(server.room));
+        memcpy(out, &server.room, sizeof(server.room));
+        length = sizeof(server.room);
+        break;
+    }
     case WT_OP_ENROLL:
         memset(server.saveID, 0x51, 16); server.nextCounter = 1;
         server.saveID[0] = (unsigned char)++fsEnrollments; /* each enrollment its own save */
@@ -103,6 +124,11 @@ static inline int FsPost(void *arg, const unsigned char *request, size_t size,
         break;
     }
     case WT_OP_SUBMIT:
+        if (server.room.slot) {
+            assert(request[4] == WT_WIRE_VERSION_FRIEND);
+            assert(!memcmp(body + WT_WIRE_SUBMIT_CUSTOM_SIZE, server.room.code, sizeof(server.room.code)));
+            assert(!memcmp(body + WT_WIRE_SUBMIT_POKEMON, server.room.pokemon, sizeof(server.room.pokemon)));
+        }
         if (counter != server.nextCounter) { result = WT_RESULT_COUNTER_MISMATCH; break; }
         memcpy(server.pokemon, body + WT_WIRE_SUBMIT_POKEMON, 136); FxSha(server.pokemon, 136, server.digest);
         ++server.nextCounter;
@@ -154,7 +180,7 @@ static inline int FsPost(void *arg, const unsigned char *request, size_t size,
     FsPut(reply + WT_WIRE_REPLY_BODY_LENGTH, length, 2);
     memcpy(reply + WT_WIRE_REPLY_REQUEST_ID, request + WT_WIRE_REQUEST_ID, 16);
     FsPut(reply + WT_WIRE_REPLY_RESULT, result, 2);
-    FsPut(reply + WT_WIRE_REPLY_NEXT_COUNTER, server.nextCounter, 8);
+    FsPut(reply + WT_WIRE_REPLY_NEXT_COUNTER, operation == WT_OP_FRIEND ? server.roomCounter : server.nextCounter, 8);
     FsPut(reply + WT_WIRE_REPLY_HIGHWATER, server.eventCount, 8);
     *replySize = WT_WIRE_REPLY_HEADER_SIZE + length;
     return 0;
