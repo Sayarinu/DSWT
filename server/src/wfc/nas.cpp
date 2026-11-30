@@ -1,12 +1,15 @@
 #include "nas.h"
 
+#include <algorithm>
 #include <array>
 #include <ctime>
 
 namespace dswt::server::wfc {
 namespace {
 constexpr unsigned kNasIdLength = 13, kPasswordMax = 6, kSaveLength = 11, kServiceLength = 4;
-constexpr unsigned kMaxWords = 50, kServiceTokenBytes = 24;
+constexpr unsigned kMaxWords = 50, kGameCodeBytes = 4;
+constexpr std::string_view kGtsServiceCode = "0000";
+constexpr auto kGen5GameCodePrefixes = std::to_array<std::string_view>({"IRA", "IRB", "IRD", "IRE"});
 constexpr char kWordFilterOk[] = "000", kLoginOk[] = "001", kCreated[] = "002", kLocated[] = "007";
 std::string Datetime() {
   const auto now = std::time(nullptr);
@@ -29,7 +32,8 @@ Fields WordFilter(const Fields &input) {
 }
 } // namespace
 
-Fields Nas(const Store &store, std::string_view path, const Fields &input, const std::string &service_host) {
+Fields Nas(const Store &store, std::string_view path, const Fields &input, const std::string &service_host,
+           const std::string &address) {
   if (path == "/pr") return WordFilter(input);
   const auto &action = Require(input, "action");
   const auto &id = Require(input, "userid");
@@ -40,13 +44,16 @@ Fields Nas(const Store &store, std::string_view path, const Fields &input, const
     store.Create(id, password);
     return {{"returncd", kCreated}, {"retry", "0"}, {"datetime", Datetime()}, {"userid", id}};
   }
+  const auto cartridge = input.find("gamecd");
+  const std::string game = cartridge != input.end() && cartridge->second.size() == kGameCodeBytes
+                             ? cartridge->second : "";
   if (action == "SVCLOC") {
     const auto &svc = Require(input, "svc");
     if (svc.size() != kServiceLength || !Digits(svc)) throw Rejected(Failure::Malformed);
-    store.CheckUser(id, password);
+    const bool gen5 = std::ranges::any_of(kGen5GameCodePrefixes, [&](auto prefix) { return game.starts_with(prefix); });
     return {{"returncd", kLocated},
             {"svchost", service_host},
-            {"servicetoken", RandomHex(kServiceTokenBytes)},
+            {"servicetoken", store.ServiceToken(id, password, address, game, gen5 && svc == kGtsServiceCode)},
             {"statusdata", "Y"}};
   }
   if (action != "login") throw Rejected(Failure::Malformed);
@@ -54,7 +61,7 @@ Fields Nas(const Store &store, std::string_view path, const Fields &input, const
   if (save.size() != kSaveLength ||
       save.find_first_not_of("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789") != save.npos)
     throw Rejected(Failure::Malformed);
-  auto ticket = store.Issue(id, password, save);
+  auto ticket = store.Issue(id, password, save, game);
   return {{"returncd", kLoginOk},          {"retry", "0"},
           {"locator", "gamespy.com"},      {"datetime", Datetime()},
           {"challenge", ticket.challenge}, {"token", ticket.token}};

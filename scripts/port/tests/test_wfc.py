@@ -5,6 +5,7 @@ import json
 from pathlib import Path
 import os
 import random
+import re
 import struct
 import subprocess
 import sys
@@ -41,7 +42,11 @@ class WfcTests(unittest.TestCase):
                         offset = original.index(old)
                         expected = b"http://" + login + domain + b"/ac"
                         self.assertEqual(out[offset:offset + len(old) + 1], expected.ljust(len(old) + 1, b"\0"))
+                    new_url = b"http://vld." + domain + b"/pokemon/validate"
+                    self.assertEqual(out.count(new_url + b"\0"), 4 if gen5 else 0)
                     if gen5:
+                        for match in re.finditer(rb"https?://pkvldt[^\0]+\0", original):
+                            self.assertEqual(out[match.start():match.end()], new_url.ljust(len(match[0]), b"\0"))
                         self.assertIn(b"http://%s.comp.pubsvs.gs." + domain + b"/CompetitionService\0", out)
                         self.assertIn(b"https://%s.auth.pubsvs.gs." + domain + b"/AuthService\0", out)
                         key = out[ARM9_AT + 0x100:ARM9_AT + 0x140]
@@ -54,7 +59,7 @@ class WfcTests(unittest.TestCase):
                             self.assertEqual(out[at:at + len(digest)], digest)
 
     def test_retail_compressed_wifi_overlay_is_relocated_and_the_old_copy_removed(self):
-        for code, gen5 in ((b"IPGD", False), (b"IRAO", True)):
+        for code, gen5 in ((b"IPGD", False), (b"IRAO", True), (b"IRDO", True)):
             with self.subTest(code=code):
                 data = bytearray(cartridge(code))
                 if gen5:
@@ -80,6 +85,7 @@ class WfcTests(unittest.TestCase):
                 self.assertIn(b"http://nas.dswt.games/ac\0", out[new_start:new_end])
                 self.assertEqual(out[ARM9_AT:ARM9_AT + len(WT)], WT)
                 if gen5:
+                    self.assertIn(b"http://vld.dswt.games/pokemon/validate\0", out[new_start:new_end])
                     self.assertEqual(out[0x80000:0x80004], b"TWL!")
                     self.assertEqual(nds.u32(out, table + 28), 2 << 24)
                     key = out[ARM9_AT + 0x100:ARM9_AT + 0x140]

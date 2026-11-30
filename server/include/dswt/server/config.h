@@ -49,7 +49,7 @@ struct BackendConfig {
 inline constexpr unsigned short kDefaultGtsPort = 8082;
 struct GtsConfig {
   unsigned short port, metrics_port;
-  std::string host, target, challenge_key;
+  std::string domain, target, challenge_key;
 };
 GtsConfig LoadGtsConfig();
 

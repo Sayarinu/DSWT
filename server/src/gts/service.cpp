@@ -2,6 +2,7 @@
 #include "../gts_record.h"
 #include "../postgres.h"
 #include "codec.h"
+#include "validation.h"
 
 extern "C" {
 #include "wonder_trade/pokemon_codec.h"
@@ -12,8 +13,11 @@ extern "C" {
 
 namespace dswt::server::gts {
 namespace {
-constexpr std::size_t kOfferLevel = 0xef, kPartyLevel = 0x8c, kValidationLength = 0x1ac;
-constexpr unsigned kValidationBytes = 128, kWordBits = 16;
+constexpr std::size_t kOfferLevel = 0xef, kPartyLevel = 0x8c;
+constexpr std::size_t kValidationSignature = kRecord5Size + sizeof(std::uint32_t);
+constexpr std::size_t kValidationLength = kValidationSignature + kReceiptBytes;
+static_assert(kValidationLength + sizeof(std::uint32_t) == kWorkSize);
+constexpr unsigned kWordBits = 16;
 constexpr std::uint32_t kPartyMultiplier = 0x41c64e6d, kPartyIncrement = 0x6073;
 constexpr std::size_t kSearchBytes = 7, kSearchMin = 3, kSearchMax = 4, kSearchCount = 6;
 constexpr auto kArchiveWait = std::chrono::seconds(2);
@@ -39,14 +43,14 @@ unsigned PartyLevel(std::string_view record) {
 }
 
 grpc::Status Upload(GtsStore &store, const SubmissionValidator &validate, GtsProfile owner,
-                    const v1::GtsRequest &request, v1::GtsReply &reply) {
+                    const v1::GtsRequest &request, v1::GtsReply &reply, std::string_view receipt_key) {
   const auto &payload = request.payload();
   const bool post = request.operation() == v1::GTS_POST, four = owner.generation == GtsGeneration::Four;
   const auto record_size = four ? kRecord4Size : kRecord5Size;
   Size(payload, four ? record_size + (post ? 0 : sizeof(owner.pid)) : kWorkSize);
   const auto target = post && four ? 0 : Little32(payload, record_size);
   if ((post && target) || (!post && !target) ||
-      (!four && Little32(payload, kValidationLength) > kValidationBytes))
+      (!four && Little32(payload, kValidationLength) != kReceiptBytes))
     throw std::invalid_argument("invalid GTS upload fields");
   std::array<unsigned char, WT_POKEMON_SIZE> core{};
   if (WtPokemon_Decode(reinterpret_cast<const unsigned char *>(payload.data()), core.data()) ||
@@ -54,6 +58,10 @@ grpc::Status Upload(GtsStore &store, const SubmissionValidator &validate, GtsPro
     throw std::invalid_argument("invalid GTS party");
   GtsUpload upload{payload.substr(0, record_size), {reinterpret_cast<const char *>(core.data()), core.size()}, 0};
   Check(owner.generation, upload);
+  if (!four && !MatchesReceipt(receipt_key, upload.core, std::string_view(payload).substr(kValidationSignature, kReceiptBytes))) {
+    reply.set_body(Reply(CannotBeOffered));
+    return grpc::Status::OK;
+  }
   const auto format = four ? PokemonFormat::PK4 : PokemonFormat::PK5;
   const auto decision = validate(core, format);
   if (decision.verdict == LegalityVerdict::Busy)
@@ -75,19 +83,51 @@ Service::Service(std::string connection, RecoveryBarrier barrier, SubmissionVali
     : store_(connection, std::move(barrier), kArchiveWait), validate_(std::move(validate)),
       connection_(std::move(connection)) {}
 
-bool Service::WfcProfileLookup(const v1::GtsRequest &request) const {
+std::string Service::LoginReceiptKey(const v1::GtsRequest &request) const {
   detail::Database db(connection_);
-  auto row = db.Parameters("SELECT 1 FROM dswt.wfc_login_addresses WHERE profileid=$1::bigint "
+  auto row = db.Parameters("SELECT receipt_key FROM dswt.wfc_login_addresses WHERE profileid=$1::bigint "
                            "AND address=$2::inet AND expires_at > clock_timestamp()",
                            {std::to_string(request.pid()), request.client_address()});
-  return PQntuples(row.get()) != 0;
+  return PQntuples(row.get()) ? PQgetvalue(row.get(), 0, 0) : "";
+}
+
+grpc::Status Service::Validate(grpc::ServerContext *, const v1::GtsValidationRequest *request,
+                               v1::GtsValidationReply *reply) {
+  if (!ValidServiceToken(request->service_token()) || request->party().size() != kPk5Party)
+    return {grpc::StatusCode::INVALID_ARGUMENT, "invalid validation request"};
+  try {
+    detail::Database db(connection_);
+    auto login = db.Parameters("SELECT profileid,receipt_key FROM dswt.wfc_login_addresses "
+                               "WHERE service_token_hash=sha256(convert_to($1,'UTF8')) AND address=$2::inet "
+                               "AND expires_at>clock_timestamp()", {request->service_token(), request->client_address()});
+    if (!PQntuples(login.get()))
+      return {grpc::StatusCode::PERMISSION_DENIED, "active service login required"};
+    auto player = validation_players_.Acquire(PQgetvalue(login.get(), 0, 0));
+    if (!player)
+      return {grpc::StatusCode::RESOURCE_EXHAUSTED, "validation rate limit"};
+    std::array<unsigned char, WT_POKEMON_SIZE> core{};
+    if (WtPokemon_Decode(reinterpret_cast<const unsigned char *>(request->party().data()), core.data()))
+      return {grpc::StatusCode::INVALID_ARGUMENT, "invalid PK5 checksum"};
+    const auto decision = validate_(core, PokemonFormat::PK5);
+    if (decision.verdict == LegalityVerdict::Busy)
+      return {grpc::StatusCode::RESOURCE_EXHAUSTED, "validator busy"};
+    if (decision.verdict == LegalityVerdict::Unavailable)
+      return {grpc::StatusCode::UNAVAILABLE, "validator unavailable"};
+    if (decision.verdict == LegalityVerdict::Legal)
+      reply->set_receipt(SignCore(PQgetvalue(login.get(), 0, 1),
+                                  {reinterpret_cast<const char *>(core.data()), core.size()}));
+    return grpc::Status::OK;
+  } catch (const std::exception &) {
+    return {grpc::StatusCode::UNAVAILABLE, "validation unavailable"};
+  }
 }
 
 grpc::Status Service::Perform(grpc::ServerContext *, const v1::GtsRequest *request, v1::GtsReply *reply) {
   try {
     GtsProfile owner{request->pid(), static_cast<GtsGeneration>(request->generation())};
     Check(owner);
-    if (!WfcProfileLookup(*request))
+    const auto receipt_key = LoginReceiptKey(*request);
+    if (receipt_key.empty())
       return {grpc::StatusCode::PERMISSION_DENIED, "WFC login required"};
     if (request->operation() == v1::GTS_CHALLENGE)
       return grpc::Status::OK;
@@ -109,7 +149,7 @@ grpc::Status Service::Perform(grpc::ServerContext *, const v1::GtsRequest *reque
       break;
     case v1::GTS_POST:
     case v1::GTS_EXCHANGE:
-      return Upload(store_, validate_, owner, *request, *reply);
+      return Upload(store_, validate_, owner, *request, *reply, receipt_key);
     case v1::GTS_POST_FINISH:
     case v1::GTS_EXCHANGE_FINISH:
       Size(data, kFriendKeyBytes);

@@ -50,14 +50,14 @@ private:
 TEST_F(ConfigTest, GtsDefaultsAndOverrides) {
   const auto defaults = LoadGtsConfig();
   EXPECT_EQ(defaults.port, kDefaultGtsPort);
-  EXPECT_EQ(defaults.host, "gamestats2.gs.dswt.sayarin.xyz");
+  EXPECT_EQ(defaults.domain, "dswt.sayarin.xyz");
   EXPECT_TRUE(defaults.challenge_key.empty());
   Set("WT_GTS_PORT", "18082");
   Set("WT_WFC_DOMAIN", "example.test");
   Set("WT_TRADE_TARGET", "127.0.0.1:1234");
   auto config = LoadGtsConfig();
   EXPECT_EQ(config.port, 18082);
-  EXPECT_EQ(config.host, "gamestats2.gs.example.test");
+  EXPECT_EQ(config.domain, "example.test");
   EXPECT_EQ(config.target, "127.0.0.1:1234");
   Set("WT_GTS_PORT", "65536");
   EXPECT_THROW(LoadGtsConfig(), std::invalid_argument);

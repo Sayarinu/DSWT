@@ -23,7 +23,7 @@ using detail::Quota;
 inline constexpr auto kRetryDelay = std::chrono::seconds(1);
 inline constexpr auto kHandshakeTimeout = std::chrono::seconds(10);
 
-enum class HttpRoute { Nas, Conntest, Gamestats, Unknown, Count };
+enum class HttpRoute { Nas, Conntest, Gamestats, Validation, Unknown, Count };
 class GpConnection;
 struct State {
   State(const WfcConfig &config, asio::io_context &io);

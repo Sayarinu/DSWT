@@ -2,6 +2,8 @@
 **
 !LICENSE
 !NOTICE
+!server/src/gts/validation.h
+!server/src/gts/validation.cpp
 !server/src/gts_record.cpp
 !server/src/gts_record.h
 !server/src/gts_store.cpp
@@ -48,6 +50,7 @@
 !server/migrations/0012_gts.sql
 !server/migrations/0013_gts_profiles.sql
 !server/migrations/0014_wfc_login_addresses.sql
+!server/migrations/0015_gts_validation.sql
 !server/proto/connectivity.proto
 !server/proto/trade.proto
 !server/src/admission.cpp

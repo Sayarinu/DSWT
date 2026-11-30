@@ -36,7 +36,7 @@ if(DSWT_LINT)
     set(CMAKE_CXX_CLANG_TIDY "${CLANG_TIDY}")
 endif()
 
-add_library(dswt_encoding STATIC src/trade_encoding.cpp)
+add_library(dswt_encoding STATIC src/trade_encoding.cpp src/gts/validation.cpp)
 target_include_directories(dswt_encoding PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/include")
 target_link_libraries(dswt_encoding PRIVATE dswt_protocol OpenSSL::Crypto)
 target_compile_options(dswt_encoding PRIVATE -Wall -Wextra -Wpedantic)

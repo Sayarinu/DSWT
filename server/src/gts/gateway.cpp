@@ -1,6 +1,7 @@
 #include "gateway.h"
 #include "../gts_record.h"
 #include "codec.h"
+#include "validation.h"
 #include "dswt/server/telemetry.h"
 #include "trade.pb.h"
 
@@ -54,7 +55,8 @@ std::optional<HttpServices::Address> ForwardedPeer(const HttpServices::Request &
   return address;
 }
 
-Gateway::Gateway(const GtsConfig &config) : host_(config.host), key_(NewChallengeKey(config.challenge_key)) {
+Gateway::Gateway(const GtsConfig &config) : host_("gamestats2.gs." + config.domain),
+    validation_host_("vld." + config.domain), key_(NewChallengeKey(config.challenge_key)) {
   grpc::ChannelArguments limits;
   limits.SetMaxSendMessageSize(kGrpcMessageLimit);
   limits.SetMaxReceiveMessageSize(kGrpcMessageLimit);
@@ -82,8 +84,35 @@ HttpServices::Response Gateway::Handle(const HttpServices::Request &req, grpc::C
   const auto limited = [&] { return respond(http::status::too_many_requests, v1::RESULT_CAPACITY); };
   try {
     const auto host = req[http::field::host];
-    if (req.count(http::field::host) != 1 ||
-        !(boost::beast::iequals(host, host_) || boost::beast::iequals(host, host_ + ":80")))
+    const auto matches = [&](const std::string &name) {
+      return req.count(http::field::host) == 1 &&
+             (boost::beast::iequals(host, name) || boost::beast::iequals(host, name + ":80"));
+    };
+    if (matches(validation_host_)) {
+      metric = Operation::GtsValidate;
+      auto ip = validation_ips_.Acquire(detail::NetworkKey(address));
+      if (!ip) return respond(http::status::request_timeout, v1::RESULT_CAPACITY);
+      if (req.target() != kValidationPath)
+        return respond(http::status::not_found, v1::RESULT_NOT_FOUND);
+      if (req.method() != http::verb::post || !IsCheckBody(req.body())) return invalid();
+      v1::GtsValidationRequest check;
+      check.set_client_address(address.to_string());
+      check.set_service_token(req.body().data(), kServiceTokenBytes);
+      check.set_party(req.body().data() + kCheckHeader, kPk5Party);
+      v1::GtsValidationReply checked;
+      const auto status = backend_->Validate(&context, check, &checked);
+      if (status.error_code() == grpc::StatusCode::INVALID_ARGUMENT) return invalid();
+      if (status.error_code() == grpc::StatusCode::PERMISSION_DENIED)
+        return respond(http::status::unauthorized, v1::RESULT_UNAUTHENTICATED);
+      // Both clients record a timeout for HTTP 408 and follow the same
+      // error-screen and cleanup path as for other HTTP errors.
+      if (status.error_code() == grpc::StatusCode::RESOURCE_EXHAUSTED)
+        return respond(http::status::request_timeout, v1::RESULT_CAPACITY);
+      if (!status.ok()) return respond(http::status::service_unavailable, v1::RESULT_UNAVAILABLE);
+      return respond(http::status::ok, checked.receipt().empty() ? v1::RESULT_ILLEGAL_POKEMON : v1::RESULT_OK,
+                     CheckResponse(checked.receipt()));
+    }
+    if (!matches(host_))
       return respond(http::status::not_found, v1::RESULT_NOT_FOUND);
     if (req.method() != http::verb::get || !req.body().empty() || req.target().size() > kMaxTarget)
       return invalid();

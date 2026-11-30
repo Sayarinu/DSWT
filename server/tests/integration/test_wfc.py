@@ -77,8 +77,8 @@ class WfcClient:
                 process.wait()
             process.stdout.close()
 
-    def nas_http(self, body, path="/ac", method="POST", host=NAS_HOST, headers=None, timeout=3):
-        conn = http.client.HTTPConnection("127.0.0.1", self.nas_port, timeout=timeout)
+    def nas_http(self, body, path="/ac", method="POST", host=NAS_HOST, headers=None, timeout=3, source="127.0.0.1"):
+        conn = http.client.HTTPConnection("127.0.0.1", self.nas_port, timeout=timeout, source_address=(source, 0))
         # The DS sends HTTP/1.0 and a length-delimited form.
         conn._http_vsn, conn._http_vsn_str = 10, "HTTP/1.0"
         try:
@@ -91,8 +91,8 @@ class WfcClient:
         finally:
             conn.close()
 
-    def nas(self, action, **fields):
-        status, body = self.nas_http(form(ACCOUNT | {"action": action} | fields))
+    def nas(self, action, *, source="127.0.0.1", **fields):
+        status, body = self.nas_http(form(ACCOUNT | {"action": action} | fields), source=source)
         self.assertEqual(status, 200)
         return decode(body)
 
@@ -309,6 +309,7 @@ class WfcTests(WfcFixture):
         self.assertEqual(self.http(b"", "/", "GET")[0], 404)
         for path in ("/pokemondpds/worldexchange/info.asp?pid=1", "/ac"):
             self.assertEqual(self.http(b"", path, "GET", "GAMESTATS2.GS.dswt.sayarin.xyz:80"), (502, b""))
+        self.assertEqual(self.http(b"", "/pokemon/validate", "POST", "VLD.dswt.sayarin.xyz:80"), (502, b""))
         hosts = (None, "unknown.test", NAS_HOST + ".invalid", NAS_HOST + ":bad", NAS_HOST + ":65536",
                  NAS_HOST + ":80:80", "x" * 260, "prefix" + NAS_HOST)
         for host in hosts:
@@ -317,7 +318,7 @@ class WfcTests(WfcFixture):
         duplicated = self.raw_http(b"GET / HTTP/1.0\r\nHost: conntest.dswt.sayarin.xyz\r\nHost: nas.dswt.sayarin.xyz\r\n\r\n")
         self.assertTrue(duplicated.startswith(b"HTTP/1.0 404 "))
         counters = [line for line in self.metrics().splitlines() if line.startswith("dswt_wfc_http_requests_total{")]
-        expected = {"nas": 2, "conntest": 3, "gamestats2": 2, "unknown": len(hosts) + 1}
+        expected = {"nas": 2, "conntest": 3, "gamestats2": 2, "vld": 1, "unknown": len(hosts) + 1}
         self.assertCountEqual(counters, [f'dswt_wfc_http_requests_total{{route="{r}"}} {n}' for r, n in expected.items()])
 
     def test_gts_proxy_bounds_reply_length_and_wait(self):
@@ -336,7 +337,7 @@ class WfcTests(WfcFixture):
                         sock.sendall(header)
                     self.assertEqual(request.result(timeout=9), (expected, b""))
 
-    def test_domain_override_selects_all_three_routes(self):
+    def test_domain_override_selects_all_routes(self):
         self.launch(WT_WFC_DOMAIN="Games.TEST")
         data = form(ACCOUNT | {"action": "acctcreate"})
         self.assertEqual(self.http(data), (404, b""))
@@ -344,6 +345,7 @@ class WfcTests(WfcFixture):
         self.assertEqual((status, decode(answer)["returncd"]), (200, "002"))
         self.assertEqual(self.http(b"", "/", "GET", "conntest.games.test"), (200, b"OK\n"))
         self.assertEqual(self.http(b"", "/", "GET", "gamestats2.gs.games.test"), (502, b""))
+        self.assertEqual(self.http(b"", "/pokemon/validate", "POST", "vld.games.test"), (502, b""))
         self.assertIn('dswt_wfc_http_requests_total{route="gamestats2"} 1', self.metrics())
 
     def test_direct_listener_rejects_proxy_preamble_and_uses_socket_peer(self):

@@ -17,7 +17,7 @@
 namespace dswt::server {
 
 enum class TelemetryRole { Gateway, Backend, Matcher, Gts };
-enum class Operation : unsigned { Invalid, Enroll, Submit, Status, Cancel, Collect, Acknowledge, Reconcile, Match, Legality, GtsInfo, GtsProfile, GtsPost, GtsPostFinish, GtsSearch, GtsResult, GtsGet, GtsDelete, GtsReturn, GtsExchange, GtsExchangeFinish, GtsChallenge, Count };
+enum class Operation : unsigned { Invalid, Enroll, Submit, Status, Cancel, Collect, Acknowledge, Reconcile, Match, Legality, GtsInfo, GtsProfile, GtsPost, GtsPostFinish, GtsSearch, GtsResult, GtsGet, GtsDelete, GtsReturn, GtsExchange, GtsExchangeFinish, GtsChallenge, GtsValidate, Count };
 
 inline constexpr unsigned kTradeGenerations = 2;
 inline constexpr unsigned kTradeModes = 2;

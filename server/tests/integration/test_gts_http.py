@@ -21,6 +21,9 @@ from test_wfc import WfcClient, command
 
 SALT = {4: b"sAdeqWo3voLeC5r16DYv", 5: b"HZEdGCzcGGLvguqUEKQN"}
 HOST = "gamestats2.gs.dswt.sayarin.xyz"
+VALIDATION_HOST = "vld.dswt.sayarin.xyz"
+CHECK_PATH = "/pokemon/validate"
+CHECK_DENIED = struct.pack(">BI", 0, 1) + bytes(128)
 KEY = bytes(range(32))
 OK = b"\x01\x00"
 EMPTY = b"\x05\x00"
@@ -91,10 +94,10 @@ def listing(gen, species, wanted, version=None):
     return bytes(result)
 
 
-def upload(gen, record, target=None):
+def upload(gen, record, target=None, receipt=bytes(128)):
     if gen == 4:
         return record if target is None else record + struct.pack("<I", target)
-    return record + struct.pack("<I", target or 0) + bytes(128) + struct.pack("<I", 128)
+    return record + struct.pack("<I", target or 0) + receipt + struct.pack("<I", len(receipt))
 
 
 class Retail(WfcClient, LedgerFixture):
@@ -150,8 +153,10 @@ class Retail(WfcClient, LedgerFixture):
         self.start_backend()
         self.start_gateway()
         self.launch_wfc(WT_GTS_PORT=str(self.gts_port))
+        self.tokens = {}
         self.owner = int(self.login(self.ticket())[1]["profileid"])
         self.searcher = int(self.login(self.ticket("ADAJ7654321"), source="127.0.0.2")[1]["profileid"])
+        self.sources = {self.owner: "127.0.0.1", self.searcher: "127.0.0.2"}
 
     def start_backend(self, workers=2):
         self.backend_metrics = free_port()
@@ -177,13 +182,37 @@ class Retail(WfcClient, LedgerFixture):
             WT_METRICS_PORT=str(self.gts_metrics),
         )
 
-    def http(self, target, *, host=HOST, discard=False, source=None, headers=None):
+    def gen5_login(self, shared_address=False):
+        for role, save, game, user, addr in (
+            ("owner", "IRAJ01234ab", "IRBO", "0000123456789", "127.0.0.1"),
+            ("searcher", "IRAJ7654321", "IRDO", "0000123456790", "127.0.0.1" if shared_address else "127.0.0.2"),
+        ):
+            account = dict(userid=user, gamecd=game, source=addr)
+            ticket = self.nas("login", gsbrcd=save, **account)
+            pid = int(self.login(ticket, gen_v=True, source=addr)[1]["profileid"])
+            self.tokens[pid] = self.nas("SVCLOC", svc="0000", **account)["servicetoken"].encode()
+            self.sources[pid] = addr
+            setattr(self, role, pid)
+
+    def check(self, player, record):
+        body = self.tokens[player] + b"\x00\x00\x01" + record[:220]
+        return self.http(CHECK_PATH, host=VALIDATION_HOST, source=self.sources[player], method="POST", body=body)
+
+    def checked_upload(self, gen, player, record, target=None):
+        if gen == 4:
+            return upload(gen, record, target)
+        status, body = self.check(player, record)
+        self.assertEqual((status, len(body), body[:5]), (200, 133, bytes(5)))
+        self.assertNotEqual(body[5:], bytes(128))
+        return upload(gen, record, target, body[5:])
+
+    def http(self, target, *, host=HOST, discard=False, source=None, headers=None, method="GET", body=None):
         if source is None:
             pid = re.search(r"[?]pid=(\d+)", target)
-            source = "127.0.0.2" if pid and int(pid[1]) == self.searcher else "127.0.0.1"
+            source = self.sources.get(int(pid[1]), "127.0.0.1") if pid else "127.0.0.1"
         conn = http.client.HTTPConnection("127.0.0.1", self.nas_port, timeout=8, source_address=(source, 0))
         try:
-            conn.request("GET", target, headers={"Host": host, **(headers or {})})
+            conn.request(method, target, body=body, headers={"Host": host, **(headers or {})})
             response = conn.getresponse()
             if discard and response.status == 200:
                 return response.status, None
@@ -236,7 +265,7 @@ class Retail(WfcClient, LedgerFixture):
             self.sql("SELECT encode(profile,'hex') FROM dswt.gts_profiles"), bytes(reversed(range(100))).hex()
         )
         self.assertEqual(call(searcher, "search", search), prefix)
-        self.assertEqual(call(owner, "post", upload(gen, offered)), OK)
+        self.assertEqual(call(owner, "post", self.checked_upload(gen, owner, offered)), OK)
         self.assertEqual(self.http(self.url(gen, owner, "post_finish", finish, age=121)), (403, b""))
         self.assertEqual(self.sql("SELECT state FROM dswt.gts_listings"), "pending")
         self.assertEqual(call(owner, "post_finish", finish), OK)
@@ -244,7 +273,7 @@ class Retail(WfcClient, LedgerFixture):
         advertised = call(owner, "get", work)
         self.assertEqual(advertised[:236], offered[:236])
         self.assertEqual(call(searcher, "search", search + b"\x00"), prefix + advertised)
-        self.assertEqual(call(searcher, "exchange", upload(gen, partner, owner)), advertised)
+        self.assertEqual(call(searcher, "exchange", self.checked_upload(gen, searcher, partner, owner)), advertised)
         self.assertEqual(self.http(self.url(gen, searcher, "exchange_finish", finish, age=121)), (403, b""))
         self.assertEqual(self.sql("SELECT state FROM dswt.gts_listings"), "reserved")
         # Lose the finish body after the server sends its headers, then restart
@@ -268,15 +297,15 @@ class Retail(WfcClient, LedgerFixture):
         self.assertEqual(call(owner, "delete", work), OK)
         self.assertEqual(call(owner, "result", work), EMPTY)
         # Reverse the roles so each player also collects a traded arrival.
-        self.assertEqual(call(searcher, "post", upload(gen, offered)), OK)
+        self.assertEqual(call(searcher, "post", self.checked_upload(gen, searcher, offered)), OK)
         self.assertEqual(call(searcher, "post_finish", finish), OK)
         advertised = call(owner, "search", search)[len(prefix) :]
-        self.assertEqual(call(owner, "exchange", upload(gen, partner, searcher)), advertised)
+        self.assertEqual(call(owner, "exchange", self.checked_upload(gen, owner, partner, searcher)), advertised)
         self.assertEqual(call(owner, "exchange_finish", finish), OK)
         self.assertEqual(call(searcher, "result", work)[:236], partner[:236])
         self.assertEqual(call(searcher, "delete", work), OK)
         for player in (owner, searcher):
-            self.assertEqual(call(player, "post", upload(gen, offered)), OK)
+            self.assertEqual(call(player, "post", self.checked_upload(gen, player, offered)), OK)
             self.assertEqual(call(player, "post_finish", finish), OK)
             self.assertEqual(call(player, "get", work)[:236], offered[:236])
             self.assertEqual(call(player, "return"), OK)
@@ -292,10 +321,51 @@ class Retail(WfcClient, LedgerFixture):
         self.journey(4)
 
     def test_gen_v_cartridge(self):
-        self.owner = int(self.login(self.ticket("IRAJ01234ab", "IRBO"), gen_v=True)[1]["profileid"])
-        self.searcher = int(self.login(self.ticket("IRAJ7654321", "IRAO"), gen_v=True,
-                                       source="127.0.0.2")[1]["profileid"])
+        self.gen5_login()
         self.journey(5)
+
+    def test_validation_refusal_identity_and_changed_upload(self):
+        self.gen5_login(shared_address=True)
+        offered, different = listing(5, 1, 2), listing(5, 2, 1)
+        for species in (3, 4):
+            self.assertEqual(self.check(self.owner, listing(5, species, 2)), (200, CHECK_DENIED))
+        authorized = self.checked_upload(5, self.owner, offered)
+        swapped = different + authorized[len(offered):]
+        self.assertEqual(self.success(5, self.owner, "post", swapped), REFUSED)
+        self.assertEqual(self.success(5, self.searcher, "post", authorized), REFUSED)
+        self.assertEqual(self.sql("SELECT count(*) FROM dswt.gts_listings"), "0")
+
+        token = self.tokens[self.owner]
+        body = token + b"\0\0\1" + offered[:220]
+
+        def post(data, **kwargs):
+            return self.http(CHECK_PATH, host=VALIDATION_HOST, method="POST", body=data, **kwargs)
+
+        self.assertEqual(post(body, source="127.0.0.2", headers={"X-DSWT-Peer": "127.0.0.1"}), (401, b""))
+        gp_token = self.ticket("IRAJ01234ab", "IRBO")["token"].encode()
+        self.assertEqual(post(gp_token + body[len(token):]), (401, b""))
+        self.assertEqual(post(b"0" * len(token) + body[len(token):]), (401, b""))
+        bad_core = bytearray(body)
+        bad_core[-220 + 6] ^= 1
+        for data in (b"", body[:-1], body + b"x", token + b"\0\1\0" + offered[:220],
+                     token + b"x\0\1" + offered[:220], b"!" + body[1:], bad_core, bytes(8193)):
+            self.assertEqual(post(data), (400, b""))
+        self.assertEqual(self.http(CHECK_PATH, host=VALIDATION_HOST), (400, b""))
+        self.assertEqual(self.http(CHECK_PATH, host=HOST, method="POST", body=body), (400, b""))
+        self.assertEqual(self.http("/other", host=VALIDATION_HOST, method="POST", body=body), (404, b""))
+        samples = metrics(self.gts_metrics)
+        for result in ("ok", "unauthenticated", "illegal_pokemon", "invalid_request"):
+            self.assertRegex(samples, rf'dswt_requests_total\{{service="gts",operation="validate",result="{result}"\}} [1-9]')
+        self.sql("UPDATE dswt.wfc_login_addresses SET expires_at=now()")
+        self.assertEqual(post(body), (401, b""))
+
+    def test_validation_budget_follows_authenticated_pid(self):
+        self.gen5_login(shared_address=True)
+        offered = listing(5, 1, 2)
+        statuses = [self.check(self.owner, offered)[0] for _ in range(16)]
+        self.assertIn(200, statuses)
+        self.assertIn(408, statuses)
+        self.assertEqual(self.check(self.searcher, offered)[0], 200)
 
     def test_refusal_and_malformed_operations_leave_ledger_empty(self):
         for gen in (4, 5):
@@ -326,16 +396,28 @@ class Retail(WfcClient, LedgerFixture):
         self.assertNotIn("data=", Path(self.log.name).read_text())
 
     def test_busy_barrier_and_database_failures_are_transport_errors(self):
+        self.gen5_login()
+        offered = listing(5, 1, 2)
+        approved = self.checked_upload(5, self.owner, offered)
         self.gateway.terminate()
         self.gateway.wait(8)
         self.backend.terminate()
         self.backend.wait(8)
         self.start_backend(workers=1)
         self.start_gateway()
-        for gen in (4, 5):
-            self.assertEqual(self.http(self.url(gen, 1, "post", upload(gen, listing(gen, 1, 2)))), (503, b""))
+        self.assertEqual(self.check(self.owner, offered), (408, b""))
+        self.assertIn('operation="validate",result="capacity"} 1\n', metrics(self.gts_metrics))
+        self.assertEqual(self.http(self.url(4, 1, "post", listing(4, 1, 2))), (503, b""))
+        self.assertEqual(self.http(self.url(5, self.owner, "post", approved)), (503, b""))
         self.assertEqual(self.sql("SELECT count(*) FROM dswt.gts_listings"), "0")
-        self.assertIn('dswt_validator_queue_rejections_total{source="gts"} 2\n', metrics(self.backend_metrics))
+        self.assertIn('dswt_validator_queue_rejections_total{source="gts"} 3\n', metrics(self.backend_metrics))
+        self.gateway.terminate()
+        self.gateway.wait(8)
+        self.backend.terminate()
+        self.backend.wait(8)
+        self.start_backend()
+        self.start_gateway()
+        self.assertEqual(self.checked_upload(5, self.owner, offered), approved)
         hold = self.root / "archive/hold"
         hold.touch()
         self.addCleanup(hold.unlink)
@@ -344,23 +426,24 @@ class Retail(WfcClient, LedgerFixture):
         self.assertEqual(self.http(self.url(4, 1, "result")), (503, b""))
 
     def test_destination_eligibility_in_search_and_both_exchange_directions(self):
+        self.gen5_login()
         gen, owner, searcher = 5, self.owner, self.searcher
         search = struct.pack("<HBBBBB", 5, 3, 0, 0, 0, 7)
         restricted = listing(gen, 5, 2, version=23)
-        self.assertEqual(self.success(gen, owner, "post", upload(gen, restricted)), OK)
+        self.assertEqual(self.success(gen, owner, "post", self.checked_upload(gen, owner, restricted)), OK)
         self.assertEqual(self.success(gen, owner, "post_finish", bytes(8)), OK)
         self.assertEqual(self.success(gen, searcher, "setProfile", bytes([21]) + bytes(99)), bytes(8))
         self.assertEqual(self.success(gen, searcher, "search", search), OK)
         self.assertEqual(self.success(gen, searcher, "setProfile", bytes([23]) + bytes(99)), bytes(8))
         visible = self.success(gen, searcher, "search", search)
         self.assertEqual(visible[2:238], restricted[:236])
-        wrong_receiver = upload(gen, listing(gen, 2, 5, version=21), owner)
+        wrong_receiver = self.checked_upload(gen, searcher, listing(gen, 2, 5, version=21), owner)
         self.assertEqual(self.success(gen, searcher, "exchange", wrong_receiver), REFUSED)
         self.assertEqual(self.success(gen, owner, "return"), OK)
-        self.assertEqual(self.success(gen, owner, "post", upload(gen, listing(gen, 2, 5, version=21))), OK)
+        self.assertEqual(self.success(gen, owner, "post", self.checked_upload(gen, owner, listing(gen, 2, 5, version=21))), OK)
         self.assertEqual(self.success(gen, owner, "post_finish", bytes(8)), OK)
         self.assertGreater(len(self.success(gen, searcher, "search", bytes([2]) + search[1:])), 2)
-        self.assertEqual(self.success(gen, searcher, "exchange", upload(gen, restricted, owner)), REFUSED)
+        self.assertEqual(self.success(gen, searcher, "exchange", self.checked_upload(gen, searcher, restricted, owner)), REFUSED)
         self.assertEqual(self.sql("SELECT state FROM dswt.gts_listings"), "listed")
 
     def test_online_gp_refreshes_gts_access_until_disconnect(self):

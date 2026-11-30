@@ -1,12 +1,12 @@
 #include "gts_record.h"
 #include "game_variant.h"
+#include "gts/validation.h"
 
 #include <climits>
 #include <stdexcept>
 
 namespace dswt::server::gts {
 namespace {
-constexpr std::size_t kPk5Party = 220;
 constexpr std::size_t kOffer = 0xec, kRequest = 0xf0, kTrainer = 0xf6, kDeposit = 0xf8, kExchange = 0x100,
                       kPid = 0x108, kFlag4 = 0x121, kFlag5 = 0x123;
 constexpr std::size_t kOfferLevel = 0xef, kRequestMinimum = 0xf3, kRequestMaximum = 0xf4;

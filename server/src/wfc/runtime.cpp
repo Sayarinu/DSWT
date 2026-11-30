@@ -61,7 +61,7 @@ std::string State::Metrics() const {
   text += "dswt_wfc_forwarded_messages_total{type=\"" + std::string(kBuddyMessage) + "\"} " +
           std::to_string(forwarded.load()) + "\n";
   static constexpr std::array<std::string_view, static_cast<unsigned>(HttpRoute::Count)> routes{
-      "nas", "conntest", "gamestats2", "unknown"};
+      "nas", "conntest", "gamestats2", "vld", "unknown"};
   text += "# TYPE dswt_wfc_http_requests_total counter\n";
   for (std::size_t i = 0; i < routes.size(); ++i)
     text += "dswt_wfc_http_requests_total{route=\"" + std::string(routes[i]) + "\"} " +

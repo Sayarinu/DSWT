@@ -1,7 +1,30 @@
 #include "gts/codec.h"
+#include "gts/validation.h"
 #include <gtest/gtest.h>
 
 namespace dswt::server::gts {
+TEST(GtsValidation, RejectsTruncationAndCorruptFraming) {
+  const std::string token(kServiceTokenBytes, 'a');
+  const auto body = token + std::string("\0\0\1", 3) + std::string(kPk5Party, 'x');
+  ASSERT_TRUE(IsCheckBody(body));
+  for (std::size_t n = 0; n < body.size(); ++n) EXPECT_FALSE(IsCheckBody(body.substr(0, n)));
+  EXPECT_FALSE(IsCheckBody(body + "x"));
+  for (std::size_t i = 0; i < kCheckHeader; ++i) {
+    auto corrupted = body;
+    corrupted[i] = static_cast<char>(0xff);
+    EXPECT_FALSE(IsCheckBody(corrupted));
+  }
+}
+TEST(GtsValidation, ReceiptBindsCoreAndLoginAndTravelsAfterBigEndianResult) {
+  const auto tag = SignCore("session", "core");
+  ASSERT_EQ(tag.size(), 128u);
+  EXPECT_TRUE(MatchesReceipt("session", "core", tag));
+  EXPECT_FALSE(MatchesReceipt("other", "core", tag));
+  EXPECT_FALSE(MatchesReceipt("session", "changed", tag));
+  EXPECT_FALSE(MatchesReceipt("session", "core", tag.substr(0, 32)));
+  EXPECT_EQ(CheckResponse(tag), std::string(5, '\0') + tag);
+  EXPECT_EQ(CheckResponse(""), std::string("\0\0\0\0\1", 5) + std::string(128, '\0'));
+}
 TEST(GtsCodec, RetailSyntheticVectors) {
   EXPECT_EQ(Decode({1, GtsGeneration::Four}, "SjssHESdhJk="), "");
   EXPECT_EQ(Decode({1, GtsGeneration::Five}, "LbhCswEAAAAAAAAA"), "");

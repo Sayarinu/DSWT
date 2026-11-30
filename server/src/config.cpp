@@ -64,7 +64,7 @@ unsigned short LoadMetricsPort() { return Port("WT_METRICS_PORT", 0); }
 
 GtsConfig LoadGtsConfig() {
   GtsConfig config{Port("WT_GTS_PORT", kDefaultGtsPort), LoadMetricsPort(),
-                   "gamestats2.gs." + Environment("WT_WFC_DOMAIN", "dswt.sayarin.xyz"),
+                   Environment("WT_WFC_DOMAIN", "dswt.sayarin.xyz"),
                    Environment("WT_TRADE_TARGET", "127.0.0.1:50053"), Environment("WT_GTS_CHALLENGE_KEY", "")};
   PrivateAddress(config.target, false);
   return config;

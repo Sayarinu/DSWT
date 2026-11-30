@@ -1,5 +1,6 @@
 #include "runtime.h"
 #include "nas.h"
+#include "../gts/validation.h"
 #include "dswt/server/http_limits.h"
 
 #include <boost/beast/http.hpp>
@@ -35,10 +36,11 @@ HttpRoute MatchHost(const Request &request, const std::string &domain) {
   if (beast::iequals(service, "nas")) return HttpRoute::Nas;
   if (beast::iequals(service, "conntest")) return HttpRoute::Conntest;
   if (beast::iequals(service, "gamestats2.gs")) return HttpRoute::Gamestats;
+  if (beast::iequals(service, "vld")) return HttpRoute::Validation;
   return HttpRoute::Unknown;
 }
 
-Task HandleNas(State &state, const std::string &peer, const Request &request, Reply &reply) {
+Task HandleNas(State &state, const Address &address, const Request &request, Reply &reply) {
   reply.set(http::field::content_type, "application/x-www-form-urlencoded");
   auto target = request.target();
   if (target != "/ac" && target != "/pr")
@@ -47,9 +49,9 @@ Task HandleNas(State &state, const std::string &peer, const Request &request, Re
     reply.result(http::status::method_not_allowed);
   else {
     try {
-      state.LoginBudget(peer);
+      state.LoginBudget(detail::NetworkKey(address));
       auto fields = ParseForm(request.body());
-      auto process = [&] { return Form(Nas(state.store, {target.data(), target.size()}, fields, state.host)); };
+      auto process = [&] { return Form(Nas(state.store, {target.data(), target.size()}, fields, state.host, ClientAddress(address))); };
       if (target == "/pr")
         reply.body() = process();
       else
@@ -72,15 +74,25 @@ Task HandleNas(State &state, const std::string &peer, const Request &request, Re
   }
 }
 
-Task ForwardGts(const State &state, const Address &address, const Request &request, Reply &reply) {
-  if (request.method() != http::verb::get || !request.body().empty()) {
+Task ForwardGts(const State &state, const Address &address, const Request &request, Reply &reply, HttpRoute route) {
+  const bool validation = route == HttpRoute::Validation;
+  if (validation && request.target() != gts::kValidationPath) {
+    reply.result(http::status::not_found);
+    co_return;
+  }
+  if (validation ? (request.method() != http::verb::post || request.body().size() > gts::kCheckBodySize)
+                 : (request.method() != http::verb::get || !request.body().empty())) {
     reply.result(http::status::bad_request);
     co_return;
   }
   // Rebuild the headers at the trust boundary. The original request may have
   // multiple peer headers, or a Connection field naming other headers.
-  Request forwarded{http::verb::get, request.target(), kHttp10};
-  forwarded.set(http::field::host, "gamestats2.gs." + state.domain);
+  Request forwarded{request.method(), request.target(), kHttp10};
+  forwarded.set(http::field::host, (validation ? "vld." : "gamestats2.gs.") + state.domain);
+  if (validation) {
+    forwarded.body() = request.body();
+    forwarded.prepare_payload();
+  }
   forwarded.set("X-DSWT-Peer", ClientAddress(address));
   forwarded.keep_alive(false);
   beast::tcp_stream upstream(co_await asio::this_coro::executor);
@@ -150,13 +162,14 @@ Task ServeHttp(tcp::socket socket, State &state, Address address, std::unique_pt
     ++state.http_requests[static_cast<unsigned>(route)];
     switch (route) {
     case HttpRoute::Nas:
-      co_await HandleNas(state, peer, request, reply);
+      co_await HandleNas(state, address, request, reply);
       break;
     case HttpRoute::Conntest:
       HandleConntest(request, reply);
       break;
     case HttpRoute::Gamestats:
-      co_await ForwardGts(state, address, request, reply);
+    case HttpRoute::Validation:
+      co_await ForwardGts(state, address, request, reply, route);
       break;
     default:
       reply.result(http::status::not_found);

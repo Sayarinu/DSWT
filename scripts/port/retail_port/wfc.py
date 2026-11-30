@@ -14,6 +14,9 @@ GEN5 = {b"IRB", b"IRA", b"IRE", b"IRD"}
 SERVICES = (b"conntest", b"available.gs", b"gpcm.gs", b"gpsp.gs", b"master.gs",
             b"ms%d.gs", b"natneg1.gs", b"natneg2.gs", b"gamestats2.gs")
 NAS_URL = b"http://nas.%s/ac"
+VALIDATION_URL = b"http://vld.%s/pokemon/validate"
+VALIDATION_HOST = re.compile(rb"pkvldt(?:prod|test|dev)\.nintendo\.co\.jp", re.I)
+STOCK_VALIDATION_URL = re.compile(rb"https?://" + VALIDATION_HOST.pattern + rb"/pokemon/validate(?=\x00)", re.I)
 HTTPS_NAS = b"https://nas."
 WORD = struct.Struct("<I")
 GAME_FAMILY = slice(0x0c, 0x0f)
@@ -54,7 +57,10 @@ PLACEHOLDERS = tuple(b"." + s.encode() for s in RESERVED if s != STOCK_DOMAIN.de
 STALE_NAS = re.compile(rb"nas(?:\.[a-z0-9-]{1,63}){0,8}\.nintendowifi\.net\b", re.I)
 
 
-def rewrite_names(body, domain):
+def rewrite_names(body, domain, gen5):
+    if gen5:
+        for match in STOCK_VALIDATION_URL.finditer(bytes(body)):
+            body[match.start():match.end()] = (VALIDATION_URL % domain).ljust(len(match[0]), b"\0")
     for match in HOST.finditer(bytes(body)):
         start = match.start()
         end = body.find(b"\0", match.end(), match.end() + MAX_STRING)
@@ -72,6 +78,8 @@ def check_stale(view, release, *, code=False):
     # Overlap covers a whole DNS name across scan chunks.
     for offset in range(0, len(view), SCAN_CHUNK):
         chunk = view[max(0, offset - MAX_STRING):offset + SCAN_CHUNK].lower()
+        if b"pkvldt" in chunk and VALIDATION_HOST.search(chunk):
+            raise ValueError("Target contains a stock validation hostname")
         if STOCK_DOMAIN in chunk and (code or STALE_NAS.search(chunk) or HOST.search(chunk)):
             raise ValueError("Target contains a stock WFC hostname")
         if HTTPS_NAS in chunk:
@@ -90,14 +98,19 @@ def verify(rom, profile, release):
     missing = {s: re.compile(rb"(?<![a-z0-9-])" + re.escape(s + b"." + profile.domain) + rb"(?=[/:\x00])")
                for s in services}
     nas_login = NAS_URL % profile.domain + b"\0"
+    validation = VALIDATION_URL % profile.domain + b"\0"
+    found_validation = family in GEN4
     found_login = False
     check_stale(rom, release)
     for _, body, _, _ in modules(rom):
         check_stale(body, release, code=True)
         missing = {s: pattern for s, pattern in missing.items() if not pattern.search(body)}
+        found_validation = found_validation or validation in body
         found_login = found_login or nas_login in body
     if missing:
         raise ValueError(f"Missing WFC service names: {sorted(missing)}")
+    if not found_validation:
+        raise ValueError("Missing plain HTTP Gen V validation URL")
     if not found_login:
         raise ValueError("Missing plain HTTP NAS login URL")
 
@@ -158,10 +171,11 @@ def configure(rom, profile, digest_symbols=None):
     family = bytes(rom[GAME_FAMILY])
     out, expanded = bytearray(rom), {}
     for _, image, start, entry in modules(rom, for_build=True):
-        if STOCK_DOMAIN not in image.lower():
+        lower = image.lower()
+        if STOCK_DOMAIN not in lower and (family not in GEN5 or b"pkvldt" not in lower):
             continue
         body = bytearray(image)
-        rewrite_names(body, profile.domain)
+        rewrite_names(body, profile.domain, family in GEN5)
         if body == image:
             continue
         if entry is None or not nds.u32(rom, entry + OVERLAY_FLAGS) & COMPRESSED:

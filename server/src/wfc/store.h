@@ -30,8 +30,10 @@ class Store {
 public:
   Store(std::string database, unsigned login_seconds) : database_(std::move(database)), login_seconds_(login_seconds) {}
   void Create(const std::string &nas_id, const std::string &password) const;
-  void CheckUser(const std::string &nas_id, const std::string &password) const;
-  Ticket Issue(const std::string &nas_id, const std::string &password, const std::string &save) const;
+  std::string ServiceToken(const std::string &nas_id, const std::string &password, const std::string &address,
+                           const std::string &game, bool validation) const;
+  Ticket Issue(const std::string &nas_id, const std::string &password, const std::string &save,
+               const std::string &game) const;
   Identity Redeem(const std::string &token, const std::string &client, const std::string &server,
                   const std::string &response, Generation generation, const std::string &address) const;
   void RefreshLogin(const std::string &profile, const std::string &address) const;

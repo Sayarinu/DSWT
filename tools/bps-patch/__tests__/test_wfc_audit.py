@@ -15,7 +15,7 @@ sys.path.insert(0, str(HERE.parent))
 sys.path.insert(0, str(HERE.parents[3] / "scripts/port/tests"))
 import patcher
 from support import PROFILE, arm9, blz, with_arm9
-from wfc_fixture import ARM9_AT, WT, OVERLAY_AT, TABLE, WIFI, cartridge
+from wfc_fixture import ARM9_AT, WT, SYMBOLS, OVERLAY_AT, TABLE, WIFI, cartridge
 
 
 class WfcAuditTests(unittest.TestCase):
@@ -49,9 +49,20 @@ class WfcAuditTests(unittest.TestCase):
         with self.assertRaisesRegex(patcher.PatchError, "Missing plain HTTP NAS login"):
             self.audit(without_login)
 
+    def test_gen5_release_requires_validation_url_and_rejects_any_stock_copy(self):
+        for code in (b"IRBO", b"IRDO"):
+            target = patcher.wfc.configure(cartridge(code), self.profile, SYMBOLS)
+            self.audit(target)
+            self.assertEqual(target[ARM9_AT:ARM9_AT + len(WT)], WT)
+            with self.assertRaisesRegex(patcher.PatchError, "Gen V validation URL"):
+                self.audit(target.replace(b"http://vld.", b"http://off."))
+            with self.assertRaisesRegex(patcher.PatchError, "stock validation hostname"):
+                self.audit(target + b"PKVLDTPROD.NINTENDO.CO.JP")
+
     def test_audits_the_expanded_arm9_of_a_compressed_target(self):
         for payload, error in ((b"valid compressed code", None),
                                (b"unknown.nintendowifi.net", "stock WFC"),
+                               (b"pkvldtprod.nintendo.co.jp", "stock validation hostname"),
                                (b"https://nas.dswt.games/ac", "HTTPS NAS")):
             target = with_arm9(self.target, arm9(payload + bytes(128), 128), footer=False)
             if error:
@@ -79,29 +90,35 @@ class WfcAuditTests(unittest.TestCase):
 @unittest.skipUnless(os.environ.get("DSWT_FLIPS_PROVENANCE"), "requires prepared Flips")
 class WfcReleaseTests(unittest.TestCase):
     def test_configured_target_roundtrips_through_release_creation(self):
-        with tempfile.TemporaryDirectory(dir=HERE.parents[3] / "game") as name:
-            root = Path(name)
-            (root / "game").mkdir()
-            with patch.dict(os.environ):
-                os.environ.pop("DSWT_WFC_DOMAIN", None)
-                profile = patcher.wfc_profile.configuration(release=True)
-                linked = cartridge(b"CPUE")
-                base = bytearray(linked)
-                base[ARM9_AT:ARM9_AT + len(WT)] = bytes(len(WT))
-                target = patcher.wfc.configure(linked, profile)
-                (root / "base.nds").write_bytes(base)
-                (root / "target.nds").write_bytes(target)
-                pins = dict(PROFILE, current_spki_sha256=hashlib.sha256(b"current pin").hexdigest(),
-                            next_spki_sha256=hashlib.sha256(b"next pin").hexdigest())
-                (root / "wt.json").write_text(json.dumps(pins))
-                variant = dict(id="us-rev0", game="Pokémon Platinum", name="USA", game_code="CPUE", revision=0,
-                               size=len(base), sha256=patcher.sha256(base), pristine_verified=True, planned_patch="dswt-us.bps")
-                flips = patcher.Flips(json.loads(Path(os.environ["DSWT_FLIPS_PROVENANCE"]).read_text()))
-                bundle = root / "game/bundle"
-                manifest = patcher.create([(root / "base.nds", root / "target.nds")], root / "wt.json", bundle,
-                                          "0.1", flips, {"dirty": False, "commit": "a" * 40,
-                                          "upstream_repository": "fixture", "upstream_revision": "b" * 40},
-                                          catalog={"variants": [variant]}, root=root)
-                self.assertEqual(manifest["wfc_domain"], "dswt.sayarin.xyz")
-                patcher.apply(bundle / "manifest.json", root / "base.nds", root / "reconstructed.nds")
-                self.assertEqual((root / "reconstructed.nds").read_bytes(), target)
+        for code, title in (("CPUE", "Platinum"), ("IRBO", "Black"), ("IRDO", "White 2")):
+            with self.subTest(code=code), tempfile.TemporaryDirectory(dir=HERE.parents[3] / "game") as name:
+                self.release_roundtrip(Path(name), code, title)
+
+    def release_roundtrip(self, root, code, title):
+        (root / "game").mkdir()
+        with patch.dict(os.environ):
+            os.environ.pop("DSWT_WFC_DOMAIN", None)
+            profile = patcher.wfc_profile.configuration(release=True)
+            linked = cartridge(code.encode())
+            base = bytearray(linked)
+            base[ARM9_AT:ARM9_AT + len(WT)] = bytes(len(WT))
+            target = patcher.wfc.configure(linked, profile, SYMBOLS)
+            (root / "base.nds").write_bytes(base)
+            (root / "target.nds").write_bytes(target)
+            pins = dict(PROFILE, current_spki_sha256=hashlib.sha256(b"current pin").hexdigest(),
+                        next_spki_sha256=hashlib.sha256(b"next pin").hexdigest())
+            (root / "wt.json").write_text(json.dumps(pins))
+            variant = dict(id="us-rev0", game="Pokémon " + title, name="USA", game_code=code, revision=0,
+                           size=len(base), sha256=patcher.sha256(base), pristine_verified=True, planned_patch="dswt-us.bps")
+            flips = patcher.Flips(json.loads(Path(os.environ["DSWT_FLIPS_PROVENANCE"]).read_text()))
+            bundle = root / "game/bundle"
+            manifest = patcher.create([(root / "base.nds", root / "target.nds")], root / "wt.json", bundle,
+                                      "0.1", flips, {"dirty": False, "commit": "a" * 40,
+                                      "upstream_repository": "fixture", "upstream_revision": "b" * 40},
+                                      catalog={"variants": [variant]}, root=root)
+            self.assertEqual(manifest["wfc_domain"], "dswt.sayarin.xyz")
+            patcher.apply(bundle / "manifest.json", root / "base.nds", root / "reconstructed.nds")
+            reconstructed = (root / "reconstructed.nds").read_bytes()
+            self.assertEqual(reconstructed, target)
+            self.assertEqual(reconstructed[ARM9_AT:ARM9_AT + len(WT)], WT)
+            self.assertEqual(b"http://vld.dswt.sayarin.xyz/pokemon/validate\0" in reconstructed, code.startswith("IR"))

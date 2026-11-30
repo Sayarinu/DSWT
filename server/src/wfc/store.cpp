@@ -33,12 +33,26 @@ void Store::Create(const std::string &id, const std::string &password) const {
   Authenticate(db, id, password, Failure::Collision);
 }
 
-void Store::CheckUser(const std::string &id, const std::string &password) const {
+std::string Store::ServiceToken(const std::string &id, const std::string &password, const std::string &address,
+                                const std::string &game, bool validation) const {
   detail::Database db(database_);
-  Authenticate(db, id, password);
+  const auto user = Authenticate(db, id, password);
+  const auto token = RandomHex(kTokenBytes);
+  if (validation) {
+    // The console requests its service token immediately after GP login. Heartbeats
+    // extend expiry but never change the order in which saves logged in.
+    db.Parameters("UPDATE dswt.wfc_login_addresses SET service_token_hash=sha256(convert_to($1,'UTF8')) "
+                  "WHERE profileid=(SELECT l.profileid FROM dswt.wfc_login_addresses l "
+                  "JOIN dswt.wfc_profiles p USING(profileid) WHERE p.userid=$2 AND l.address=$3::inet "
+                  "AND l.game_code=$4 AND l.expires_at>clock_timestamp() "
+                  "ORDER BY l.logged_in_at DESC,l.profileid LIMIT 1 FOR UPDATE OF l)",
+                  {token, user, address, game});
+  }
+  return token;
 }
 
-Ticket Store::Issue(const std::string &id, const std::string &password, const std::string &save) const {
+Ticket Store::Issue(const std::string &id, const std::string &password, const std::string &save,
+                    const std::string &game) const {
   detail::Database db(database_);
   const auto user = Authenticate(db, id, password);
   detail::Transaction tx(db);
@@ -50,9 +64,9 @@ Ticket Store::Issue(const std::string &id, const std::string &password, const st
                             {user, save});
   }
   Ticket ticket{RandomHex(kTokenBytes), NasChallenge()};
-  db.Parameters("INSERT INTO dswt.wfc_tokens (token_hash,profileid,challenge) "
-                "VALUES (sha256(convert_to($1,'UTF8')),$2,$3)",
-                {ticket.token, PQgetvalue(profile.get(), 0, 0), ticket.challenge});
+  db.Parameters("INSERT INTO dswt.wfc_tokens (token_hash,profileid,challenge,game_code) "
+                "VALUES (sha256(convert_to($1,'UTF8')),$2,$3,$4)",
+                {ticket.token, PQgetvalue(profile.get(), 0, 0), ticket.challenge, game});
   tx.Commit();
   return ticket;
 }
@@ -63,17 +77,20 @@ Identity Store::Redeem(const std::string &token, const std::string &client, cons
   detail::Transaction tx(db);
   auto row = db.Parameters(
       "WITH used AS (UPDATE dswt.wfc_tokens SET uses=uses+1 WHERE token_hash=sha256(convert_to($1,'UTF8')) "
-      "AND uses < $2::smallint AND expires_at > clock_timestamp() RETURNING profileid,challenge) "
-      "SELECT p.userid,p.profileid,used.challenge FROM used JOIN dswt.wfc_profiles p USING (profileid) "
+      "AND uses < $2::smallint AND expires_at > clock_timestamp() RETURNING profileid,challenge,game_code) "
+      "SELECT p.userid,p.profileid,used.challenge,used.game_code FROM used JOIN dswt.wfc_profiles p USING (profileid) "
       "WHERE left(p.gsbrcd,4)=$3",
       {token, std::to_string(kMaxTokenUses), FamilyFor(generation).save_code});
   if (!PQntuples(row.get())) throw Rejected(Failure::Token);
-  Identity identity{PQgetvalue(row.get(), 0, 0), PQgetvalue(row.get(), 0, 1), PQgetvalue(row.get(), 0, 2)};
+  enum Column { User, Profile, Challenge, GameCode };
+  Identity identity{PQgetvalue(row.get(), 0, User), PQgetvalue(row.get(), 0, Profile), PQgetvalue(row.get(), 0, Challenge)};
   if (!Equal(response, Proof(identity.challenge, token, client, server))) throw Rejected(Failure::Proof);
-  db.Parameters("INSERT INTO dswt.wfc_login_addresses (profileid,address,expires_at) "
-                "VALUES ($1,$2,clock_timestamp()+make_interval(secs => $3::integer)) "
-                "ON CONFLICT (profileid) DO UPDATE SET address=EXCLUDED.address,expires_at=EXCLUDED.expires_at",
-                {identity.profile, address, std::to_string(login_seconds_)});
+  db.Parameters("INSERT INTO dswt.wfc_login_addresses (profileid,address,expires_at,game_code) "
+                "VALUES ($1,$2,clock_timestamp()+make_interval(secs => $3::integer),$4) "
+                "ON CONFLICT (profileid) DO UPDATE SET address=EXCLUDED.address,expires_at=EXCLUDED.expires_at, "
+                "game_code=EXCLUDED.game_code,logged_in_at=EXCLUDED.logged_in_at,service_token_hash=NULL, "
+                "receipt_key=EXCLUDED.receipt_key",
+                {identity.profile, address, std::to_string(login_seconds_), PQgetvalue(row.get(), 0, GameCode)});
   tx.Commit();
   return identity;
 }

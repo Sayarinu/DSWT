@@ -125,9 +125,9 @@ TEST(WfcWire, BoundedRandomBinaryInputsAreParsedOrRejected) {
 TEST(WfcWire, WordFilterCountsAlignedUtf16TabSeparators) {
   Store unused("", 1);
   Fields fields{{"wenc", "UTF-16LE"}, {"words", std::string("\x09\x01\t\0\0\x09", 6)}};
-  EXPECT_EQ(Nas(unused, "/pr", fields, "").at("prwords"), "00");
+  EXPECT_EQ(Nas(unused, "/pr", fields, "", "").at("prwords"), "00");
   fields["words"] = "x";
-  EXPECT_THROW(Nas(unused, "/pr", fields, ""), Rejected);
+  EXPECT_THROW(Nas(unused, "/pr", fields, "", ""), Rejected);
 }
 } // namespace
 } // namespace dswt::server::wfc

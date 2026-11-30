@@ -29,6 +29,12 @@ def cartridge(code):
     if gen5:
         hosts.extend((b"natneg3.gs.nintendowifi.net", b"http://%s.comp.pubsvs.gs.nintendowifi.net/CompetitionService",
                       b"https://%s.auth.pubsvs.gs.nintendowifi.net/AuthService"))
+        hosts.extend((b"https://pkvldtprod.nintendo.co.jp/pokemon/validate",
+                      b"http://pkvldttest.nintendo.co.jp/pokemon/validate",
+                      b"https://pkvldtdev.nintendo.co.jp/pokemon/validate"))
+        # A second copy in a module with no nintendowifi.net strings.
+        validation = hosts[-3] + b"\0"
+        data[ARM9_AT + 0x280:ARM9_AT + 0x280 + len(validation)] = validation
     strings = b"\0".join(hosts) + b"\0"
     body[0x800:0x800 + len(strings)] = strings
     namespace = b"syachi2ds/web/" if gen5 else b"pokemondpds/"

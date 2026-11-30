@@ -16,7 +16,7 @@ namespace dswt::server {
 namespace {
 constexpr int kMetricPrecision = 12;
 constexpr const char *kOperationNames[] = {"invalid", "enroll", "submit", "status", "cancel", "collect", "acknowledge", "reconcile", "match", "legality",
-    "info", "setProfile", "post", "post_finish", "search", "result", "get", "delete", "return", "exchange", "exchange_finish", "challenge"};
+    "info", "setProfile", "post", "post_finish", "search", "result", "get", "delete", "return", "exchange", "exchange_finish", "challenge", "validate"};
 constexpr const char *kResultNames[] = {"transport_error", "ok", "processing", "invalid_request", "unauthenticated", "conflict", "not_found",
                                   "capacity", "illegal_pokemon", "counter_mismatch", "cursor_ahead", "unavailable"};
 constexpr std::uint64_t kBounds[] = {5000, 10000, 25000, 50000, 100000, 250000, 500000, 1000000, 2000000, 5000000};
