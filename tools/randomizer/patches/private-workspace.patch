@@ -1,0 +1,30 @@
+diff --git a/src/com/dabomstew/pkrandom/newnds/NDSRom.java b/src/com/dabomstew/pkrandom/newnds/NDSRom.java
+index aaf92ba..8a17063 100755
+--- a/src/com/dabomstew/pkrandom/newnds/NDSRom.java
++++ b/src/com/dabomstew/pkrandom/newnds/NDSRom.java
+@@ -64,20 +64,11 @@ public class NDSRom {
+         this.romFilename = filename;
+         this.baseRom = new RandomAccessFile(filename, "r");
+         this.romOpen = true;
+-        // TMP folder?
+-        String rawFilename = new File(filename).getName();
+-        String dataFolder = "tmp_" + rawFilename.substring(0, rawFilename.lastIndexOf('.'));
+-        // remove nonsensical chars
+-        dataFolder = dataFolder.replaceAll("[^A-Za-z0-9_]+", "");
+-        File tmpFolder = new File(SysConstants.ROOT_PATH + dataFolder);
+-        tmpFolder.mkdir();
+-        if (tmpFolder.canWrite()) {
+-            writingEnabled = true;
+-            this.tmpFolder = SysConstants.ROOT_PATH + dataFolder + File.separator;
+-            tmpFolder.deleteOnExit();
+-        } else {
+-            writingEnabled = false;
+-        }
++        // Headless patcher runs keep extracted data private to this process.
++        File tmpDir = java.nio.file.Files.createTempDirectory("dswt-upgr-").toFile();
++        writingEnabled = true;
++        tmpFolder = tmpDir.getAbsolutePath() + File.separator;
++        tmpDir.deleteOnExit();
+         readFileSystem();
+         arm9_open = false;
+         arm9_changed = false;
