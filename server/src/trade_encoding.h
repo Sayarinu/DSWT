@@ -9,6 +9,10 @@
 namespace dswt::server::detail {
 
 bool NonzeroBytes(std::string_view bytes, std::size_t size);
+bool FriendCode(std::string_view code);
+bool FriendShape(const v1::FriendRequest &request);
+bool FriendWrites(v1::FriendAction action);
+bool FriendViewShape(std::string_view view, const v1::FriendRequest &request);
 bool CanonicalShape(std::string_view bytes);
 std::string HexBytes(std::string_view bytes);
 std::string UnhexBytes(std::string_view hex);

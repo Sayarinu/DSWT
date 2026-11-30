@@ -18,7 +18,7 @@ import sys
 import tempfile
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from retail_port import platinum  # noqa: E402
+from retail_port import platinum, wfc, wfc_profile  # noqa: E402
 
 ROOT = platinum.ROOT
 
@@ -51,8 +51,9 @@ def main(argv=None):
     try:
         work = args.work or ROOT / "game/retail-port" / args.language
         target = platinum.Target(args.language, args.rom, args.workspace, args.pristine, work)
+        profile = wfc_profile.configuration(connection_header=args.workspace / ".git/dswt-connection.h")
         rom = target.build()
-        write_new(args.output, rom)
+        write_new(args.output, wfc.configure(rom, profile))
     except (OSError, ValueError, RuntimeError) as error:
         parser.exit(1, f"Port failed; no ROM was written: {error}\n")
     print(f"Wrote {args.output} ({target.variant['game']} {target.variant['name']})")

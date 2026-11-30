@@ -26,6 +26,8 @@ enum {
     CP_KEY_INDEX_SHOW, CP_KEY_INDEX_JOIN, CP_KEY_INDEX_BACK, CP_KEY_COUNT
 };
 
+enum { CP_HEX_COLUMNS = 4, CP_HEX_DELETE = 16, CP_HEX_CONFIRM, CP_HEX_BACK, CP_HEX_COUNT };
+
 typedef struct CpKey {
     uint8_t x, y, w, h; /* in tiles on the bottom screen */
     uint8_t kind;       /* enum CpKeyKind */
@@ -37,6 +39,7 @@ typedef struct CpKeyboard {
     unsigned length, max; /* bytes typed, and at most */
     uint8_t layer;        /* CP_KEYS_* */
     uint8_t shown;        /* show the text rather than dots */
+    uint8_t hex;          /* Friend-code layout. */
     int cursor;           /* the highlighted key */
 } CpKeyboard;
 
@@ -52,11 +55,12 @@ int CpKeyboard_Backspace(CpKeyboard *);
 
 /* Key `index` as the current layer draws it. */
 void CpKeyboard_Key(const CpKeyboard *, int index, CpKey *out);
+int CpKeyboard_Enabled(const CpKeyboard *, int index);
 /* The key under a touch, or -1. */
-int CpKeyboard_Touch(int x, int y);
+int CpKeyboard_Touch(const CpKeyboard *, int x, int y);
 /* The key the D-pad reaches from `index`: dx -1/1 along its row (wrapping),
  * dy -1/1 to the nearest key in the row above or below (wrapping). */
-int CpKeyboard_Move(int index, int dx, int dy);
+int CpKeyboard_Move(const CpKeyboard *, int index, int dx, int dy);
 /* Press a key: types, edits or switches the layer. Returns its kind, for
  * Join and Back to be handled by the caller. */
 enum CpKeyKind CpKeyboard_Press(CpKeyboard *, int index);

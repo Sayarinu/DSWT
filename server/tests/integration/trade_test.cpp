@@ -212,6 +212,8 @@ TEST_F(TradeTest, RefusedNameReturnsOnlyToClientsThatAcceptServerReturns) {
   const auto offer = Status().trade();
   const auto trade = "'" + detail::HexBytes(offer.trade_id()) + "'::uuid";
   EXPECT_EQ(Scalar(("SELECT count(*) FROM dswt.offer_screenings WHERE NOT refused AND rule=1 AND trade_id=" + trade).c_str()), "1");
+  OfferScreener busy("", [](const auto &, auto) { return LegalityDecision{LegalityVerdict::Busy, {}}; }, kNameRule + 1);
+  EXPECT_EQ(busy.Poll(64), 0u);
   OfferScreener screener("", [](const auto &pk4, auto) {
     return pk4[8] == 0x77 ? LegalityDecision{LegalityVerdict::Illegal, {"ILLEGAL_RNG", kInappropriateName}, 0}
                           : LegalityDecision{LegalityVerdict::Legal, {}, kGenIVDestinations};
@@ -430,6 +432,15 @@ TEST_F(TradeTest, LedgerKeepsEachOfferInItsOwnersGeneration) {
     EXPECT_THROW(database.Parameters("INSERT INTO dswt.offer_destinations VALUES ($1::uuid,$2::smallint)",
         {detail::HexBytes(trade), std::to_string(set)}), detail::DatabaseError) << set;
   }
+}
+
+TEST_F(TradeTest, SchedulerBusyLeavesTheSubmissionRetryable) {
+  const auto request = Submission(auth);
+  verdict = LegalityVerdict::Busy;
+  EXPECT_EQ(Submit(request).context().result(), v1::RESULT_UNAVAILABLE);
+  EXPECT_EQ(Status().context().next_counter(), 1U);
+  verdict = LegalityVerdict::Legal;
+  EXPECT_EQ(Submit(request).context().result(), v1::RESULT_OK);
 }
 
 TEST_F(TradeTest, ValidatorOutageDoesNotBlockAcceptedReturnCollectAndAck) {
