@@ -1,6 +1,7 @@
 """Exercise the native editor using a local release bundle, patched cartridge and built jar."""
 import os
 from pathlib import Path
+import subprocess
 import sys
 import tempfile
 import time
@@ -87,6 +88,11 @@ class EditorTests(unittest.TestCase):
             output = editor.result[1]
             self.assertNotEqual(output, path)
             self.assertEqual(path.read_bytes(), b"preserve")
+            reader = HERE.parent / "randomizer/__tests__/ReadStarters.java"
+            readback = subprocess.run(["java", "-Djava.awt.headless=true", f"-Djava.io.tmpdir={work}",
+                                       "-cp", str(jar.resolve()), str(reader), str(output)], cwd=work,
+                                      check=True, capture_output=True, text=True)
+            self.assertEqual(readback.stdout.strip().splitlines()[-1], "1,4,7")
             log = Path(str(output) + ".log").read_text(encoding="utf-8")
             for name in ("Bulbasaur", "Charmander", "Squirtle"):
                 self.assertIn(name, log)
