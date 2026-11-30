@@ -11,6 +11,7 @@ from pathlib import Path
 import queue
 import sys
 import threading
+import zipfile
 
 MAX_SHORT_LABEL_LINES = 2
 
@@ -46,6 +47,13 @@ def identify(manifest, rom_path):
 def self_test(bundle_dir):
     """Check the manifest and that every patch matches it and walks cleanly."""
     manifest = load(bundle_dir)
+    if FROZEN:
+        try:
+            with zipfile.ZipFile(HERE / "dswt-randomizer.jar") as jar:
+                if not jar.read("DswtRandomizer.class") or not jar.read("cartridges.txt"):
+                    raise ValueError("Incomplete randomizer")
+        except (OSError, KeyError, zipfile.BadZipFile) as error:
+            raise ValueError("Randomizer missing or damaged") from error
     for entry in manifest["entries"]:
         patch = bundle.read_file(Path(bundle_dir) / entry["patch"]["file"], bps.MAX_PATCH, "Patch")
         if len(patch) != entry["patch"]["size"] or bundle.sha256(patch) != entry["patch"]["sha256"]:

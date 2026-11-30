@@ -25,11 +25,20 @@ https://github.com/Sayarinu/DSWT/wiki.
 ## Patch your game
 
 1. Back up your save file.
-2. Open DSWT Patcher, choose your ROM and save the patched copy. It checks your
-   ROM, explains any problem and verifies the result. Your original file is
-   never changed.
-3. Give the patched ROM the same name as your save, then open it in melonDS:
+2. Open DSWT Patcher and choose your ROM.
+3. For a randomized game, install Java 11 or later and open **Randomizer**.
+   Select any combination of starters, trainers, wild encounters, static
+   encounters and trade evolutions. A plus marks each enabled setting.
+   Choose **Back** when finished. Leaving all settings off applies only Wonder Trade.
+4. Choose **Save patched ROM**. If the filename exists, the patcher adds the
+   first available number, such as `Platinum (1).nds`. Check the saved name.
+5. Give the patched ROM and save matching names, then open the ROM in melonDS:
    `Platinum.nds` uses `Platinum.sav`.
+
+Randomization supports the English Black, White, Black 2 and White 2 releases
+and the supported French, German, Italian, Spanish and Korean Gen IV games.
+Japanese Platinum, HeartGold and SoulSilver also support randomization.
+Other supported dumps can use **Save patched ROM** with all settings off.
 
 The apps aren't code-signed. On Windows choose **More info**, then **Run
 anyway**. On macOS (Apple silicon) Control-click the app, choose **Open**, then
