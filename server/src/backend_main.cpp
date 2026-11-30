@@ -5,6 +5,7 @@
 #include "dswt/server/trade_service.h"
 #include "dswt/server/wal_archive_barrier.h"
 #include "admission.h"
+#include "gts/service.h"
 #include "dswt/server/metrics_server.h"
 
 #include <boost/asio.hpp>
@@ -33,15 +34,24 @@ int main() {
     const auto config = LoadBackendConfig();
     Telemetry::Global().Initialize(TelemetryRole::Backend);
     MetricsServer metrics(config.metrics_port, config.connection_info);
-    LegalityClient legality(config.legality_address, config.legality_policy);
+    LegalityClient legality(config.legality_address, config.legality_policy,
+                            kMaximumLegalityTimeout, config.validator_workers);
     // No attestation bypass: enrollment/operations stay PROCESSING until the
     // cluster's WAL archive covers them.
     WalArchiveBarrier recovery(config.connection_info);
     auto admission = std::make_shared<detail::ServiceAdmission>(config.submission_workers);
     IdentityService identities(config.connection_info, recovery.Barrier(), admission);
-    const SubmissionValidator validate = [&](const auto &data, auto format) { return legality.CheckNewSubmission(data, format); };
-    TradeService trades(config.connection_info, validate, recovery.Barrier(), admission);
-    OfferScreener screener(config.connection_info, validate);
+    const SubmissionValidator validate = [&](const auto &data, auto format) {
+      return legality.CheckNewSubmission(LegalitySource::WonderTrade, data, format);
+    };
+    const SubmissionValidator validate_friend = [&](const auto &data, auto format) {
+      return legality.CheckNewSubmission(LegalitySource::CompanionFriendTrade, data, format);
+    };
+    TradeService trades(config.connection_info, validate, recovery.Barrier(), admission, validate_friend);
+    gts::Service gts(config.connection_info, recovery.Barrier(), [&](const auto &data, auto format) {
+      return legality.CheckNewSubmission(LegalitySource::Gts, data, format);
+    });
+    OfferScreener screener(config.connection_info, validate, kNameRule, validate_friend);
     grpc::ServerBuilder builder;
     int port = 0;
     builder.AddListeningPort(config.address, grpc::InsecureServerCredentials(), &port);
@@ -55,6 +65,7 @@ int main() {
     builder.SetSyncServerOption(grpc::ServerBuilder::MAX_POLLERS, kMaximumPollers);
     builder.RegisterService(&identities);
     builder.RegisterService(&trades);
+    builder.RegisterService(&gts);
     auto server = builder.BuildAndStart();
     if (!server || port == 0) throw std::runtime_error("cannot start private trade backend");
     std::cout << "Trade backend listening on loopback port " << port << std::endl;

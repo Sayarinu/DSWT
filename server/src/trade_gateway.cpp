@@ -39,8 +39,9 @@ struct Frame {
   v1::Credentials auth;
   std::uint64_t counter;
   std::string_view body;
+  v1::FriendRequest room;
 
-  bool CustomSubmit() const { return version == wire::kVersionCustom; }
+  bool CustomSubmit() const { return operation == wire::kSubmit && version >= wire::kVersionCustom; }
   std::string SubmitDigest() const {
     if (CustomSubmit()) return detail::HashBytes(body.substr(wire::kSubmitPokemon, wire::kPk4Size));
     return std::string(body.substr(wire::kSubmitDigest, wire::kDigestSize));
@@ -55,27 +56,65 @@ struct Frame {
   }
 };
 
+v1::FriendRequest FriendCommand(const Frame &f) {
+  v1::FriendRequest r;
+  *r.mutable_context() = f.Mutation();
+  constexpr std::size_t action_size = sizeof(std::uint8_t), mode_size = sizeof(std::uint8_t);
+  constexpr std::size_t slot_size = sizeof(std::uint8_t), level_size = sizeof(std::uint8_t);
+  constexpr auto prefix = action_size + wire::kFriendCodeSize;
+  constexpr auto enrollment = wire::kFriendTrainerSize + mode_size;
+  constexpr std::size_t sizes[] = {0, action_size + enrollment, prefix + enrollment,
+      prefix + slot_size + level_size + wire::kPk4Size, prefix, prefix, action_size};
+  const auto action = Number(f.body, 0, action_size);
+  if (action < v1::FRIEND_CREATE || action > v1::FRIEND_RECOVER || f.body.size() != sizes[action]) throw InvalidFrame();
+  r.set_action(static_cast<v1::FriendAction>(action));
+  if (action != v1::FRIEND_CREATE && action != v1::FRIEND_RECOVER) {
+    auto code = f.body.substr(action_size, wire::kFriendCodeSize);
+    r.set_code(std::string(code));
+  }
+  if (action == v1::FRIEND_CREATE || action == v1::FRIEND_JOIN) {
+    const auto mode = Number(f.body, f.body.size() - mode_size, mode_size);
+    if (mode > 1) throw InvalidFrame();
+    r.set_allow_custom(mode != 0);
+    r.set_trainer(std::string(f.body.substr(f.body.size() - enrollment, wire::kFriendTrainerSize)));
+  } else if (action == v1::FRIEND_OFFER) {
+    r.set_slot(Number(f.body, prefix, slot_size));
+    r.set_level(Number(f.body, prefix + slot_size, level_size));
+    r.set_preview(std::string(f.body.substr(prefix + slot_size + level_size)));
+  }
+  return r;
+}
+
 Frame Decode(std::string_view packet) {
   if (packet.size() < wire::kRequestHeaderSize || packet.size() > wire::kMaxPacket ||
       packet.substr(0, wire::kMagic.size() - 1) != wire::kMagic.substr(0, wire::kMagic.size() - 1) ||
-      packet[wire::kMagic.size() - 1] < wire::kMagic.back() || packet[wire::kMagic.size() - 1] > wire::kVersionCustom ||
+      packet[wire::kMagic.size() - 1] < wire::kMagic.back() || packet[wire::kMagic.size() - 1] > wire::kVersionFriend ||
       Number(packet, wire::kRequestBodyLength, 2) != packet.size() - wire::kRequestHeaderSize) throw InvalidFrame();
   Frame frame{static_cast<unsigned char>(packet[wire::kMagic.size() - 1]), static_cast<unsigned char>(packet[wire::kRequestOperation]),
               std::string(packet.substr(wire::kRequestId, wire::kIdSize)), {}, Number(packet, wire::kRequestCounter, sizeof(std::uint64_t)),
-              packet.substr(wire::kRequestHeaderSize)};
+              packet.substr(wire::kRequestHeaderSize), {}};
   frame.auth.set_save_id(std::string(packet.substr(wire::kRequestSaveId, wire::kIdSize)));
   frame.auth.set_credential(std::string(packet.substr(wire::kRequestCredential, wire::kCredentialSize)));
   frame.auth.set_server_returns(frame.version >= wire::kVersionServerReturns);
   const bool enroll = frame.operation == wire::kEnroll;
-  const bool mutation = frame.operation == wire::kSubmit || frame.operation == wire::kCancel || frame.operation == wire::kAcknowledge;
-  if (frame.operation < wire::kEnroll || frame.operation > wire::kReconcile || !detail::NonzeroBytes(frame.request_id, wire::kIdSize) ||
+  bool room_write = false;
+  if (frame.operation == wire::kFriend) {
+    if (frame.version != wire::kVersionFriend) throw InvalidFrame();
+    frame.room = FriendCommand(frame);
+    if (!detail::FriendShape(frame.room)) throw InvalidFrame();
+    room_write = detail::FriendWrites(frame.room.action());
+  } else if (frame.version >= wire::kVersionCustom && frame.operation != wire::kSubmit) throw InvalidFrame();
+  const bool mutation = room_write || frame.operation == wire::kSubmit || frame.operation == wire::kCancel || frame.operation == wire::kAcknowledge;
+  if (frame.operation < wire::kEnroll || frame.operation > wire::kFriend || !detail::NonzeroBytes(frame.request_id, wire::kIdSize) ||
       !detail::NonzeroBytes(frame.auth.credential(), wire::kCredentialSize) ||
       enroll == detail::NonzeroBytes(frame.auth.save_id(), wire::kIdSize) ||
       mutation != (frame.counter != 0) || frame.counter == std::numeric_limits<std::uint64_t>::max()) throw InvalidFrame();
   constexpr std::size_t sizes[] = {0, 0, wire::kSubmitSize, wire::kTradeRequestSize, wire::kTradeRequestSize,
                                    wire::kTradeRequestSize, wire::kAckSize, wire::kReconcileSize};
+  if (frame.operation == wire::kFriend) return frame;
   if (frame.CustomSubmit()) {
-    if (frame.operation != wire::kSubmit || frame.body.size() != wire::kSubmitCustomSize ||
+    if (frame.operation != wire::kSubmit || frame.body.size() != (frame.version == wire::kVersionFriend ? wire::kSubmitFriendSize : wire::kSubmitCustomSize) ||
+        (frame.version == wire::kVersionFriend && !detail::FriendCode(frame.body.substr(wire::kSubmitCustomSize))) ||
         Number(frame.body, wire::kSubmitAllowCustom, 1) > 1) throw InvalidFrame();
   } else if (enroll) {
     if (frame.body.size() < wire::kEnrollHints || frame.body.size() > wire::kEnrollHints + wire::kEnrollHintsMax ||
@@ -234,7 +273,8 @@ GatewayReply TradeGateway::Exchange(std::string_view packet, grpc::ClientContext
     const auto frame = Decode(packet);
     unsigned observed = 0;
     const bool mutation = frame.operation == wire::kEnroll || frame.operation == wire::kSubmit ||
-        frame.operation == wire::kCancel || frame.operation == wire::kAcknowledge;
+        frame.operation == wire::kCancel || frame.operation == wire::kAcknowledge ||
+        (frame.operation == wire::kFriend && detail::FriendWrites(frame.room.action()));
     const auto trade = frame.operation >= wire::kStatus && frame.operation <= wire::kAcknowledge
         ? frame.body.substr(wire::kAckTrade, wire::kIdSize) : std::string_view{};
     RpcTelemetry trace(static_cast<Operation>(frame.operation), nullptr, [&] { return observed; },
@@ -254,12 +294,21 @@ GatewayReply TradeGateway::Exchange(std::string_view packet, grpc::ClientContext
         return value.save_id();
       });
     }
+    if (frame.operation == wire::kFriend) {
+      v1::FriendReply reply;
+      const auto status = impl_->trades->Friend(&context, frame.room, &reply);
+      return Finish(frame, status, reply, observed, [&](const auto &value) {
+        Require(detail::FriendViewShape(value.view(), frame.room));
+        return value.view();
+      });
+    }
     if (frame.operation == wire::kSubmit) {
       v1::SubmitRequest request;
       *request.mutable_context() = frame.Mutation();
       request.set_escrow_generation(Number(frame.body, wire::kSubmitGeneration, sizeof(std::uint64_t)));
       request.mutable_pokemon()->set_pk4(std::string(frame.body.substr(wire::kSubmitPokemon, wire::kPk4Size)));
       request.mutable_pokemon()->set_sha256(frame.SubmitDigest());
+      if (frame.version == wire::kVersionFriend) request.set_friend_code(std::string(frame.body.substr(wire::kSubmitCustomSize)));
       request.set_allow_custom(frame.CustomSubmit() && frame.body[wire::kSubmitAllowCustom] != 0);
       v1::MutationReply reply;
       const auto status = impl_->trades->Submit(&context, request, &reply);
@@ -319,7 +368,7 @@ GatewayReply TradeGateway::Exchange(std::string_view packet, grpc::ClientContext
     const auto status = impl_->trades->Reconcile(&context, request, &reply);
     return Finish(frame, status, reply, observed, [&](const auto &value) {
       Require(value.events_size() <= static_cast<int>(request.limit()) && value.context().event_highwater() >= request.after_event() &&
-          value.events_size() <= value.context().event_highwater() - request.after_event());
+          static_cast<std::uint64_t>(value.events_size()) <= value.context().event_highwater() - request.after_event());
       auto sequence = request.after_event();
       std::string events;
       for (const auto &event : value.events()) { Require(event.sequence() == ++sequence); events += Event(event, frame.auth.server_returns()); }

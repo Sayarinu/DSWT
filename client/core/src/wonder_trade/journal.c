@@ -108,7 +108,7 @@ static int RequestValid(const WtJournalEntry *entry, WtJournalHash hash)
         || Get(frame + WT_WIRE_REQUEST_BODY_LENGTH, 2) != (unsigned)length - WT_WIRE_REQUEST_HEADER_SIZE
         || memcmp(frame + WT_WIRE_REQUEST_CREDENTIAL, entry->credential, WT_WIRE_CREDENTIAL_SIZE) != 0) return 0;
     opcode = frame[WT_WIRE_REQUEST_OPERATION];
-    if (frame[WT_WIRE_MAGIC_SIZE - 1] == WT_WIRE_VERSION_CUSTOM && opcode != WT_OP_SUBMIT) return 0;
+    if (frame[WT_WIRE_MAGIC_SIZE - 1] >= WT_WIRE_VERSION_CUSTOM && opcode != WT_OP_SUBMIT) return 0;
     if (opcode == WT_OP_ENROLL) {
         return entry->phase == WT_JOURNAL_ENROLLING
             && length >= WT_WIRE_REQUEST_HEADER_SIZE + WT_WIRE_ENROLL_HINTS
@@ -126,7 +126,11 @@ static int RequestValid(const WtJournalEntry *entry, WtJournalHash hash)
         || entry->operationCounter == 0 || entry->operationCounter == UINT64_MAX
         || Get(frame + WT_WIRE_REQUEST_COUNTER, 8) != entry->operationCounter) return 0;
     if (opcode == WT_OP_SUBMIT) {
-        int custom = frame[WT_WIRE_MAGIC_SIZE - 1] == WT_WIRE_VERSION_CUSTOM;
+        int custom = frame[WT_WIRE_MAGIC_SIZE - 1] >= WT_WIRE_VERSION_CUSTOM;
+        if (frame[WT_WIRE_MAGIC_SIZE - 1] == WT_WIRE_VERSION_FRIEND) {
+            if (length != WT_WIRE_REQUEST_HEADER_SIZE + WT_WIRE_SUBMIT_FRIEND_SIZE) return 0;
+            length -= WT_WIRE_FRIEND_CODE_SIZE;
+        }
         return length == WT_WIRE_REQUEST_HEADER_SIZE + (custom ? WT_WIRE_SUBMIT_CUSTOM_SIZE : WT_WIRE_SUBMIT_SIZE)
             && Get(body + WT_WIRE_SUBMIT_GENERATION, 8) != 0
             && Get(body + WT_WIRE_SUBMIT_GENERATION, 8) <= entry->generation

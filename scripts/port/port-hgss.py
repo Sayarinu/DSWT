@@ -13,7 +13,7 @@ import sys
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts/port"))
-from retail_port import hgss  # noqa: E402
+from retail_port import hgss, wfc, wfc_profile  # noqa: E402
 
 _spec = importlib.util.spec_from_file_location("port_platinum", ROOT / "scripts/port/port-platinum.py")
 port_platinum = importlib.util.module_from_spec(_spec)
@@ -35,8 +35,9 @@ def main(argv=None):
     try:
         work = args.work or ROOT / "game/retail-port" / f"{args.game}-{args.language}"
         target = hgss.Target(args.game, args.language, args.rom, args.workspace, args.pristine, work)
+        profile = wfc_profile.configuration(connection_header=args.workspace / ".git/dswt-connection.h")
         rom = target.build()
-        port_platinum.write_new(args.output, rom)
+        port_platinum.write_new(args.output, wfc.configure(rom, profile))
     except (OSError, ValueError, RuntimeError) as error:
         parser.exit(1, f"Port failed; no ROM was written: {error}\n")
     print(f"Wrote {args.output} ({target.variant['game']} {target.variant['name']})")

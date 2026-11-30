@@ -3,6 +3,8 @@
 #include "postgres.h"
 #include "trade_encoding.h"
 
+#include <algorithm>
+#include <thread>
 #include <utility>
 
 namespace dswt::server::detail {
@@ -12,7 +14,7 @@ constexpr std::size_t kMaxRecoveryEntries = 4096;
 } // namespace
 
 
-RecoveryGate::RecoveryGate(RecoveryBarrier provider) : provider_(std::move(provider)) {}
+RecoveryGate::RecoveryGate(RecoveryBarrier provider, std::chrono::milliseconds wait) : provider_(std::move(provider)), wait_(wait) {}
 
 bool RecoveryGate::Covers(Database &database, const std::string &key, std::uint64_t generation) {
   if (!provider_) return false;
@@ -27,7 +29,15 @@ bool RecoveryGate::Covers(Database &database, const std::string &key, std::uint6
       entries_[key] = {generation, position};
     }
   }
-  return provider_(position);
+  // Retail has no PROCESSING reply. Give its archive time to cover this
+  // committed position without replaying the database mutation.
+  constexpr auto kPollInterval = std::chrono::milliseconds(50);
+  const auto deadline = std::chrono::steady_clock::now() + wait_;
+  while (!provider_(position)) {
+    if (std::chrono::steady_clock::now() >= deadline) return false;
+    std::this_thread::sleep_until(std::min(deadline, std::chrono::steady_clock::now() + kPollInterval));
+  }
+  return true;
 }
 
 } // namespace dswt::server::detail
