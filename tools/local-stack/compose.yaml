@@ -1,6 +1,6 @@
 x-server: &server
   image: ${DSWT_LOCAL_PROJECT}-server
-  platform: ${DSWT_LOCAL_PLATFORM}
+  platform: linux/amd64
   build:
     context: ../..
     dockerfile: server/Dockerfile

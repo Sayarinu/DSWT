@@ -32,6 +32,7 @@ OBSERVABILITY = Path(__file__).with_name("compose.observability.yaml")
 PRODUCTION = Path(__file__).with_name("compose.production.yaml")
 OBSERVABILITY_CONFIG = Path(__file__).with_name("observability")
 LABEL = "studio.nouvellelune.dswt.local-workspace"
+SERVER_PLATFORM = "linux/amd64"
 SERVICES = ("database", "gateway", "validator", "backend")
 OBSERVABILITY_SERVICES = ("prometheus", "alertmanager", "loki", "alloy", "grafana", "capture")
 DEFAULT_PORT = 8443

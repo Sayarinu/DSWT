@@ -74,6 +74,35 @@ class WorkflowTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     policy.workflow(data)
 
+    def test_validation_token_only_for_the_server_read_only_login(self):
+        path = ROOT / ".github/workflows/validate.yml"
+        real = policy.yaml.load(path.read_text(), Loader=policy.WorkflowLoader)
+        server = real["jobs"]["connectivity-server"]
+        real["jobs"] = {"connectivity-server": server}
+        # The composite is reviewed separately when policy.audit expands the workflow.
+        server["steps"][-1] = {"run": "docker build"}
+        login = lambda d: d["jobs"]["connectivity-server"]["steps"][1]
+
+        def review(data):
+            policy.review_server_login(data)
+            policy.workflow(data)
+
+        review(copy.deepcopy(real))
+        for change in [
+            lambda d: d.update(permissions={"contents": "read", "packages": "read"}),
+            lambda d: d["jobs"]["connectivity-server"]["permissions"].update(packages="write"),
+            lambda d: d["jobs"].update(other={"permissions": {"packages": "read"}, "runs-on": "ubuntu-24.04",
+                                               "steps": [{"run": "true"}]}),
+            lambda d: login(d).update(run="echo wrong"),
+            lambda d: login(d).update(shell="some-shell {0}"),
+            lambda d: login(d)["env"].update(GH_TOKEN="${{ secrets.PAT }}"),
+            lambda d: d["jobs"]["connectivity-server"]["steps"].append({"run": "true", "env": login(d)["env"].copy()}),
+        ]:
+            data = copy.deepcopy(real)
+            change(data)
+            with self.assertRaises(ValueError):
+                review(data)
+
     def test_publisher_may_only_write_packages_by_hand_from_main(self):
         real = policy.yaml.load((ROOT / ".github/workflows/publish-images.yml").read_text(), Loader=policy.WorkflowLoader)
         policy.publisher(real)
@@ -126,6 +155,7 @@ class WorkflowTests(unittest.TestCase):
             lambda d: d["on"]["push"].pop("paths"),
             lambda d: d["on"]["push"]["paths"].append("server/**"),
             lambda d: d["on"]["push"]["paths"].remove("server/ubuntu.sources"),
+            lambda d: d["on"]["push"]["paths"].remove("tools/image-audit/pins.json"),
             lambda d: d.update(permissions={"contents": "read", "packages": "write"}),
             lambda d: d["jobs"].update(extra=copy.deepcopy(job(d))),
             lambda d: job(d).update({"if": "always()"}),

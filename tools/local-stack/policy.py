@@ -139,8 +139,23 @@ def publisher(data):
     review_publish_job(data, PUBLISHED_DIGESTS)
 
 
+def review_server_login(data):
+    """Allow the workflow token only in the server build's read-only GHCR login."""
+    require(data.get("permissions") == {"contents": "read"}, "Validation defaults to source read access")
+    for name, job in data["jobs"].items():
+        if name != "connectivity-server":
+            require("packages" not in job.get("permissions", {}), "Only the server build needs package access")
+    server = data["jobs"]["connectivity-server"]
+    require(server.get("permissions") == {"contents": "read", "packages": "read"}, "Server builds may only read source and packages")
+    login = {"env": {"GH_TOKEN": "${{ github.token }}"},
+             "run": 'echo "$GH_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin'}
+    matches = [step for step in server["steps"] if {k: v for k, v in step.items() if k != "name"} == login]
+    require(len(matches) == 1, "Server builds need one reviewed GHCR login")
+    del matches[0]["env"]["GH_TOKEN"]  # Review all remaining expressions under the contribution rules.
+
+
 def base_publisher(data):
-    paths = ["tools/server-base/**", "server/ubuntu.sources", ".github/workflows/" + BASE_PUBLISHER]
+    paths = ["tools/server-base/**", "server/ubuntu.sources", "tools/image-audit/pins.json", ".github/workflows/" + BASE_PUBLISHER]
     require(data.get("on") == {"workflow_dispatch": "", "push": {"branches": ["main"], "paths": paths}},
             "Publish bases only by hand or on main when the base inputs change")
     require(data.get("permissions") == {}, "Only the base publish job may have permissions")
@@ -281,6 +296,7 @@ def audit(root):
         require(len(data) <= 256 * 1024, "Workflow too large to review")
         loaded = yaml.load(data, Loader=WorkflowLoader)
         if path.name == "validate.yml":
+            review_server_login(loaded)
             # Review the composite's actions under the same restrictions as the caller.
             action = ".github/actions/build-image/action.yml"
             content = (root / action).read_bytes()
