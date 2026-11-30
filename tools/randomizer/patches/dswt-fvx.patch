@@ -462,7 +462,7 @@ index e200ce6..3262bc0 100644
  
          CopyUpEvolutionsHelper.Options options = new CopyUpEvolutionsHelper.Options
 diff --git a/random/src/main/java/com/uprfvx/random/randomizers/StarterRandomizer.java b/random/src/main/java/com/uprfvx/random/randomizers/StarterRandomizer.java
-index 7dfe850..1e40885 100644
+index 7dfe850..7393e47 100644
 --- a/random/src/main/java/com/uprfvx/random/randomizers/StarterRandomizer.java
 +++ b/random/src/main/java/com/uprfvx/random/randomizers/StarterRandomizer.java
 @@ -31,7 +31,7 @@ public class StarterRandomizer extends Randomizer {
@@ -474,7 +474,17 @@ index 7dfe850..1e40885 100644
                  return;
              } else if (pickedStarters.size() > starterCount) {
                  //what.
-@@ -163,7 +163,7 @@ public class StarterRandomizer extends Randomizer {
+@@ -119,7 +119,8 @@ public class StarterRandomizer extends Randomizer {
+         Collections.shuffle(types, random);
+ 
+         for (Type type : types) {
+-            if(availableByType.get(type).size() > numStartersNeeded) {
++            SpeciesSet candidates = availableByType.get(type);
++            if (candidates != null && candidates.size() >= numStartersNeeded) {
+                 return type;
+             }
+         }
+@@ -163,7 +164,7 @@ public class StarterRandomizer extends Randomizer {
                  picks = chooseStartersOfTypes(availablePokemonByType, triangle);
              } catch (RandomizationException e) {
                  //If it failed, it's because this triangle isn't valid.
@@ -482,6 +492,15 @@ index 7dfe850..1e40885 100644
 +                typeTriangleList.remove(triangle);
                  picks = null; //this is theoretically unnecessary, but here for clarity
              }
+ 
+@@ -230,7 +231,7 @@ public class StarterRandomizer extends Randomizer {
+      * @return A new {@link List} containing each starter chosen. (Not a SpeciesSet so that the order remains random.)
+      */
+     private List<Species> chooseStartersBasic(int numberPicks, SpeciesSet available) {
+-        if(available.size() < numberPicks) {
++        if (available == null || available.size() < numberPicks) {
+             throw new RandomizationException("Not enough starters to choose from!");
+         }
  
 diff --git a/random/src/main/java/com/uprfvx/random/randomizers/TMHMTutorCompatibilityRandomizer.java b/random/src/main/java/com/uprfvx/random/randomizers/TMHMTutorCompatibilityRandomizer.java
 index ce05b7e..ecb43f9 100644
