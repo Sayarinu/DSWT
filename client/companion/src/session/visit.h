@@ -69,4 +69,14 @@ typedef struct CpVisit {
 int CpVisit_Run(WtEngine *engine, WtGame *game, uint32_t build, int slot, unsigned action,
     const CpTransport *transport, CpVisit *visit);
 
+/* A lost lobby reply may still have committed. Retain its exact frame while
+ * this save is loaded. After a power cut Recover reconstructs the room. */
+typedef struct CpFriendSession {
+    uint64_t nextCounter;
+    size_t pendingSize;
+    unsigned char pending[WT_WIRE_REQUEST_MAX];
+} CpFriendSession;
+
+int CpVisit_Friend(WtEngine *, const CpTransport *, WtWireRequest *, WtFriendView *, CpFriendSession *);
+
 #endif

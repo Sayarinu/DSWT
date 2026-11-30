@@ -1,5 +1,6 @@
 #pragma once
 
+#include "dswt/server/legality_client.h"
 #include "dswt/server/wire_layout.h"
 #include <array>
 #include <atomic>
@@ -15,8 +16,8 @@
 
 namespace dswt::server {
 
-enum class TelemetryRole { Gateway, Backend, Matcher };
-enum class Operation : unsigned { Invalid, Enroll, Submit, Status, Cancel, Collect, Acknowledge, Reconcile, Match, Legality, Count };
+enum class TelemetryRole { Gateway, Backend, Matcher, Gts };
+enum class Operation : unsigned { Invalid, Enroll, Submit, Status, Cancel, Collect, Acknowledge, Reconcile, Friend, Match, Legality, GtsInfo, GtsProfile, GtsPost, GtsPostFinish, GtsSearch, GtsResult, GtsGet, GtsDelete, GtsReturn, GtsExchange, GtsExchangeFinish, GtsChallenge, GtsValidate, Count };
 
 inline constexpr unsigned kTradeGenerations = 2;
 inline constexpr unsigned kTradeModes = 2;
@@ -48,11 +49,15 @@ public:
   void Initialize(TelemetryRole role);
   void Record(Operation, unsigned result, std::chrono::microseconds elapsed,
               std::string_view request_id = {}, std::string_view operation_id = {}, std::string_view trade_id = {}) noexcept;
+  void GtsDepositPublished() noexcept { gts_deposits_.fetch_add(1, std::memory_order_relaxed); }
   void Replay() noexcept { replays_.fetch_add(1, std::memory_order_relaxed); }
   void Refused() noexcept { refused_.fetch_add(1, std::memory_order_relaxed); }
   void SubmissionRefused(bool gen5, bool allow_custom) noexcept {
     submit_refusals_[gen5][allow_custom].fetch_add(1, std::memory_order_relaxed);
   }
+  void ValidatorQueued(LegalitySource source) noexcept;
+  void ValidatorDequeued(LegalitySource source, std::chrono::microseconds wait) noexcept;
+  void ValidatorRejected(LegalitySource source) noexcept;
   void SetLedger(LedgerMetrics);
   // Tests only: replace stderr as the log destination, and wait until queued lines are written.
   void SetLogSinkForTesting(std::function<bool(std::string_view)> sink);
@@ -67,8 +72,13 @@ private:
   std::array<std::array<std::atomic<std::uint64_t>, kResults>, kOperations> requests_{};
   std::array<std::array<std::atomic<std::uint64_t>, kBuckets + 1>, kOperations> latency_{};
   std::array<std::atomic<std::uint64_t>, kOperations> elapsed_us_{};
-  std::atomic<std::uint64_t> replays_{0}, dropped_logs_{0}, refused_{0};
+  std::atomic<std::uint64_t> gts_deposits_{0}, replays_{0}, dropped_logs_{0}, refused_{0};
   std::array<std::array<std::atomic<std::uint64_t>, kTradeModes>, kTradeGenerations> submit_refusals_{};
+  struct ValidatorQueueMetrics {
+    std::atomic<unsigned> depth{0};
+    std::atomic<std::uint64_t> wait_us{0}, waits{0}, rejected{0};
+  };
+  std::array<ValidatorQueueMetrics, static_cast<unsigned>(LegalitySource::Count)> validator_queues_{};
   std::atomic<bool> logs_{false};
   TelemetryRole role_ = TelemetryRole::Backend;
   mutable std::mutex ledger_mutex_;

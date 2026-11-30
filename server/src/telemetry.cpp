@@ -15,7 +15,8 @@
 namespace dswt::server {
 namespace {
 constexpr int kMetricPrecision = 12;
-constexpr const char *kOperationNames[] = {"invalid", "enroll", "submit", "status", "cancel", "collect", "acknowledge", "reconcile", "match", "legality"};
+constexpr const char *kOperationNames[] = {"invalid", "enroll", "submit", "status", "cancel", "collect", "acknowledge", "reconcile", "friend", "match", "legality",
+    "info", "setProfile", "post", "post_finish", "search", "result", "get", "delete", "return", "exchange", "exchange_finish", "challenge", "validate"};
 constexpr const char *kResultNames[] = {"transport_error", "ok", "processing", "invalid_request", "unauthenticated", "conflict", "not_found",
                                   "capacity", "illegal_pokemon", "counter_mismatch", "cursor_ahead", "unavailable"};
 constexpr std::uint64_t kBounds[] = {5000, 10000, 25000, 50000, 100000, 250000, 500000, 1000000, 2000000, 5000000};
@@ -108,6 +109,7 @@ void Telemetry::FlushLogsForTesting() {
 }
 
 static const char *RoleName(TelemetryRole role) {
+  if (role == TelemetryRole::Gts) return "gts";
   return role == TelemetryRole::Gateway ? "gateway" : role == TelemetryRole::Matcher ? "matcher" : "backend";
 }
 
@@ -149,6 +151,21 @@ void Telemetry::Record(Operation operation, unsigned result, std::chrono::micros
   } catch (...) { dropped_logs_.fetch_add(1, std::memory_order_relaxed); }
 }
 
+void Telemetry::ValidatorQueued(LegalitySource source) noexcept {
+  ++validator_queues_[static_cast<unsigned>(source)].depth;
+}
+
+void Telemetry::ValidatorDequeued(LegalitySource source, std::chrono::microseconds wait) noexcept {
+  auto &queue = validator_queues_[static_cast<unsigned>(source)];
+  --queue.depth;
+  queue.wait_us += wait.count();
+  ++queue.waits;
+}
+
+void Telemetry::ValidatorRejected(LegalitySource source) noexcept {
+  ++validator_queues_[static_cast<unsigned>(source)].rejected;
+}
+
 void Telemetry::SetLedger(LedgerMetrics metrics) {
   std::lock_guard<std::mutex> lock(ledger_mutex_);
   ledger_ = metrics;
@@ -162,12 +179,14 @@ std::string Telemetry::Render() const {
   const char *role = RoleName(role_);
   output << "# HELP dswt_requests_total Completed API/legality attempts; not committed trades.\n# TYPE dswt_requests_total counter\n";
   for (unsigned op = 0; op < kOperations; ++op) {
+    if (op && (op >= Index(Operation::GtsInfo)) != (role_ == TelemetryRole::Gts)) continue;
     const std::string labels = std::string("service=\"") + role + "\",operation=\"" + kOperationNames[op] + '"';
     for (unsigned result = 0; result < kResults; ++result)
       output << "dswt_requests_total{" << labels << ",result=\"" << kResultNames[result] << "\"} " << requests_[op][result].load() << '\n';
   }
   output << "# HELP dswt_request_duration_seconds API/legality latency excluding matchmaking wait.\n# TYPE dswt_request_duration_seconds histogram\n";
   for (unsigned op = 0; op < kOperations; ++op) {
+    if (op && (op >= Index(Operation::GtsInfo)) != (role_ == TelemetryRole::Gts)) continue;
     const std::string labels = std::string("service=\"") + role + "\",operation=\"" + kOperationNames[op] + '"';
     std::uint64_t count = 0;
     for (unsigned bucket = 0; bucket < kBuckets; ++bucket) {
@@ -183,6 +202,22 @@ std::string Telemetry::Render() const {
   output << "# TYPE dswt_dropped_logs_total counter\ndswt_dropped_logs_total{service=\"" << role << "\"} " << dropped_logs_.load() + log_queue_->dropped.load() << '\n';
   output << "# TYPE dswt_admission_rejections_total counter\ndswt_admission_rejections_total{service=\"" << role << "\"} " << refused_.load() << '\n';
   if (role_ == TelemetryRole::Backend) {
+    output << "# TYPE dswt_gts_deposits_total counter\ndswt_gts_deposits_total " << gts_deposits_.load() << '\n';
+    constexpr const char *sources[] = {"wonder_trade", "gts", "companion_friend_trade"};
+    static_assert(std::size(sources) == static_cast<unsigned>(LegalitySource::Count));
+    output << "# TYPE dswt_validator_queue_depth gauge\n";
+    for (unsigned i = 0; i < std::size(sources); ++i)
+      output << "dswt_validator_queue_depth{source=\"" << sources[i] << "\"} " << validator_queues_[i].depth.load() << '\n';
+    output << "# HELP dswt_validator_queue_wait_seconds Time spent waiting for dispatch, including expired waits.\n"
+           << "# TYPE dswt_validator_queue_wait_seconds summary\n";
+    for (unsigned i = 0; i < std::size(sources); ++i) {
+      output << "dswt_validator_queue_wait_seconds_count{source=\"" << sources[i] << "\"} " << validator_queues_[i].waits.load() << '\n';
+      output << "dswt_validator_queue_wait_seconds_sum{source=\"" << sources[i] << "\"} "
+             << validator_queues_[i].wait_us.load() / static_cast<double>(std::micro::den) << '\n';
+    }
+    output << "# TYPE dswt_validator_queue_rejections_total counter\n";
+    for (unsigned i = 0; i < std::size(sources); ++i)
+      output << "dswt_validator_queue_rejections_total{source=\"" << sources[i] << "\"} " << validator_queues_[i].rejected.load() << '\n';
     std::lock_guard<std::mutex> lock(ledger_mutex_);
     for (const auto &value : {std::pair{"database_up", static_cast<double>(ledger_.up)},
         std::pair{"ledger_sample_success_timestamp_seconds", last_ledger_success_},

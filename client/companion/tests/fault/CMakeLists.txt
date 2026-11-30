@@ -70,3 +70,8 @@ foreach(fault_game 0 1)
     set_tests_properties(${fault_target} PROPERTIES TIMEOUT 900 COST 180
         WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/gen5-game${fault_game}")
 endforeach()
+
+# Cut power at the checkpoint, journal and save writes of a room-bound confirmation.
+add_test(NAME friend_confirm_write_fault COMMAND companion_write_fault_test)
+set_tests_properties(friend_confirm_write_fault PROPERTIES ENVIRONMENT "CP_FAULT_FRIEND=1;CP_FAULT_SCENARIO=offer"
+    TIMEOUT 600 WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}")

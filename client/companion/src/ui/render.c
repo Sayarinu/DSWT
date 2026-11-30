@@ -187,6 +187,12 @@ void CpRender_Message(const CpUi *ui, const CpUiModel *model, char *out, size_t 
     /* The stored network on the list and Forget, the chosen one elsewhere. */
     const char *network = ui->state == CP_UI_WIFI_LIST || ui->state == CP_UI_WIFI_FORGET
         ? model->wifi.savedSsid : ui->wifiSsid;
+    if (ui->state == CP_UI_FRIEND || ui->state == CP_UI_FRIEND_CODE) {
+        char code[sizeof(model->room.code) + 1] = {0};
+        memcpy(code, model->room.code, sizeof(model->room.code));
+        CpText_Replace(out, size, T(ui->message), "{code}", ui->state == CP_UI_FRIEND_CODE ? ui->keyboard.text : code);
+        return;
+    }
     stem[0] = 0;
     if (ui->listCursor >= 0 && ui->listCursor < (int)model->saveCount)
         SaveStem(stem, sizeof(stem), model->saves[ui->listCursor].name);
@@ -381,7 +387,7 @@ static void DrawPokemonCard(const CpUi *ui, const CpUiModel *model, CpScreen *to
         CpCanvas_Text(text, ox + labelWidth + 4, oy + 64, number, kLight);
     } else {
         const CpUiReceived *received = &model->received;
-        if (ui->state == CP_UI_SUMMARY) {
+        if (ui->state == CP_UI_SUMMARY || ui->state == CP_UI_FRIEND) {
             snprintf(number, sizeof(number), "%u", received->summary.level);
             int width = CpCanvas_Text(text, ox, oy, T(WonderTrade_Text_Level), kLight);
             CpCanvas_Text(text, ox + width + 4, oy, number, kLight);
@@ -391,6 +397,7 @@ static void DrawPokemonCard(const CpUi *ui, const CpUiModel *model, CpScreen *to
         if (received->shiny) StatusMark(text, 140, oy + 4, 1);
         if (received->hasNickname)
             GameText(text, ox, oy + 32, received->nickname, CP_UI_NAME_MAX, model, kLight);
+        if (ui->state == CP_UI_FRIEND || (ui->state == CP_UI_SUMMARY && ui->summaryReturn == CP_UI_FRIEND)) return;
         CpCanvas_Text(text, ox, oy + 64, T(WonderTrade_Text_OriginalTrainer), kLight);
         GameText(text, ox + 40, oy + 64, received->originalTrainer, CP_UI_TRAINER_MAX, model, kLight);
     }
@@ -513,13 +520,13 @@ static void DrawPassword(const CpUi *ui, CpScreen *top)
 
 static const CpUiSummary *Summary(const CpUi *ui, const CpUiModel *model)
 {
-    return ui->summaryReturn == CP_UI_RECEIVED ? &model->received.summary : &model->party[ui->partyCursor].summary;
+    return (ui->summaryReturn == CP_UI_RECEIVED || ui->summaryReturn == CP_UI_FRIEND) ? &model->received.summary : &model->party[ui->partyCursor].summary;
 }
 
 static void SummaryCard(const CpUi *ui, const CpUiModel *model, CpScreen *top)
 {
     const CpUiSummary *mon = Summary(ui, model);
-    int received = ui->summaryReturn == CP_UI_RECEIVED;
+    int received = (ui->summaryReturn == CP_UI_RECEIVED || ui->summaryReturn == CP_UI_FRIEND);
     DrawPokemonCard(ui, model, top, received ? CP_UI_CARD_RECEIVED : CP_UI_CARD_PARTY);
     Window(top, 2, 16, 28, 7);
     if (mon->statsOnly) {
@@ -592,6 +599,30 @@ static void SummaryTable(const CpUi *ui, const CpUiModel *model, CpScreen *botto
     }
 }
 
+static void FriendTrainer(const CpUiModel *model, CpScreen *top, int hasOffer)
+{
+    const unsigned char *trainer = model->room.trainer;
+    enum { NAME_UNITS = WT_WIRE_FRIEND_TRAINER_SIZE / sizeof(uint16_t) - 1 };
+    uint16_t name[NAME_UNITS];
+    size_t length = 0;
+    while (length < NAME_UNITS) {
+        uint16_t unit = trainer[2*length] | ((uint16_t)trainer[2*length+1] << 8);
+        if (!unit || unit == CP_CHAR_EOS) break;
+        name[length++] = unit;
+    }
+    unsigned id = trainer[2*NAME_UNITS] | ((unsigned)trainer[2*NAME_UNITS+1] << 8);
+    char number[8];
+    snprintf(number, sizeof(number), "#%05u", id);
+    int x = DETAILS_X * 8, y = hasOffer ? DETAILS_Y * 8 + 64 : 40;
+    if (!hasOffer) Window(top, MESSAGE_X, 4, MESSAGE_W, 4);
+    CpInk ink = hasOffer ? kLight : kDark;
+    int idX = x + 136 - CpText_Width(number);
+    CpCanvas_Clip(&top->text, x, y, idX - x - 4, 16);
+    GameText(&top->text, x, y, name, length, model, ink);
+    CpCanvas_Unclip(&top->text);
+    CpCanvas_Text(&top->text, idX, y, number, ink);
+}
+
 static void DrawTop(const CpUi *ui, const CpUiModel *model, CpScreen *top)
 {
     enum CpUiCard card = CpUi_Card(ui, model);
@@ -635,6 +666,7 @@ static void DrawTop(const CpUi *ui, const CpUiModel *model, CpScreen *top)
         DrawMessage(top, message, MESSAGE_Y_ALONE);
         break;
     }
+    if (ui->state == CP_UI_FRIEND && model->room.paired) FriendTrainer(model, top, card == CP_UI_CARD_RECEIVED);
 }
 
 static void DrawButton(CpScreen *bottom, int x, int y, int w, int h, const char *label, unsigned palette)
@@ -741,7 +773,8 @@ static void DrawKeyboard(const CpUi *ui, CpScreen *bottom)
 {
     const CpKeyboard *keyboard = &ui->keyboard;
     int index;
-    for (index = 0; index < CP_KEY_COUNT; index++) {
+    int count = keyboard->hex ? CP_HEX_COUNT : CP_KEY_COUNT;
+    for (index = 0; index < count; index++) {
         CpKey key;
         char character[2] = { 0, 0 };
         const char *label = character;
@@ -758,13 +791,18 @@ static void DrawKeyboard(const CpUi *ui, CpScreen *bottom)
         case CP_KEY_DELETE: label = T(Companion_Text_KeyDelete); break;
         case CP_KEY_SHOW: label = T(keyboard->shown ? Companion_Text_KeyHide : Companion_Text_KeyShow); break;
         case CP_KEY_JOIN:
+            if (ui->state == CP_UI_FRIEND_CODE) {
+                label = T(WonderTrade_Text_ConfirmAction);
+                break;
+            }
             label = T(Companion_Text_WifiJoin);
             /* Grey until the password could be right; pressing it says why. */
             if (!CpWifi_KeyValid(ui->wifiSecurity, keyboard->text)) palette = CP_PAL_DISABLED;
             break;
         default: label = T(WonderTrade_Text_Back); break;
         }
-        if (index == keyboard->cursor) palette = CP_PAL_SELECTED;
+        if (!CpKeyboard_Enabled(keyboard, index)) palette = CP_PAL_DISABLED;
+        if (index == keyboard->cursor && palette != CP_PAL_DISABLED) palette = CP_PAL_SELECTED;
         const char *shortcut = "";
         if (key.kind == (keyboard->length ? CP_KEY_DELETE : CP_KEY_BACK)) shortcut = "B";
         ActionButton(bottom, key.x * 8, key.y * 8, key.w * 8, key.h * 8, shortcut, label, palette);
@@ -795,7 +833,7 @@ static void DrawBottom(const CpUi *ui, const CpUiModel *model, CpScreen *bottom)
         }
         ActionButton(bottom, CP_UI_PICKER_BACK_LEFT, CP_SUMMARY_NAV_Y, CP_UI_PICKER_BACK_WIDTH, 32,
             "B", T(WonderTrade_Text_Back), CP_PAL_BUTTON);
-    } else if (ui->state == CP_UI_WIFI_KEYBOARD) {
+    } else if (ui->state == CP_UI_WIFI_KEYBOARD || ui->state == CP_UI_FRIEND_CODE) {
         DrawKeyboard(ui, bottom);
     } else {
         count = CpUi_Actions(ui, model, labels);

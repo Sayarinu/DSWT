@@ -1,0 +1,80 @@
+name: Publish server base images
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - tools/server-base/**
+      - server/ubuntu.sources
+      - tools/image-audit/pins.json
+      - .github/workflows/publish-base-images.yml
+
+permissions: {}
+
+jobs:
+  publish:
+    name: Build, scan and publish server bases
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - name: Check out source
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+
+      - name: Build both base images
+        run: |
+          for target in build-base runtime-base; do
+            for delay in 0 120 300; do
+              sleep "$delay"
+              if docker buildx build --platform linux/amd64 --provenance=false --load \
+                -f tools/server-base/Dockerfile --target "$target" -t "dswt-server-$target:local" .; then
+                break
+              fi
+              if [[ "$delay" == 300 ]]; then exit 1; fi
+            done
+            docker save "dswt-server-$target:local" -o "$RUNNER_TEMP/$target.tar"
+          done
+
+      - name: Scan both archives and record their packages
+        run: |
+          mkdir -p base-reports "$RUNNER_TEMP/trivy-cache"
+          scanner=$(jq -er '.trivy.image' tools/image-audit/pins.json)
+          database=$(jq -er '.advisory_repository' tools/image-audit/pins.json)
+          for target in build-base runtime-base; do
+            docker run --rm --user "$(id -u):$(id -g)" \
+              -v "$RUNNER_TEMP/$target.tar:/image.tar:ro" -v "$RUNNER_TEMP/trivy-cache:/cache" \
+              "$scanner" --cache-dir /cache image --input /image.tar --db-repository "$database" \
+              --scanners vuln,license --license-full --format cyclonedx --no-progress > "base-reports/$target.cdx.json"
+          done
+
+      - name: Publish the scanned archives
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          snapshot=$(sed -nE 's|^URIs: https://snapshot\.ubuntu\.com/ubuntu/([0-9]{8})T[0-9]{6}Z/$|\1|p' server/ubuntu.sources)
+          [[ "$snapshot" =~ ^[0-9]{8}$ ]]
+          tag="$snapshot-${GITHUB_SHA::12}"
+          echo "$GH_TOKEN" | skopeo login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+          for target in build-base runtime-base; do
+            name="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/dswt-server-$target"
+            skopeo copy --digestfile "$RUNNER_TEMP/$target.digest" \
+              "docker-archive:$RUNNER_TEMP/$target.tar" "docker://$name:$tag"
+            digest=$(cat "$RUNNER_TEMP/$target.digest")
+            [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]
+            echo "$name@$digest" >> base-reports/digests.txt
+            printf '    %s@%s\n' "$name" "$digest" >> "$GITHUB_STEP_SUMMARY"
+          done
+
+      - name: Keep manifest digests and SBOMs
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: server-base-images
+          path: base-reports/
+          if-no-files-found: error
+          retention-days: 30

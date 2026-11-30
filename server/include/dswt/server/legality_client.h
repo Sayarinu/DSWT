@@ -1,5 +1,6 @@
 #pragma once
 
+#include "dswt/server/config.h"
 #include "dswt/server/wire_layout.h"
 #include <array>
 #include <chrono>
@@ -12,7 +13,9 @@ namespace dswt::server {
 
 inline constexpr auto kMaximumLegalityTimeout = std::chrono::milliseconds(1500);
 
-enum class LegalityVerdict { Legal, Custom, Illegal, Unavailable };
+enum class LegalitySource : unsigned { WonderTrade, Gts, CompanionFriendTrade, Count };
+// Busy is a retryable local scheduling result. Custom requires Wonder Trade opt-in.
+enum class LegalityVerdict { Legal, Custom, Illegal, Unavailable, Busy };
 
 // Bits of LegalityDecision::destinations: the games able to hold the Pokémon.
 // A game family's bit is 1 << (family - 1); see game_variant.h.
@@ -56,13 +59,15 @@ int RefusalFor(const std::vector<std::string> &reasons);
 class LegalityClient {
 public:
   LegalityClient(const std::string &address, const std::string &expected_policy,
-                 std::chrono::milliseconds timeout = kMaximumLegalityTimeout);
+                 std::chrono::milliseconds timeout = kMaximumLegalityTimeout, unsigned workers = kDefaultValidatorWorkers);
   ~LegalityClient();
   LegalityClient(const LegalityClient &) = delete;
   LegalityClient &operator=(const LegalityClient &) = delete;
 
+  // Share one client across backend sources so all checks compete for the same slots.
   // A reply naming a game outside the format's generation is malformed (Unavailable).
-  LegalityDecision CheckNewSubmission(const std::array<unsigned char, wire::kPk4Size> &data,
+  LegalityDecision CheckNewSubmission(LegalitySource source,
+                                      const std::array<unsigned char, wire::kPk4Size> &data,
                                       PokemonFormat format = PokemonFormat::PK4);
 
 private:

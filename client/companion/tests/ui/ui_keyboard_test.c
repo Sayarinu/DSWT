@@ -35,9 +35,9 @@ static void TestLayout(void)
             assert(key.x + key.w <= next.x || next.x + next.w <= key.x || key.y + key.h <= next.y || next.y + next.h <= key.y);
         }
         /* The centre of a key touches that key. */
-        assert(CpKeyboard_Touch(key.x * 8 + key.w * 4, key.y * 8 + key.h * 4) == index);
+        assert(CpKeyboard_Touch(NULL, key.x * 8 + key.w * 4, key.y * 8 + key.h * 4) == index);
     }
-    assert(CpKeyboard_Touch(0, 0) == -1 && CpKeyboard_Touch(4, 100) == -1 && CpKeyboard_Touch(255, 191) == -1);
+    assert(CpKeyboard_Touch(NULL, 0, 0) == -1 && CpKeyboard_Touch(NULL, 4, 100) == -1 && CpKeyboard_Touch(NULL, 255, 191) == -1);
     /* Every printable ASCII character but space has a key on some layer;
      * space has its own. */
     for (character = 0x21; character <= 0x7E; ++character) {
@@ -126,24 +126,24 @@ static void TestMove(void)
 {
     int index;
     /* Along a row, wrapping. */
-    assert(CpKeyboard_Move(0, 1, 0) == 1 && CpKeyboard_Move(0, -1, 0) == 9 && CpKeyboard_Move(9, 1, 0) == 0);
-    assert(CpKeyboard_Move(CP_KEY_INDEX_SHOW, 1, 0) == CP_KEY_INDEX_SHIFT);
-    assert(CpKeyboard_Move(CP_KEY_INDEX_JOIN, 1, 0) == CP_KEY_INDEX_BACK);
+    assert(CpKeyboard_Move(NULL, 0, 1, 0) == 1 && CpKeyboard_Move(NULL, 0, -1, 0) == 9 && CpKeyboard_Move(NULL, 9, 1, 0) == 0);
+    assert(CpKeyboard_Move(NULL, CP_KEY_INDEX_SHOW, 1, 0) == CP_KEY_INDEX_SHIFT);
+    assert(CpKeyboard_Move(NULL, CP_KEY_INDEX_JOIN, 1, 0) == CP_KEY_INDEX_BACK);
     /* Down a column to the nearest key, through the editing row to Connect
      * and Back, then round to the top. */
-    assert(CpKeyboard_Move(0, 0, 1) == 10 && CpKeyboard_Move(30, 0, 1) == CP_KEY_INDEX_SHIFT);
-    assert(CpKeyboard_Move(34, 0, 1) == CP_KEY_INDEX_SPACE && CpKeyboard_Move(39, 0, 1) == CP_KEY_INDEX_SHOW);
-    assert(CpKeyboard_Move(CP_KEY_INDEX_SHIFT, 0, 1) == CP_KEY_INDEX_JOIN);
-    assert(CpKeyboard_Move(CP_KEY_INDEX_SHOW, 0, 1) == CP_KEY_INDEX_BACK);
-    assert(CpKeyboard_Move(CP_KEY_INDEX_JOIN, 0, 1) == 2 || CpKeyboard_Move(CP_KEY_INDEX_JOIN, 0, 1) < 10);
-    assert(CpKeyboard_Move(0, 0, -1) < CP_KEY_COUNT && CpKeyboard_Move(0, 0, -1) >= CP_KEY_INDEX_JOIN);
+    assert(CpKeyboard_Move(NULL, 0, 0, 1) == 10 && CpKeyboard_Move(NULL, 30, 0, 1) == CP_KEY_INDEX_SHIFT);
+    assert(CpKeyboard_Move(NULL, 34, 0, 1) == CP_KEY_INDEX_SPACE && CpKeyboard_Move(NULL, 39, 0, 1) == CP_KEY_INDEX_SHOW);
+    assert(CpKeyboard_Move(NULL, CP_KEY_INDEX_SHIFT, 0, 1) == CP_KEY_INDEX_JOIN);
+    assert(CpKeyboard_Move(NULL, CP_KEY_INDEX_SHOW, 0, 1) == CP_KEY_INDEX_BACK);
+    assert(CpKeyboard_Move(NULL, CP_KEY_INDEX_JOIN, 0, 1) == 2 || CpKeyboard_Move(NULL, CP_KEY_INDEX_JOIN, 0, 1) < 10);
+    assert(CpKeyboard_Move(NULL, 0, 0, -1) < CP_KEY_COUNT && CpKeyboard_Move(NULL, 0, 0, -1) >= CP_KEY_INDEX_JOIN);
     /* Every key is reached from the first by the D-pad alone. */
     for (index = 0; index < CP_KEY_COUNT; ++index) {
         int at = 0, row;
         for (row = 0; row < 8 && at != index; ++row) {
             int column;
-            for (column = 0; column < 12 && at != index; ++column) at = CpKeyboard_Move(at, 1, 0);
-            if (at != index) at = CpKeyboard_Move(at, 0, 1);
+            for (column = 0; column < 12 && at != index; ++column) at = CpKeyboard_Move(NULL, at, 1, 0);
+            if (at != index) at = CpKeyboard_Move(NULL, at, 0, 1);
         }
         assert(at == index);
     }
@@ -218,8 +218,38 @@ static void TestMasking(void)
             if (CpCanvas_Get(&sTop.text, x, y)) assert(x >= 16 && x < 240 && y >= 32 && y < 120);
 }
 
+static void HexNavigation(void)
+{
+    CpKeyboard keyboard = {0};
+    CpKeyboard_Reset(&keyboard, 10);
+    keyboard.hex = 1;
+    for (keyboard.length = 0; keyboard.length <= keyboard.max; ++keyboard.length) {
+        int queue[CP_HEX_COUNT], reached[CP_HEX_COUNT] = {0};
+        int head = 0, tail = 0;
+        queue[tail++] = keyboard.length == keyboard.max ? CP_HEX_CONFIRM : 0;
+        reached[queue[0]] = 1;
+        while (head < tail) {
+            int from = queue[head++];
+            static const int directions[][2] = {{1,0},{-1,0},{0,1},{0,-1}};
+            for (int d = 0; d < 4; ++d) {
+                int to = CpKeyboard_Move(&keyboard, from, directions[d][0], directions[d][1]);
+                assert(CpKeyboard_Enabled(&keyboard, to));
+                if (!reached[to]) { reached[to] = 1; queue[tail++] = to; }
+            }
+        }
+        for (int i = 0; i < CP_HEX_COUNT; ++i) {
+            CpKey key;
+            CpKeyboard_Key(&keyboard, i, &key);
+            if (i < CP_HEX_DELETE) assert(key.character == "0123456789abcdef"[i]);
+            assert(reached[i] == CpKeyboard_Enabled(&keyboard, i));
+            assert(CpKeyboard_Touch(&keyboard, key.x*8+4, key.y*8+4) == (reached[i] ? i : -1));
+        }
+    }
+}
+
 int main(void)
 {
+    HexNavigation();
     TestMasking();
     TestLayout();
     TestEditing();

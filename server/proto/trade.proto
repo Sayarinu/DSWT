@@ -10,6 +10,7 @@ service SaveIdentity {
 }
 
 service WonderTrade {
+  rpc Friend(FriendRequest) returns (FriendReply);
   rpc Submit(SubmitRequest) returns (MutationReply);
   rpc Status(StatusRequest) returns (StatusReply);
   rpc Cancel(CancelRequest) returns (MutationReply);
@@ -135,11 +136,36 @@ message MutationReply {
   TradeSnapshot outcome = 3;
 }
 
+enum FriendAction {
+  FRIEND_UNSPECIFIED = 0;
+  FRIEND_CREATE = 1;
+  FRIEND_JOIN = 2;
+  FRIEND_OFFER = 3;
+  FRIEND_INSPECT = 4;
+  FRIEND_CANCEL = 5;
+  FRIEND_RECOVER = 6;
+}
+message FriendRequest {
+  MutationContext context = 1;
+  FriendAction action = 2;
+  string code = 3;
+  bool allow_custom = 4;
+  uint32 slot = 5;
+  uint32 level = 6;
+  bytes preview = 7;
+  bytes trainer = 8; // Seven game-encoded name units and the public trainer ID (little endian).
+}
+message FriendReply {
+  ReplyContext context = 1;
+  bytes view = 2; // Fixed friend view, including only the authenticated partner's preview.
+}
+
 message SubmitRequest {
   MutationContext context = 1;
   uint64 escrow_generation = 2;
   CanonicalPokemon pokemon = 3;
   bool allow_custom = 4;
+  string friend_code = 5; // A confirmation binds the escrow to this room.
 }
 
 message StatusRequest {

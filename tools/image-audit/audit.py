@@ -4,6 +4,7 @@
 import argparse
 import ast
 from collections import Counter
+from contextlib import contextmanager
 import hashlib
 import json
 import os
@@ -14,6 +15,7 @@ import stat
 import subprocess
 import sys
 import tarfile
+from urllib.parse import unquote
 import urllib.request
 import uuid
 
@@ -28,6 +30,11 @@ ROOT = Path(__file__).resolve().parents[2]
 PINS = Path(__file__).with_name("pins.json")
 PUBLIC_SELFTESTS = Path(__file__).with_name("public-selftests.json")
 SERVICES = ("server", "validator")
+SERVER_CODEC_INPUTS = (
+    "client/core/src/wonder_trade/pokemon_codec.c",
+    "client/core/include/wonder_trade/pokemon_codec.h",
+    "client/core/include/wonder_trade/wire_layout.h",
+)
 SOURCE_REPOSITORY = "https://github.com/Sayarinu/DSWT"
 
 
@@ -40,6 +47,60 @@ def write_json(path, data):
     with path.open("x") as output:
         json.dump(data, output, indent=2, sort_keys=True)
         output.write("\n")
+
+
+@contextmanager
+def server_pull_credentials(config, docker_config):
+    # Forward only the GHCR login, and clear it before any scanner mounts the workspace.
+    source = docker_config / "config.json"
+    settings = json.loads(source.read_text()) if source.is_file() else {}
+    helper = settings.get("credHelpers", {}).get("ghcr.io") or settings.get("credsStore")
+    auth = settings.get("auths", {}).get("ghcr.io")
+    if helper:
+        credentials = {"credHelpers": {"ghcr.io": helper}}
+    elif auth:
+        credentials = {"auths": {"ghcr.io": auth}}
+    else:
+        raise ValueError("Run docker login ghcr.io with read access to the private server base images")
+    try:
+        config.write_text(json.dumps(credentials))
+        yield
+    finally:
+        config.write_text("{}")
+
+
+def server_base_pins(dockerfile):
+    repositories = json.loads(PINS.read_text())["server_bases"]
+    lines = re.findall(r"^\s*(FROM\b[^\n]*)", dockerfile.read_text(), re.I | re.M)
+    if len(lines) != len(repositories):
+        raise ValueError("Expected exactly the two published server bases")
+    pins = {}
+    for stage, line in zip(("build", "production"), lines, strict=True):
+        repository = re.escape(repositories[stage])
+        match = re.fullmatch(rf"FROM ({repository}@sha256:[0-9a-f]{{64}}) AS {stage}", line)
+        if not match:
+            raise ValueError("Expected the pinned server base for " + stage)
+        pins[stage] = match[1]
+    return pins
+
+
+def verify_server_bases(workspace, report, metadata):
+    pins = server_base_pins(workspace / "contexts/server/server/Dockerfile")
+    if report["pins"]["server_bases"] != pins:
+        raise ValueError("Reported server bases differ from the staged Dockerfile")
+    expected = []
+    for ref in pins.values():
+        repo, digest = ref.split("@")
+        expected.append((f"pkg:docker/{repo}?digest={digest}&platform={report['platform']}", digest[7:]))
+    for statement in metadata["provenance"]:
+        predicate = statement["predicate"]
+        if statement["predicateType"] == "https://slsa.dev/provenance/v1":
+            materials = predicate["buildDefinition"]["resolvedDependencies"]
+        else:
+            materials = predicate["materials"]
+        actual = [(unquote(item["uri"]), item["digest"]["sha256"]) for item in materials]
+        if sorted(expected) != sorted(actual):
+            raise ValueError("BuildKit provenance differs from the pinned server bases")
 
 
 def command(args, **kwargs):
@@ -65,6 +126,8 @@ def context_files(root, service, tracked):
             included.add(path)
     expected = {p for p in tracked if p.startswith(service + "/") and (root / p).exists()}
     expected.update(("LICENSE", "NOTICE"))
+    if service == "server":
+        expected.update(SERVER_CODEC_INPUTS)
     if service == "validator":
         expected.add("server/proto/trade.proto")
     if included != expected:
@@ -213,6 +276,8 @@ def evidence_bindings(workspace, report, service, image, metadata):
     database = {name: digest_file(workspace / "cache/db" / name) for name in ("trivy.db", "metadata.json")}
     if database != report["advisory_database"] or json.loads((workspace / "cache/db/metadata.json").read_text()) != report["advisory_metadata"]:
         raise ValueError("Advisory database summary does not match retained bytes")
+    if service == "server":
+        verify_server_bases(workspace, report, metadata)
     if service == "validator":
         resources = json.loads((workspace / "validator.resources.json").read_text())
         if resource_evidence(image, resources) != report["images"][service]["embedded_resources"]:
@@ -286,8 +351,9 @@ class Runner:
             raise ValueError("Image audit requires a local Unix Docker socket")
         config = workspace / "docker-config"
         config.mkdir()
-        write_json(config / "config.json", {})  # No package credentials or helper configuration.
-        plugin = Path(os.environ.get("DOCKER_CONFIG", Path.home() / ".docker")) / "cli-plugins/docker-buildx"
+        write_json(config / "config.json", {})
+        self.docker_config = Path(os.environ.get("DOCKER_CONFIG", Path.home() / ".docker"))
+        plugin = self.docker_config / "cli-plugins/docker-buildx"
         if plugin.is_file():
             (config / "cli-plugins").mkdir()
             (config / "cli-plugins/docker-buildx").symlink_to(plugin.resolve())
@@ -375,8 +441,9 @@ class Runner:
                   "--driver-opt", "memory=4g", "--driver-opt", "cpu-period=100000", "--driver-opt", "cpu-quota=200000",
                   "--buildkitd-config", str(buildkit_config), "--bootstrap"], "create-builder")
         report["context_proofs"] = {service: self.prove_context(service, report["contexts"][service]) for service in SERVICES}
-        for service in SERVICES:
-            self.build(service)
+        with server_pull_credentials(self.workspace / "docker-config/config.json", self.docker_config):
+            self.build("server")
+        self.build("validator")
         self.build("validator", test=True)
         self.cleanup()  # Release builder memory before the scanner or resource inspector runs.
         (self.workspace / "cache").mkdir()
@@ -483,7 +550,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("command", choices=("run", "verify"))
     parser.add_argument("--workspace", required=True)
-    parser.add_argument("--platform", choices=("linux/arm64", "linux/amd64"), default="linux/arm64")
+    parser.add_argument("--platform", choices=("linux/amd64",), default="linux/amd64")
     args = parser.parse_args()
     os.umask(0o077)
     workspace = workspace_path(args.workspace)
@@ -500,6 +567,7 @@ def main():
         tracked = set(git("ls-files").splitlines())
         for service in SERVICES:
             report["contexts"][service] = stage_context(ROOT, workspace / "contexts" / service, service, tracked)
+        report["pins"]["server_bases"] = server_base_pins(workspace / "contexts/server/server/Dockerfile")
         pin = dict(line.split("=", 1) for line in (ROOT / "validator/upstream.env").read_text().splitlines())
         url = "https://codeload.github.com/kwsch/PKHeX/tar.gz/" + pin["PKHEX_REVISION"]
         with urllib.request.urlopen(url, timeout=120) as source, (workspace / "pkhex-source.tar.gz").open("xb") as target:
