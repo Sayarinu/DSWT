@@ -74,34 +74,45 @@ class WorkflowTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     policy.workflow(data)
 
-    def test_validation_token_only_for_the_server_read_only_login(self):
+    def test_validation_tokens_only_for_reviewed_read_only_logins(self):
         path = ROOT / ".github/workflows/validate.yml"
         real = policy.yaml.load(path.read_text(), Loader=policy.WorkflowLoader)
-        server = real["jobs"]["connectivity-server"]
-        real["jobs"] = {"connectivity-server": server}
         # The composite is reviewed separately when policy.audit expands the workflow.
-        server["steps"][-1] = {"run": "docker build"}
-        login = lambda d: d["jobs"]["connectivity-server"]["steps"][1]
+        for job in real["jobs"].values():
+            for step in job["steps"]:
+                if step.get("uses") == "./.github/actions/build-image":
+                    step.clear()
+                    step["run"] = "docker build"
 
         def review(data):
-            policy.review_server_login(data)
+            policy.review_build_logins(data, policy.VALIDATION_BUILDERS)
             policy.workflow(data)
 
         review(copy.deepcopy(real))
-        for change in [
-            lambda d: d.update(permissions={"contents": "read", "packages": "read"}),
-            lambda d: d["jobs"]["connectivity-server"]["permissions"].update(packages="write"),
-            lambda d: d["jobs"].update(other={"permissions": {"packages": "read"}, "runs-on": "ubuntu-24.04",
-                                               "steps": [{"run": "true"}]}),
-            lambda d: login(d).update(run="echo wrong"),
-            lambda d: login(d).update(shell="some-shell {0}"),
-            lambda d: login(d)["env"].update(GH_TOKEN="${{ secrets.PAT }}"),
-            lambda d: d["jobs"]["connectivity-server"]["steps"].append({"run": "true", "env": login(d)["env"].copy()}),
-        ]:
-            data = copy.deepcopy(real)
-            change(data)
-            with self.assertRaises(ValueError):
-                review(data)
+        for name in ("connectivity-server", "patcher-tools", "ds-companion"):
+            for change in [
+                lambda data, job, login: data.update(permissions={"contents": "read", "packages": "read"}),
+                lambda data, job, login: job["permissions"].update(packages="write"),
+                lambda data, job, login: job["permissions"].update(actions="read"),
+                lambda data, job, login: job["steps"].remove(login),
+                lambda data, job, login: job["steps"].append(copy.deepcopy(login)),
+                lambda data, job, login: data["jobs"]["service-tools"].update(permissions={"packages": "read"}),
+                lambda data, job, login: data["jobs"]["service-tools"]["steps"].append(copy.deepcopy(login)),
+                lambda data, job, login: login.update(run="echo wrong"),
+                lambda data, job, login: login.update(shell="some-shell {0}"),
+                lambda data, job, login: job.update(defaults={"run": {"shell": "some-shell {0}"}}),
+                lambda data, job, login: data.update(defaults={"run": {"shell": "some-shell {0}"}}),
+                lambda data, job, login: login.update({"if": "always()"}),
+                lambda data, job, login: login["env"].update(GH_TOKEN="${{ secrets.PAT }}"),
+                lambda data, job, login: job["steps"].append({"run": "true", "env": login["env"].copy()}),
+            ]:
+                with self.subTest(job=name, change=change):
+                    data = copy.deepcopy(real)
+                    job = data["jobs"][name]
+                    login = next(step for step in job["steps"] if "docker login" in step.get("run", ""))
+                    change(data, job, login)
+                    with self.assertRaises(ValueError):
+                        review(data)
 
     def test_publisher_may_only_write_packages_by_hand_from_main(self):
         real = policy.yaml.load((ROOT / ".github/workflows/publish-images.yml").read_text(), Loader=policy.WorkflowLoader)
@@ -196,6 +207,8 @@ class WorkflowTests(unittest.TestCase):
         real = policy.yaml.load((ROOT / ".github/workflows/release.yml").read_text(), Loader=policy.WorkflowLoader)
         policy.releaser(real)
         jobs = lambda d: d["jobs"]
+        login = lambda d, job: next(step for step in jobs(d)[job]["steps"] if "docker login" in step.get("run", ""))
+        build = lambda d: next(step for step in jobs(d)["companion"]["steps"] if step.get("run") == "scripts/build/build-companion.sh")
         changes = [
             lambda d: d.update(on="push"),
             lambda d: d.update(on={"workflow_dispatch": "", "push": ""}),
@@ -206,6 +219,16 @@ class WorkflowTests(unittest.TestCase):
             lambda d: jobs(d)["publish"].update(permissions={"contents": "write", "packages": "write"}),
             lambda d: jobs(d)["fetch"].update(permissions={"contents": "write", "id-token": "write"}),
             lambda d: jobs(d)["patcher"].update(permissions={"contents": "write"}),
+            lambda d: jobs(d)["patcher"].update(permissions={"contents": "read", "packages": "read"}),
+            lambda d: jobs(d)["patcher"]["steps"].insert(1, copy.deepcopy(login(d, "companion"))),
+            lambda d: login(d, "companion").update(shell="some-shell {0}"),
+            lambda d: login(d, "companion").update({"if": "always()"}),
+            lambda d: d["permissions"].update(packages="read"),
+            lambda d: login(d, "companion").update(run="echo wrong"),
+            lambda d: jobs(d)["companion"]["steps"].remove(login(d, "companion")),
+            lambda d: jobs(d)["companion"]["steps"].append(copy.deepcopy(login(d, "companion"))),
+            lambda d: jobs(d)["fetch"]["steps"].append(copy.deepcopy(login(d, "companion"))),
+            lambda d: jobs(d)["publish"]["steps"].append(copy.deepcopy(login(d, "companion"))),
             lambda d: jobs(d)["patcher"].pop("needs"),
             lambda d: jobs(d)["publish"].update(needs=["linux", "macos"]),
             lambda d: jobs(d).update(extra=copy.deepcopy(jobs(d)["patcher"])),
@@ -225,10 +248,10 @@ class WorkflowTests(unittest.TestCase):
             lambda d: jobs(d)["companion"].update(container="ubuntu:24.04"),
             lambda d: jobs(d)["companion"]["steps"][0]["with"].update({"persist-credentials": "true"}),
             lambda d: jobs(d)["companion"]["steps"][-1].pop("if"),
-            lambda d: jobs(d)["companion"]["steps"][1]["env"].update(GH_TOKEN="${{ github.token }}"),
-            lambda d: jobs(d)["companion"]["steps"][1]["env"].update(PROFILE="${{ secrets.PROFILE }}"),
-            lambda d: jobs(d)["companion"]["steps"][1]["env"].update(CONNECTION_PROFILE="client/companion/connection-profile.json"),
-            lambda d: jobs(d)["companion"]["steps"][1].update({"if": "inputs.companion"}),
+            lambda d: build(d)["env"].update(GH_TOKEN="${{ github.token }}"),
+            lambda d: build(d)["env"].update(PROFILE="${{ secrets.PROFILE }}"),
+            lambda d: build(d)["env"].update(CONNECTION_PROFILE="client/companion/connection-profile.json"),
+            lambda d: build(d).update({"if": "inputs.companion"}),
             lambda d: jobs(d)["publish"]["steps"][-1]["env"].update(COMPANION="true"),
             lambda d: jobs(d)["publish"]["steps"][-1].update(run="publish --version x --companion true"),
         ]

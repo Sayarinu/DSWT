@@ -32,8 +32,9 @@ class PrepareRomMacosTests(unittest.TestCase):
 
     def test_sources_match_the_docker_build(self):
         dockerfile = (ROOT / 'tools/builders/rom-builder-bw2/Dockerfile').read_text()
-        for url, digest, _ in native.SOURCES:
-            self.assertIn(f'ADD --checksum=sha256:{digest} {url} ', dockerfile)
+        dsd = dockerfile.split(' AS dsd\n', 1)[1].split('\nFROM ', 1)[0]
+        downloads = [line.split()[1:3] for line in dsd.splitlines() if line.startswith('ADD ')]
+        self.assertCountEqual(downloads, [[f'--checksum=sha256:{digest}', url] for url, digest, _ in native.SOURCES])
 
     def test_assets_are_copied_from_pinned_image_once_and_container_is_removed(self):
         def run(*args, **kwargs):

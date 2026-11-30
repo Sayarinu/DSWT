@@ -476,6 +476,18 @@ class PinnedFlipsTests(Fixture):
     # The Docker daemon must be able to bind-mount the staging directories.
     temp_parent = Path(__file__).resolve().parents[3] / "game"
 
+    def test_prepared_provenance_matches_the_recipe_toolchain_and_pinned_binary(self):
+        provenance = Path(os.environ["DSWT_FLIPS_PROVENANCE"])
+        record = json.loads(provenance.read_text())
+        recipe = Path(patcher.__file__).parent
+        pin = json.loads((recipe / "flips.json").read_text())["binaries"][record["build"]["platform"]]
+        binary = provenance.with_name("flips").read_bytes()
+        self.assertEqual({"size": len(binary), "sha256": hashlib.sha256(binary).hexdigest()}, pin)
+        self.assertEqual(record["binary"], pin)
+        dockerfile_hash = hashlib.sha256((recipe / "Dockerfile").read_bytes()).hexdigest()
+        self.assertEqual(record["build"]["dockerfile_sha256"], dockerfile_hash)
+        self.assertEqual(record["build"]["toolchain"], provenance.with_name("toolchain.txt").read_text().splitlines())
+
     def test_generates_twice_roundtrips_and_applies(self):
         flips = patcher.Flips(json.loads(Path(os.environ["DSWT_FLIPS_PROVENANCE"]).read_text()))
         manifest = self.create(flips=flips)
