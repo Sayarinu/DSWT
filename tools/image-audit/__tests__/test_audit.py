@@ -21,6 +21,7 @@ class ContextTests(unittest.TestCase):
         self.addCleanup(self.temp.cleanup)
         self.root = Path(self.temp.name).resolve()
         self.tracked = {"LICENSE", "NOTICE", "server/Dockerfile", "server/Dockerfile.dockerignore", "server/src/main.cpp"}
+        self.tracked.update(audit.SERVER_CODEC_INPUTS)
         for name in self.tracked:
             path = self.root / name
             path.parent.mkdir(parents=True, exist_ok=True)
@@ -79,6 +80,57 @@ class EvidenceTests(unittest.TestCase):
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
         self.context = Path(self.temp.name)
+
+    def test_private_builder_uses_only_ghcr_and_clears_credentials_on_failure(self):
+        private = self.context / "isolated.json"
+        settings = {"auths": {"ghcr.io": {"auth": "example"}, "elsewhere": {"auth": "unrelated"}},
+                    "proxies": {"default": {"httpProxy": "unrelated"}}}
+        for extra, expected in [
+            ({}, {"auths": {"ghcr.io": {"auth": "example"}}}),
+            ({"credsStore": "desktop"}, {"credHelpers": {"ghcr.io": "desktop"}}),
+            ({"credsStore": "desktop", "credHelpers": {"ghcr.io": "pass"}}, {"credHelpers": {"ghcr.io": "pass"}}),
+        ]:
+            (self.context / "config.json").write_text(json.dumps(settings | extra))
+            with self.assertRaisesRegex(RuntimeError, "build failed"):
+                with audit.server_pull_credentials(private, self.context):
+                    self.assertEqual(json.loads(private.read_text()), expected)
+                    raise RuntimeError("build failed")
+            self.assertEqual(json.loads(private.read_text()), {})
+        (self.context / "config.json").write_text("{}")
+        with self.assertRaisesRegex(ValueError, "docker login ghcr.io"):
+            with audit.server_pull_credentials(private, self.context):
+                self.fail("Missing credentials")
+
+    def test_server_report_is_bound_to_staged_pins_and_oci_provenance(self):
+        dockerfile = self.context / "contexts/server/server/Dockerfile"
+        dockerfile.parent.mkdir(parents=True)
+        repos = json.loads(audit.PINS.read_text())["server_bases"]
+        pins = {stage: repo + "@sha256:" + digit * 64 for (stage, repo), digit in zip(repos.items(), "ab", strict=True)}
+        dockerfile.write_text("".join(f"FROM {ref} AS {stage}\n" for stage, ref in pins.items()))
+        materials = [{"uri": f"pkg:docker/{repo}?digest=sha256%3A{pins[stage][-64:]}&platform=linux%2Famd64",
+                      "digest": {"sha256": pins[stage][-64:]}} for stage, repo in repos.items()]
+        report = {"platform": "linux/amd64", "pins": {"server_bases": pins}}
+        for version, predicate in [("v0.2", {"materials": materials}),
+                                   ("v1", {"buildDefinition": {"resolvedDependencies": materials}})]:
+            metadata = {"provenance": [{"predicateType": "https://slsa.dev/provenance/" + version, "predicate": predicate}]}
+            audit.verify_server_bases(self.context, report, metadata)
+            with self.assertRaisesRegex(ValueError, "staged Dockerfile"):
+                audit.verify_server_bases(self.context, report | {"pins": {"server_bases": {}}}, metadata)
+            for change in (lambda m: m.pop(), lambda m: m.append(copy.deepcopy(m[0])),
+                           lambda m: m[0]["digest"].update(sha256="c" * 64),
+                           lambda m: m[0].update(uri=m[1]["uri"])):
+                altered = copy.deepcopy(materials)
+                change(altered)
+                with patch.dict(predicate if version == "v0.2" else predicate["buildDefinition"],
+                                {"materials" if version == "v0.2" else "resolvedDependencies": altered}):
+                    with self.assertRaisesRegex(ValueError, "provenance"):
+                        audit.verify_server_bases(self.context, report, metadata)
+        for invalid in (dockerfile.read_text().replace("@sha256:", ":tag-"),
+                        dockerfile.read_text().replace("ghcr.io", "another.registry"),
+                        dockerfile.read_text() + "FROM scratch AS extra\n"):
+            dockerfile.write_text(invalid)
+            with self.assertRaisesRegex(ValueError, "server base"):
+                audit.server_base_pins(dockerfile)
 
     def test_only_published_images_carry_provenance(self):
         # Docker's classic image store, used on GitHub runners, refuses to load provenance.

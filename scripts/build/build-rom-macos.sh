@@ -96,7 +96,7 @@ HEADER
                 --wonder-trade-tls "$tls_workspace" \
                 --wonder-trade-profile "$workspace/.git/dswt-connection.h" \
                 --wonder-trade-msl "$tools/msl"
-            ninja -j"$build_jobs" "build/poke${game}_us.nds"
+            ninja -j"$build_jobs" "build/poke${game}_us.wfc-input.nds"
         fi
     fi
 }

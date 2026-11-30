@@ -240,7 +240,7 @@ class Rehearsal:
         checks = case["checks"]
         for name, arguments in (("ledger_replay", ["/build/dswt-ledger", "verify"]),
                                 ("migrations", ["/build/dswt-ledger", "migrate", "/src/migrations"])):
-            result = self.docker("run", "--rm", "--network", "none", "--read-only", "--cap-drop", "ALL",
+            result = self.docker("run", "--rm", "--platform", stack.SERVER_PLATFORM, "--network", "none", "--read-only", "--cap-drop", "ALL",
                                  "--security-opt", "no-new-privileges:true",
                                  "--user", f"{os.getuid()}:{os.getgid()}", "--env", "PGHOST=/test/run",
                                  "--env", "PGDATABASE=dswt_e2e", "--env", "PGUSER=dswt_local",

@@ -40,7 +40,7 @@ class WireLayoutTests(unittest.TestCase):
     def test_client_and_server_name_the_same_layout(self):
         client = client_layout()
         server = server_layout()
-        operations = {"kEnroll", "kSubmit", "kStatus", "kCancel", "kCollect", "kAcknowledge", "kReconcile"}
+        operations = {"kEnroll", "kSubmit", "kStatus", "kCancel", "kCollect", "kAcknowledge", "kReconcile", "kFriend"}
         self.assertGreater(len(client), 60)
         self.assertEqual({server_name(name): value for name, value in client.items() if name != "MAGIC_SIZE"},
                          {name: value for name, value in server.items() if name not in operations | {"kMaxPacket"}})
@@ -50,6 +50,8 @@ class WireLayoutTests(unittest.TestCase):
         self.assertEqual(client["VERSION_SERVER_RETURNS"], wire.VERSION_SERVER_RETURNS)
         self.assertEqual(client["VERSION_REFUSAL_REASON"], wire.VERSION_REFUSAL_REASON)
         self.assertEqual(client["VERSION_CUSTOM"], wire.VERSION_CUSTOM)
+        self.assertEqual(client["FRIEND_TRAINER_SIZE"], wire.FRIEND_TRAINER_SIZE)
+        self.assertEqual(client["FRIEND_VIEW_SIZE"], wire.FRIEND_VIEW.size)
         magic = '"WTDS\\1"'
         self.assertIn(f"#define WT_WIRE_MAGIC {magic}", (ROOT / "client/core/include/wonder_trade/wire_layout.h").read_text())
         self.assertIn(f"kMagic{{{magic}, 5}}", (ROOT / "server/include/dswt/server/wire_layout.h").read_text())

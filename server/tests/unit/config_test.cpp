@@ -39,11 +39,32 @@ protected:
   }
 
 private:
-  const std::array<const char *, 15> names_{"WT_ENROLLMENTS_PER_HOUR", "WT_ENROLLMENTS_PER_NETWORK", "WT_SUBMISSION_WORKERS", "WT_HTTP_ADDRESS", "WT_HTTP_PORT", "WT_GRPC_ADDRESS", "WT_GRPC_TARGET",
+  const std::array<const char *, 35> names_{"WT_WFC_MESSAGES_PER_SECOND", "WT_WFC_GPSP_PORT", "WT_WFC_GPSP_CONNECTIONS", "WT_WFC_DOMAIN", "WT_WFC_HTTP_ADDRESS", "WT_WFC_NAS_CONNECTIONS","WT_WFC_GP_CONNECTIONS",
+      "WT_WFC_KEEPALIVE_MS","WT_WFC_GTS_LOGIN_SECONDS","WT_WFC_PROXY_PEERS","WT_WFC_PROXY_V1","WT_WFC_ADDRESS", "WT_WFC_SERVICE_HOST", "WT_WFC_NAS_PORT",
+      "WT_WFC_GP_PORT", "WT_WFC_CONNECTIONS", "WT_WFC_LOGINS_PER_SECOND", "WT_ENROLLMENTS_PER_HOUR", "WT_ENROLLMENTS_PER_NETWORK", "WT_SUBMISSION_WORKERS", "WT_HTTP_ADDRESS", "WT_HTTP_PORT", "WT_GRPC_ADDRESS", "WT_GRPC_TARGET",
       "WT_TRADE_TARGET", "WT_TLS_CERTIFICATE", "WT_TLS_PRIVATE_KEY", "WT_BACKEND_ADDRESS", "DSWT_DATABASE_URL",
-      "WT_LEGALITY_TARGET", "WT_LEGALITY_POLICY", "WT_METRICS_PORT"};
-  std::array<std::optional<std::string>, 15> saved_;
+      "WT_LEGALITY_TARGET", "WT_LEGALITY_POLICY", "WT_METRICS_PORT", "WT_VALIDATOR_WORKERS", "WT_GTS_PORT", "WT_GTS_CHALLENGE_KEY"};
+  std::array<std::optional<std::string>, 35> saved_;
 };
+
+TEST_F(ConfigTest, GtsDefaultsAndOverrides) {
+  const auto defaults = LoadGtsConfig();
+  EXPECT_EQ(defaults.port, kDefaultGtsPort);
+  EXPECT_EQ(defaults.domain, "dswt.sayarin.xyz");
+  EXPECT_TRUE(defaults.challenge_key.empty());
+  Set("WT_GTS_PORT", "18082");
+  Set("WT_WFC_DOMAIN", "example.test");
+  Set("WT_TRADE_TARGET", "127.0.0.1:1234");
+  auto config = LoadGtsConfig();
+  EXPECT_EQ(config.port, 18082);
+  EXPECT_EQ(config.domain, "example.test");
+  EXPECT_EQ(config.target, "127.0.0.1:1234");
+  Set("WT_GTS_PORT", "65536");
+  EXPECT_THROW(LoadGtsConfig(), std::invalid_argument);
+  Set("WT_GTS_PORT", "0");
+  Set("WT_TRADE_TARGET", "0.0.0.0:1234");
+  EXPECT_THROW(LoadGtsConfig(), std::invalid_argument);
+}
 
 TEST_F(ConfigTest, EnrollmentLimitsHaveBoundedOverrides) {
   EXPECT_EQ(LoadServerConfig().enrollments_per_hour, kDefaultEnrollmentsPerHour);
@@ -58,6 +79,75 @@ TEST_F(ConfigTest, EnrollmentLimitsHaveBoundedOverrides) {
       EXPECT_THROW(LoadServerConfig(), std::invalid_argument) << name << "=" << value;
     }
     Set(name, "1");
+  }
+}
+
+TEST_F(ConfigTest, WfcDefaultsToPrivateListenersWithBoundedOverrides) {
+  EXPECT_THROW(LoadWfcConfig(), std::invalid_argument);
+  Set("DSWT_DATABASE_URL", "dbname=test");
+  const auto cfg = LoadWfcConfig();
+  EXPECT_EQ(cfg.address, "127.0.0.1");
+  EXPECT_EQ(cfg.http_address, "127.0.0.1");
+  EXPECT_EQ(cfg.domain, "dswt.sayarin.xyz");
+  EXPECT_EQ(cfg.service_host, "nas.dswt.sayarin.xyz");
+  EXPECT_EQ(cfg.nas_port, 8081);
+  EXPECT_EQ(cfg.gp_port, 29900);
+  EXPECT_EQ(cfg.gpsp_port, 29901);
+  Set("WT_WFC_GPSP_CONNECTIONS", "2");
+  EXPECT_EQ(LoadWfcConfig().gpsp_connections, 2u);
+  Set("WT_WFC_MESSAGES_PER_SECOND", "129");
+  EXPECT_THROW(LoadWfcConfig(), std::invalid_argument);
+  Set("WT_WFC_MESSAGES_PER_SECOND", "1");
+  EXPECT_EQ(LoadWfcConfig().message_rate, 1u);
+  EXPECT_EQ(cfg.keepalive_ms, 60000u);
+  EXPECT_EQ(cfg.gts_login_seconds, 3600u);
+  EXPECT_FALSE(cfg.proxy_v1);
+  Set("WT_WFC_NAS_CONNECTIONS", "1");
+  Set("WT_WFC_GP_CONNECTIONS", "3");
+  EXPECT_EQ(LoadWfcConfig().nas_connections, 1u);
+  EXPECT_EQ(LoadWfcConfig().gp_connections, 3u);
+  Set("WT_WFC_PROXY_V1", "yes");
+  EXPECT_THROW(LoadWfcConfig(), std::invalid_argument);
+  Set("WT_WFC_PROXY_V1", "1");
+  EXPECT_TRUE(LoadWfcConfig().proxy_v1);
+  Set("WT_WFC_KEEPALIVE_MS", "0");
+  EXPECT_THROW(LoadWfcConfig(), std::invalid_argument);
+  Set("WT_WFC_KEEPALIVE_MS", "100");
+  Set("WT_WFC_GTS_LOGIN_SECONDS", "3601");
+  EXPECT_THROW(LoadWfcConfig(), std::invalid_argument);
+  Set("WT_WFC_GTS_LOGIN_SECONDS", "1");
+  Set("WT_WFC_KEEPALIVE_MS", "501");
+  EXPECT_THROW(LoadWfcConfig(), std::invalid_argument);
+  Set("WT_WFC_KEEPALIVE_MS", "100");
+  EXPECT_EQ(LoadWfcConfig().gts_login_seconds, 1u);
+  Set("WT_WFC_NAS_PORT", "0");
+  EXPECT_EQ(LoadWfcConfig().nas_port, 0);
+  Set("WT_WFC_GP_PORT", "65536");
+  EXPECT_THROW(LoadWfcConfig(), std::invalid_argument);
+  Set("WT_WFC_GP_PORT", "1234");
+  Set("WT_WFC_CONNECTIONS", "513");
+  EXPECT_THROW(LoadWfcConfig(), std::invalid_argument);
+  Set("WT_WFC_CONNECTIONS", "1");
+  Set("WT_WFC_LOGINS_PER_SECOND", "0");
+  EXPECT_THROW(LoadWfcConfig(), std::invalid_argument);
+  Set("WT_WFC_LOGINS_PER_SECOND", "65");
+  EXPECT_THROW(LoadWfcConfig(), std::invalid_argument);
+  Set("WT_WFC_LOGINS_PER_SECOND", "1");
+  Set("WT_WFC_SERVICE_HOST", "bad/host");
+  EXPECT_THROW(LoadWfcConfig(), std::invalid_argument);
+}
+
+TEST_F(ConfigTest, WfcDomainAndHttpBindCanBeOverridden) {
+  Set("DSWT_DATABASE_URL", "dbname=test");
+  Set("WT_WFC_HTTP_ADDRESS", "0.0.0.0");
+  Set("WT_WFC_DOMAIN", "wfc.example");
+  const auto cfg = LoadWfcConfig();
+  EXPECT_EQ(cfg.service_host, "nas.wfc.example");
+  EXPECT_EQ(cfg.http_address, "0.0.0.0");
+  EXPECT_EQ(cfg.address, "127.0.0.1");
+  for (const char *value : {"", "a..test", "-wfc.test", "wfc-.test", "wfc.test.", "wfc.test:80", "wfc/test"}) {
+    Set("WT_WFC_DOMAIN", value);
+    EXPECT_THROW(LoadWfcConfig(), std::invalid_argument) << value;
   }
 }
 
@@ -78,6 +168,20 @@ TEST_F(ConfigTest, SubmissionWorkersDefaultToFourWithinBounds) {
   for (const char *workers : {"", "0", "17", "-1", "+4", "4x"}) {
     Set("WT_SUBMISSION_WORKERS", workers);
     EXPECT_THROW(LoadSubmissionWorkers(), std::invalid_argument) << workers;
+  }
+}
+
+TEST_F(ConfigTest, BackendUsesTheValidatorWorkerLimit) {
+  Set("DSWT_DATABASE_URL", "dbname=synthetic");
+  Set("WT_LEGALITY_POLICY", "synthetic-policy");
+  EXPECT_EQ(LoadBackendConfig().validator_workers, 2u);
+  for (const char *workers : {"", "1", "8"}) {
+    Set("WT_VALIDATOR_WORKERS", workers);
+    EXPECT_EQ(LoadBackendConfig().validator_workers, *workers ? static_cast<unsigned>(*workers - '0') : 2u);
+  }
+  for (const char *workers : {"0", "9", "01", "2x", "-1"}) {
+    Set("WT_VALIDATOR_WORKERS", workers);
+    EXPECT_THROW(LoadBackendConfig(), std::invalid_argument);
   }
 }
 

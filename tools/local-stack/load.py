@@ -456,7 +456,7 @@ class Load:
     def container(self, *arguments, network="none", timeout=None):
         """Run project tooling as this user with only the repository (read-only) and this run mounted."""
         root, run = str(stack.ROOT), str(self.directory)
-        return self.local.run(["run", "--rm", "--network", network, "--read-only", "--tmpfs", "/tmp",
+        return self.local.run(["run", "--rm", "--platform", stack.SERVER_PLATFORM, "--network", network, "--read-only", "--tmpfs", "/tmp",
                                "--cap-drop", "ALL", "--security-opt", "no-new-privileges:true",
                                "--user", f"{os.getuid()}:{os.getgid()}",
                                "--mount", f"type=bind,source={root},target={root},readonly",
@@ -465,9 +465,9 @@ class Load:
 
     def build_toolchain(self):
         if self.local.production:
-            self.local.run(["build", "--platform", self.local.env["DSWT_LOCAL_PLATFORM"], "--target", "build",
+            self.local.run(["build", "--platform", stack.SERVER_PLATFORM, "--target", "build",
                             "--file", str(stack.ROOT / "server/Dockerfile"), "--tag", self.image, str(stack.ROOT)],
-                           capture=True, timeout=3600)
+                           timeout=3600)
 
     def build_probe(self):
         """Build the same sanitizer-instrumented native client inside the service toolchain image."""
@@ -644,7 +644,7 @@ class Load:
     def driver(self, name, spec_path, output):
         """The client container, inside the gateway's namespace with only the repository and this run mounted."""
         root, run = str(stack.ROOT), str(self.directory)
-        return [*self.local.docker, "run", "--rm", "--name", name, *self.outside(),
+        return [*self.local.docker, "run", "--rm", "--platform", stack.SERVER_PLATFORM, "--name", name, *self.outside(),
                 "--network", "container:" + self.container_id("gateway"), "--read-only", "--tmpfs", "/tmp",
                 "--cap-drop", "ALL", "--security-opt", "no-new-privileges:true", "--user", f"{os.getuid()}:{os.getgid()}",
                 "--mount", f"type=bind,source={root},target={root},readonly", "--mount", f"type=bind,source={run},target={run}",

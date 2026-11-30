@@ -61,6 +61,10 @@ index 90a0ae59c..51010e2b9 100644
  def add_version(n: Writer, version: str, dsd: Path, bugfix: bool, shift: int) -> tuple[list[Path], list[str]]:
      """Adds the build steps of one version. Returns its check targets and dsd config files. A build with the bugs fixed
      or with its code shifted does not match, so its only targets are the ROM and its archives."""
+@@ -654 +706,3 @@ def add_version(n: Writer, version: str, dsd: Path, bugfix: bool, shift: int) -> tuple[list[Path], list[str]]:
+     sha1_file.write_text(f"{VERSIONS[version]['sha1']}  {rom}\n")
++    if WONDER_TRADE:
++        rom = rom.with_suffix(".wfc-input.nds")
 @@ -680,8 +732,13 @@ def add_version(n: Writer, version: str, dsd: Path, bugfix: bool, shift: int) ->
      n.build(delink_outputs, "delink", dsd_configs, implicit=[extract_dir / "config.yaml"],
              variables={"config": str(arm9_config)})

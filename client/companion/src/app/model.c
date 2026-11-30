@@ -405,6 +405,12 @@ static void Summary(const CpGame *game, const unsigned char *box, const unsigned
     }
 }
 
+static int IsShiny(const unsigned char *box)
+{
+    uint32_t value = Read32(box + PK_PID) ^ Read32(box + PK_OT_ID);
+    return ((value & 0xFFFF) ^ (value >> 16)) < 8;
+}
+
 static unsigned FillParty(CpApp *app, CpUiPokemon party[CP_UI_PARTY_MAX])
 {
     int gen5 = CpGen5_Is(&gCpAppImage);
@@ -424,19 +430,16 @@ static unsigned FillParty(CpApp *app, CpUiPokemon party[CP_UI_PARTY_MAX])
         const unsigned char *image = list + 8 + slot * stride;
         unsigned char canonical[WT_POKEMON_SIZE], extension[PK_EXTENSION_SIZE];
         CpUiPokemon *mon = &party[slot];
-        uint32_t pid, ot;
         Empty(mon->speciesName); Empty(mon->nickname); Empty(mon->itemName);
         if (WtPokemon_Decode(image, canonical) != 0) { mon->ineligible = CP_UI_INELIGIBLE_OTHER; continue; }
         memcpy(extension, image + WT_POKEMON_SIZE, gen5 ? 84 : sizeof(extension));
         Crypt(extension, gen5 ? 84 : sizeof(extension), Read32(image));
-        pid = Read32(canonical + PK_PID);
-        ot = Read32(canonical + PK_OT_ID);
         mon->species = (uint16_t)Read16(canonical + PK_SPECIES);
         mon->heldItem = (uint16_t)Read16(canonical + PK_ITEM);
         mon->level = extension[EXT_LEVEL];
         mon->isEgg = (Read32(canonical + PK_IVS) >> 30) & 1;
         mon->gender = (canonical[PK_FLAGS] & 4) ? CP_UI_GENDERLESS : (canonical[PK_FLAGS] & 2) ? CP_UI_FEMALE : CP_UI_MALE;
-        mon->shiny = ((ot & 0xFFFF) ^ (ot >> 16) ^ (pid & 0xFFFF) ^ (pid >> 16)) < 8;
+        mon->shiny = IsShiny(canonical);
         CopyName(mon->nickname, canonical + PK_NICKNAME);
         mon->form = canonical[PK_FLAGS] >> 3;
         const CpUiPokemon *old = &app->model.party[slot];
@@ -773,6 +776,57 @@ static void LogVisit(CpApp *app, const char *what, const CpVisit *visit)
         visit->waiting, visit->superseded, visit->refused, visit->canLeave);
 }
 
+static int RoomCommand(CpApp *app)
+{
+    WtWireRequest command = {0};
+    command.body.room.action = (unsigned char)app->friendAction;
+    memcpy(command.body.room.code, app->friendCode, sizeof(app->friendCode));
+    if (app->friendAction == WT_FRIEND_CREATE || app->friendAction == WT_FRIEND_JOIN) {
+        enum { DP_HGSS_NAME = 0x64, PLATINUM_NAME = 0x68, GEN5_NAME = 4, PUBLIC_ID = 0x10 };
+        const CpSaveGen5 *gen5 = gCpAppImage.layout->gen5;
+        const unsigned char *player = CpSaveImage_Block(&gCpAppImage, gen5 ? gen5->trainerBlock : 0);
+        if (!player) return CP_VISIT_ERROR_JOURNAL;
+        player += gen5 ? GEN5_NAME : app->game.rom.family == CP_FAMILY_PLATINUM ? PLATINUM_NAME : DP_HGSS_NAME;
+        unsigned char *trainer = command.body.room.trainer;
+        for (size_t i = 0; i < WT_WIRE_FRIEND_TRAINER_SIZE - sizeof(uint16_t); i += sizeof(uint16_t)) {
+            if (!Read16(player+i) || Read16(player+i) == CP_CHAR_EOS) break;
+            memcpy(trainer+i, player+i, sizeof(uint16_t));
+        }
+        memcpy(trainer + WT_WIRE_FRIEND_TRAINER_SIZE - sizeof(uint16_t), player + PUBLIC_ID, sizeof(uint16_t));
+        command.body.room.allowCustom = app->depositAllowCustom;
+    }
+    if (app->friendAction == WT_FRIEND_OFFER) {
+        WtJournalEntry preview = app->engine.entry;
+        if (app->slot < 0 || (unsigned)app->slot >= app->model.partyCount ||
+            WtGame_Inventory(&app->adapter, WT_INVENTORY_PREPARE_REMOVE, &preview, (unsigned)app->slot) != 0)
+            return CP_VISIT_ERROR_DEPOSIT;
+        memcpy(command.body.room.pokemon, preview.outgoing, sizeof(preview.outgoing));
+        command.body.room.slot = (unsigned char)app->slot;
+        command.body.room.level = app->model.party[app->slot].level;
+    }
+    return CpVisit_Friend(&app->engine, &app->platform->transport, &command, &app->room, &app->roomSession);
+}
+
+static void FriendCard(CpApp *app)
+{
+    const unsigned char *box = app->room.pokemon;
+    CpUiReceived *card = &app->result.received;
+    unsigned char ext[PK_EXTENSION_SIZE] = {0};
+    memset(card, 0, sizeof(*card));
+    card->species = Read16(box + PK_SPECIES);
+    card->gender = (box[PK_FLAGS] & 4) ? CP_UI_GENDERLESS : (box[PK_FLAGS] & 2) ? CP_UI_FEMALE : CP_UI_MALE;
+    card->hasNickname = Read32(box + PK_IVS) >> 31;
+    card->shiny = IsShiny(box);
+    CopyName(card->nickname, box + PK_NICKNAME);
+    if (CpGame_SpeciesName(&app->game, card->species, card->speciesName, CP_UI_NAME_MAX, NULL) != CP_OK)
+        memcpy(card->speciesName, card->nickname, sizeof(card->speciesName));
+    CpPortrait_Load(&app->game, card->species, box[PK_FLAGS] >> 3, card->gender == CP_UI_FEMALE, card->shiny, 0, &card->portrait);
+    if (app->game.table && (app->game.table->gen5PersonalSize
+        ? CpReceive5_BoxStats(&app->romData, box, ext) : CpReceive_LevelAndStats(&app->romData, box, ext)) == 0)
+        Summary(&app->game, box, ext, &card->summary);
+    else card->summary.level = app->room.level;
+}
+
 static int VisitJob(void *arg)
 {
     CpApp *app = arg;
@@ -829,6 +883,13 @@ static int VisitJob(void *arg)
             goto done;
         }
     }
+    if (app->friendAction && app->friendAction != CP_FRIEND_CONFIRM) {
+        if (!resumed)
+            result = CpVisit_Run(engine, &app->adapter, build, -1, 0, &app->platform->transport, &app->visit);
+        if (result == 0) result = RoomCommand(app);
+        goto done;
+    }
+    if (app->friendAction == CP_FRIEND_CONFIRM) memcpy(engine->friendCode, app->friendCode, sizeof(engine->friendCode));
     if (!resumed || app->slot >= 0 || app->action) {
         result = CpVisit_Run(engine, &app->adapter, build, app->slot, app->action, &app->platform->transport, &app->visit);
         LogVisit(app, "run", &app->visit);
@@ -843,6 +904,7 @@ done:
     }
     app->result.partyCount = FillParty(app, app->result.party);
     FillReceived(app);
+    if (result == 0 && app->friendAction && app->friendAction != CP_FRIEND_CONFIRM && app->room.level) FriendCard(app);
     return result;
 }
 
@@ -890,6 +952,9 @@ static void Unload(void *context)
     CpUiModel *model = &app->model;
     if (app->job) return;
     CloseFiles(app);
+    memset(&app->room, 0, sizeof(app->room));
+    memset(&model->room, 0, sizeof(model->room));
+    memset(&app->roomSession, 0, sizeof(app->roomSession));
     app->loaded = app->needsProvision = app->backedUp = app->leaveProven = 0;
     model->partyCount = 0;
     memset(model->party, 0, sizeof(model->party));
@@ -1226,12 +1291,24 @@ static void Visit(CpApp *app, int slot, unsigned action)
 
 static void Trade(void *context, int slot)
 {
-    Visit(context, slot, 0);
+    CpApp *app = context;
+    app->friendAction = 0;
+    Visit(app, slot, 0);
 }
 
 static void Collect(void *context, int cancel)
 {
-    Visit(context, -1, cancel ? WT_OP_CANCEL : WT_OP_COLLECT);
+    CpApp *app = context;
+    app->friendAction = 0;
+    Visit(app, -1, cancel ? WT_OP_CANCEL : WT_OP_COLLECT);
+}
+
+static void FriendTrade(void *context, unsigned action, const unsigned char *code, int slot)
+{
+    CpApp *app = context;
+    app->friendAction = action;
+    if (code) memcpy(app->friendCode, code, sizeof(app->friendCode));
+    Visit(app, slot, 0);
 }
 
 static void Close(void *context)
@@ -1296,6 +1373,7 @@ static void Finish(CpApp *app, int job, int result)
         model->needsEntropy = app->needsEntropy;
         model->hasReceived = app->result.hasReceived;
         model->received = app->result.received;
+        model->room = app->room;
         model->canLeave = app->leaveProven = app->visitCanLeave;
         /* Match WT_NET_ERROR_ROLLED_BACK without changing the visit's result. */
         model->error = result == CP_VISIT_ERROR_ROLLED_BACK ? -41 : result;
@@ -1416,6 +1494,7 @@ void CpApp_Init(CpApp *app, const CpAppPlatform *platform, CompanionLanguage uiL
     app->model.storeLanguage = StoreLanguage;
     app->model.customPreference = ReadCustom(app);
     app->model.storeCustom = StoreCustom;
+    app->model.friendTrade = FriendTrade;
     app->model.loadMessage = -1;
     app->model.canLeave = 1;
     app->model.tradePhase = WT_JOURNAL_IDLE;

@@ -1,6 +1,8 @@
 #ifndef WONDER_TRADE_WIRE_H
 #define WONDER_TRADE_WIRE_H
 
+#include "wonder_trade/wire_layout.h"
+
 #include <stddef.h>
 #include <stdint.h>
 
@@ -13,8 +15,15 @@ extern "C" {
 
 enum WtWireOperation {
     WT_OP_ENROLL = 1, WT_OP_SUBMIT, WT_OP_STATUS, WT_OP_CANCEL,
-    WT_OP_COLLECT, WT_OP_ACKNOWLEDGE, WT_OP_RECONCILE
+    WT_OP_COLLECT, WT_OP_ACKNOWLEDGE, WT_OP_RECONCILE, WT_OP_FRIEND
 };
+
+enum WtFriendAction { WT_FRIEND_CREATE = 1, WT_FRIEND_JOIN, WT_FRIEND_OFFER,
+    WT_FRIEND_INSPECT, WT_FRIEND_CANCEL, WT_FRIEND_RECOVER };
+
+typedef struct WtFriendView {
+    unsigned char code[WT_WIRE_FRIEND_CODE_SIZE], paired, slot, level, allowCustom, pokemon[WT_WIRE_PK4_SIZE], trainer[WT_WIRE_FRIEND_TRAINER_SIZE];
+} WtFriendView;
 
 enum WtWireResult {
     WT_RESULT_OK = 1, WT_RESULT_PROCESSING, WT_RESULT_INVALID_REQUEST,
@@ -45,7 +54,8 @@ typedef struct WtWireRequest {
     uint64_t counter;
     union {
         struct { uint32_t build; unsigned char hintLength, hints[64]; } enroll;
-        struct { uint64_t generation; unsigned char pokemon[136], allowCustom; } submit;
+        struct { uint64_t generation; unsigned char pokemon[WT_WIRE_PK4_SIZE], allowCustom, friendCode[WT_WIRE_FRIEND_CODE_SIZE]; } submit;
+        struct { unsigned char action, code[WT_WIRE_FRIEND_CODE_SIZE], allowCustom, slot, level, pokemon[WT_WIRE_PK4_SIZE], trainer[WT_WIRE_FRIEND_TRAINER_SIZE]; } room;
         unsigned char trade[16]; /* Status (zero selects pending), Cancel, Collect. */
         struct {
             unsigned char trade[16], receipt[16], deliveredDigest[32], appliedDigest[32];
@@ -72,9 +82,10 @@ typedef struct WtWireReply {
     uint64_t nextCounter, highwater;
     union {
         unsigned char saveID[16];
+        WtFriendView room;
         WtWireSnapshot status;
         struct { uint64_t event; WtWireSnapshot snapshot; } mutation;
-        struct { WtWireSnapshot snapshot; unsigned char pokemon[136]; } collection;
+        struct { WtWireSnapshot snapshot; unsigned char pokemon[WT_WIRE_PK4_SIZE]; } collection;
         struct { unsigned char count, hasMore; uint64_t end; WtWireEvent events[8]; } page;
     } body;
 } WtWireReply;

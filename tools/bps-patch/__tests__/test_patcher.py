@@ -65,6 +65,9 @@ class Fixture(unittest.TestCase):
     temp_parent = None
 
     def setUp(self):
+        # These small delta fixtures exercise BPS and its release policies. WFC load
+        # images and the production domain binding are in test_wfc_audit.
+        self.enterContext(patch.object(patcher, "_check_wfc"))
         self.temp = tempfile.TemporaryDirectory(dir=self.temp_parent)
         self.addCleanup(self.temp.cleanup)
         self.root = Path(self.temp.name).resolve()
