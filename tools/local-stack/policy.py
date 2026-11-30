@@ -13,6 +13,7 @@ MAX_WORKFLOW_NESTING = 50
 
 
 PUBLISHER = "publish-images.yml"
+BASE_PUBLISHER = "publish-base-images.yml"
 DEPLOYER = "deploy.yml"
 RELEASER = "release.yml"
 RELEASE_INPUTS = {"inputs": {"version": {"description": "Release version, such as 0.1.0, of an existing draft release",
@@ -135,19 +136,35 @@ def publisher(data):
     """Run by hand or by the deployer, from main only, able to write packages and nothing else."""
     require(data.get("on") == {"workflow_dispatch": "", "workflow_call": {"outputs": PUBLISHED_OUTPUTS}},
             "Publishing must only run by hand or from the deploy workflow, without inputs or secrets")
+    review_publish_job(data, PUBLISHED_DIGESTS)
+
+
+def base_publisher(data):
+    paths = ["tools/server-base/**", "server/ubuntu.sources", ".github/workflows/" + BASE_PUBLISHER]
+    require(data.get("on") == {"workflow_dispatch": "", "push": {"branches": ["main"], "paths": paths}},
+            "Publish bases only by hand or on main when the base inputs change")
+    require(data.get("permissions") == {}, "Only the base publish job may have permissions")
+    review_publish_job(data, None)
+
+
+def review_publish_job(data, outputs):
     jobs = data.get("jobs")
     require(isinstance(jobs, dict) and set(jobs) == {"publish"}, "Publishing needs exactly one job")
     job = jobs["publish"]
     require(isinstance(job, dict) and job.get("if") == "github.ref == 'refs/heads/main'", "Publishing must only run from main")
     require(job.get("permissions") == {"contents": "read", "packages": "write"}, "Publishing may only write packages")
-    require(job.get("outputs") == PUBLISHED_DIGESTS, "Publishing must hand the deploy the digests it pushed")
+    require(job.get("outputs") == outputs, "Unexpected publisher outputs")
     # What remains must satisfy every contribution rule, without the two exceptions granted here.
     reviewed = copy.deepcopy(data)
     reviewed["on"] = "workflow_dispatch"
     job = next(iter(reviewed["jobs"].values()))
     del job["permissions"]
     for step in job.get("steps", []):
+        if isinstance(step, dict) and isinstance(step.get("if"), str):
+            # Actions evaluates step conditions as expressions even without expression delimiters.
+            step["if"] = "${{ " + step["if"] + " }}"
         if isinstance(step, dict) and isinstance(step.get("env"), dict) and step["env"].get("GH_TOKEN") == "${{ github.token }}":
+            require("run" in step and "uses" not in step, "Only commands may use the publishing token")
             del step["env"]["GH_TOKEN"]
     workflow(reviewed)
 
@@ -283,6 +300,8 @@ def audit(root):
                 job["steps"] = steps
         if path.name == PUBLISHER:
             publisher(loaded)  # Never a required PR check: it does not run on pull requests.
+        elif path.name == BASE_PUBLISHER:
+            base_publisher(loaded)
         elif path.name == DEPLOYER:
             deployer(loaded)  # Neither is this one.
         elif path.name == RELEASER:

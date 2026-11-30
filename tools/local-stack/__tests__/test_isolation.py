@@ -114,6 +114,38 @@ class WorkflowTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "tailnet"):
             policy.workflow(data)
 
+    def test_base_publisher_allows_only_reviewed_inputs_and_job_privileges(self):
+        path = ROOT / ".github/workflows/publish-base-images.yml"
+        real = policy.yaml.load(path.read_text(), Loader=policy.WorkflowLoader)
+        policy.base_publisher(real)
+        job = lambda d: d["jobs"]["publish"]
+        changes = [
+            lambda d: d["on"].update(pull_request=""),
+            lambda d: d["on"].update(workflow_dispatch={"inputs": {"ref": {}}}),
+            lambda d: d["on"]["push"].update(branches=["main", "staging"]),
+            lambda d: d["on"]["push"].pop("paths"),
+            lambda d: d["on"]["push"]["paths"].append("server/**"),
+            lambda d: d["on"]["push"]["paths"].remove("server/ubuntu.sources"),
+            lambda d: d.update(permissions={"contents": "read", "packages": "write"}),
+            lambda d: d["jobs"].update(extra=copy.deepcopy(job(d))),
+            lambda d: job(d).update({"if": "always()"}),
+            lambda d: job(d).pop("permissions"),
+            lambda d: job(d)["permissions"].update({"id-token": "write"}),
+            lambda d: job(d).update(environment="production"),
+            lambda d: job(d)["steps"][0].update(uses="actions/checkout@v4"),
+            lambda d: job(d)["steps"][0]["with"].update({"persist-credentials": "true"}),
+            lambda d: job(d)["steps"][0].update(env={"GH_TOKEN": "${{ github.token }}"}),
+            lambda d: job(d)["steps"].append({"run": "true", "if": "github.token != ''"}),
+            lambda d: job(d)["steps"].append({"run": "true", "env": {"GH_TOKEN": "${{ secrets.PAT }}"}}),
+            lambda d: job(d).update(env={"GH_TOKEN": "${{ github.token }}"}),
+        ]
+        for index, change in enumerate(changes):
+            with self.subTest(case=index):
+                data = copy.deepcopy(real)
+                change(data)
+                with self.assertRaises(ValueError):
+                    policy.base_publisher(data)
+
     def test_releaser_may_only_write_releases_by_hand_from_main(self):
         real = policy.yaml.load((ROOT / ".github/workflows/release.yml").read_text(), Loader=policy.WorkflowLoader)
         policy.releaser(real)
