@@ -93,8 +93,8 @@ class Window:
         self.root = tk.Tk()
         self.root.title(f"DSWT Patcher {self.manifest['version']}")
         self.root.resizable(False, False)
-        screen = self.root.winfo_screenheight()
-        self.scale = max(2, min(5, int(screen * 0.7) // style.SCREEN[1]))
+        self.scale = max(1, min(2, (self.root.winfo_screenwidth() - 24) // style.SCREEN[0],
+                                (self.root.winfo_screenheight() - 64) // style.SCREEN[1]))
         width, height = (side * self.scale for side in style.SCREEN)
         self.canvas = tk.Canvas(self.root, width=width, height=height, highlightthickness=0, bd=0,
                                 background=style.PALETTE["stripe_a"])

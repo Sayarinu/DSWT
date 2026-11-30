@@ -90,7 +90,8 @@ class WindowTests(unittest.TestCase):
         class Case(AppFixture):
             def runTest(inner):
                 window = dswt_patcher.Window(inner.bundle)
-                window.root.withdraw()
+                window.root.update()
+                self.assertLessEqual(window.scale, 2)
                 self.assertEqual(len(window.pages), 1, "the opening message fits one box")
                 window.move(1)
                 self.assertEqual(window.ITEMS[window.selected], "SAVE PATCHED ROM")
@@ -98,6 +99,23 @@ class WindowTests(unittest.TestCase):
                 self.assertIn("Choose a ROM first", window.message)
                 window.press_b()
                 self.assertEqual(window.ITEMS[window.selected], "EXIT")
+                window.entry = window.manifest["entries"][0]
+                from unittest.mock import patch
+                with patch("randomization.supported", return_value=True):
+                    window.selected = window.ITEMS.index("RANDOMIZER")
+                    window.press_a()
+                x = (window.MENU[0] + 18) * window.scale
+                for index, item in enumerate(window.items[:-1]):
+                    y = (window.MENU[1] + 10 + index * 16) * window.scale
+                    self.assertEqual(window.item_at(x, y), index)
+                    window.canvas.event_generate("<Button-1>", x=x, y=y)
+                    self.assertIn(dswt_patcher.randomization.OPTIONS[item], window.options)
+                    self.assertLessEqual(style.measure("+" + item) + 18, window.MENU[2] - 6)
+                window.root.focus_force()
+                window.root.update()
+                window.root.event_generate("<Escape>")
+                self.assertFalse(window.settings_open)
+                self.assertEqual(window.items[window.selected], "SAVE PATCHED ROM")
                 window.root.destroy()
         result = unittest.TextTestRunner(stream=open(os.devnull, "w")).run(Case())
         self.assertTrue(result.wasSuccessful(), result.errors + result.failures)
