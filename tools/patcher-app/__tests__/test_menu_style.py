@@ -90,16 +90,32 @@ class WindowTests(unittest.TestCase):
         class Case(AppFixture):
             def runTest(inner):
                 window = dswt_patcher.Window(inner.bundle)
-                window.root.withdraw()
+                window.root.update()
+                self.assertEqual((window.root.winfo_width(), window.root.winfo_height()), (1000, 800))
+                from tkinter import ttk
+                for name in ("Launcher.Toolbutton", "Page.Toolbutton"):
+                    theme = ttk.Style(window.root)
+                    for state in ((), ("active",), ("disabled",)):
+                        self.assertEqual(theme.lookup(name, "foreground", state), "#000000")
+                    self.assertEqual(theme.lookup(name, "foreground", ("selected",)), style.PALETTE["title_text"])
                 self.assertEqual(len(window.pages), 1, "the opening message fits one box")
                 window.move(1)
-                self.assertEqual(window.ITEMS[window.selected], "SAVE PATCHED ROM")
+                self.assertEqual(window.ITEMS[window.selected], "Save Patched ROM")
                 window.press_a()
                 self.assertIn("Choose a ROM first", window.message)
                 window.press_b()
-                self.assertEqual(window.ITEMS[window.selected], "EXIT")
+                self.assertEqual(window.ITEMS[window.selected], "Exit")
+                window.entry = window.manifest["entries"][0]
+                for index, item in enumerate(window.ITEMS):
+                    x = round(window.origin[0] + (window.MENU[0] + 18) * window.scale)
+                    y = round(window.origin[1] + (window.MENU[1] + 10 + index * window.ROW_HEIGHT) * window.scale)
+                    self.assertEqual(window.item_at(x, y), index, item)
+                window.selected = window.ITEMS.index("Help")
+                window.press_a()
+                self.assertIn("Back up your save", window.message)
                 window.root.destroy()
-        result = unittest.TextTestRunner(stream=open(os.devnull, "w")).run(Case())
+        with open(os.devnull, "w") as stream:
+            result = unittest.TextTestRunner(stream=stream).run(Case())
         self.assertTrue(result.wasSuccessful(), result.errors + result.failures)
 
 

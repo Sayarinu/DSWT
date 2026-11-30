@@ -54,7 +54,7 @@ class CommandLineTests(AppFixture):
         for name, data, message in (("french", rom(0, "fr", code="CPUF"), "France, French, Rev 0) is not supported yet"),
                                     ("patched", TARGETS["us-rev0"], "already has DSWT"),
                                     ("heartgold", rom(0, "hg", code="IPKE"), "Pokémon HeartGold (North America, English, Rev 0) is not"),
-                                    ("other", b"x" * 1024, "not a Pokémon Diamond, Pearl, Platinum, HeartGold, SoulSilver, Black, White, Black 2 or White 2 ROM")):
+                                    ("other", b"x" * 1024, "Choose a supported Pokémon DS cartridge dump")):
             with self.subTest(name):
                 source = self.write(f"{name}.nds", data)
                 code, _, err = self.run_app("--input", str(source), "--output", str(self.root / "out.nds"))
@@ -110,6 +110,33 @@ class CommandLineTests(AppFixture):
         with contextlib.redirect_stderr(io.StringIO()) as err:
             self.assertEqual(dswt_patcher.main(["--self-test"]), 1)
         self.assertIn("No release bundle", err.getvalue())
+
+
+class RandomizationTests(AppFixture):
+    def test_release_output_can_enter_the_editor_directly(self):
+        import randomization
+        source = self.write("already-patched.nds", TARGETS["us-rev1"])
+
+        with patch.object(randomization, "supported", return_value=True), \
+                patch.object(randomization.shutil, "which", return_value="java"), \
+                patch("editor_session.EditorSession") as session:
+            jar = self.root / "editor.jar"
+            self.assertIs(randomization.open_editor(self.bundle, source, jar), session.return_value)
+            java, actual_jar, entry, staged = session.call_args.args
+            self.assertEqual((java, actual_jar, entry["variant"], staged), ("java", jar, "us-rev1", source.read_bytes()))
+        entry, output = dswt_patcher.bundle.patch_file(self.bundle, source, source, numbered=True, allow_patched=True)
+        self.assertEqual((entry["variant"], output.read_bytes()), ("us-rev1", source.read_bytes()))
+        self.assertNotEqual(source, output)
+
+    def test_unverified_release_cannot_open_editor(self):
+        import randomization
+        source = self.write("source.nds", BASES["us-rev1"])
+        jar = self.root / "randomizer.jar"
+        with zipfile.ZipFile(jar, "w") as archive:
+            archive.writestr("cartridges.txt", "CPUE 1 " + "0" * 64)
+        with patch.object(randomization.shutil, "which", return_value="java"), self.assertRaisesRegex(ValueError, "verified"):
+            randomization.open_editor(self.bundle, source, jar)
+        self.assertEqual(source.read_bytes(), BASES["us-rev1"])
 
 
 class ArchiveTests(AppFixture):

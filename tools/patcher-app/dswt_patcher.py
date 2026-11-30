@@ -11,6 +11,7 @@ from pathlib import Path
 import queue
 import sys
 import threading
+import zipfile
 
 MAX_SHORT_LABEL_LINES = 2
 
@@ -21,10 +22,10 @@ if not FROZEN:
     sys.path.insert(0, str(HERE.parent / "bps-patch"))
 import bps  # noqa: E402
 import bundle  # noqa: E402
+import randomization
 import menu_style as style  # noqa: E402
 
-SAVE_ADVICE = ("Back up your save before your first Wonder Trade. Your emulator finds a save by the ROM's "
-               "file name, so give the patched ROM the name your save uses. INSTALL.md has the details.")
+SAVE_ADVICE = "Back up your save. Match the ROM and save filenames to keep playing."
 
 
 def default_bundle():
@@ -39,13 +40,22 @@ def load(bundle_dir):
 
 def identify(manifest, rom_path):
     """Return the manifest entry a ROM would use, or raise BundleError explaining why it cannot."""
-    entry, _ = bundle.select(manifest, bundle.read_file(rom_path, bps.MAX_FILE, "ROM"))
+    entry, _ = bundle.select(manifest, bundle.read_file(rom_path, bps.MAX_FILE, "ROM"), allow_patched=True)
     return entry
 
 
 def self_test(bundle_dir):
     """Check the manifest and that every patch matches it and walks cleanly."""
     manifest = load(bundle_dir)
+    if FROZEN:
+        try:
+            with zipfile.ZipFile(HERE / "dswt-fvx.jar") as engine:
+                for name in ("com/uprfvx/random/gui/DswtSettings.class", "cartridges.txt",
+                             "com/uprfvx/romio/romentries/gen4_offsets.ini", "com/uprfvx/romio/romentries/gen5_offsets.ini"):
+                    if not engine.read(name):
+                        raise ValueError("Incomplete randomizer")
+        except (OSError, KeyError, zipfile.BadZipFile) as error:
+            raise ValueError("Randomizer missing or damaged") from error
     for entry in manifest["entries"]:
         patch = bundle.read_file(Path(bundle_dir) / entry["patch"]["file"], bps.MAX_PATCH, "Patch")
         if len(patch) != entry["patch"]["size"] or bundle.sha256(patch) != entry["patch"]["sha256"]:
@@ -70,44 +80,74 @@ class Window:
     or Space is A; Escape, X or Backspace is B; the mouse works too.
     """
 
-    ITEMS = ("CHOOSE ROM", "SAVE PATCHED ROM", "HELP", "EXIT")
-    MENU = (128, 22, 124, 74)       # x, y, width, height of the menu panel
+    ITEMS = ("Choose ROM", "Save Patched ROM", "Randomizer", "Help", "Exit")
+    DEFAULT_SIZE = (1000, 800)
+    ROW_HEIGHT = 14
+    MENU = (128, 22, 124, 114)       # x, y, width, height of the menu panel
     INFO = (4, 22, 120, 114)
     MESSAGE = (4, 140, 248, 48)
     TEXT_WIDTH = MESSAGE[2] - 40  # leaves room for the page arrow
 
     def __init__(self, bundle_dir):
         import tkinter as tk
-        from tkinter import filedialog
+        from tkinter import filedialog, ttk
+        import launcher_style
         _dpi_aware()
         self.filedialog = filedialog
         self.bundle_dir = bundle_dir
         self.manifest = load(bundle_dir)
         self.results = queue.Queue()
+        self.editor = None
+        self.editor_jar = HERE / "dswt-fvx.jar"
         self.rom = self.entry = self.shown = None
         self.outcome = "Waiting"
         self.selected, self.busy, self.pages, self.page, self.kind = 0, False, [[""]], 0, "text"
         self.root = tk.Tk()
         self.root.title(f"DSWT Patcher {self.manifest['version']}")
-        self.root.resizable(False, False)
-        screen = self.root.winfo_screenheight()
-        self.scale = max(2, min(5, int(screen * 0.7) // style.SCREEN[1]))
+        self.scale = max(1, min(2, (self.root.winfo_screenwidth() - 24) // style.SCREEN[0],
+                                (self.root.winfo_screenheight() - 64) // style.SCREEN[1]))
         width, height = (side * self.scale for side in style.SCREEN)
-        self.canvas = tk.Canvas(self.root, width=width, height=height, highlightthickness=0, bd=0,
+        launcher_style.configure(self.root)
+        tabs = tk.Frame(self.root, background=style.PALETTE["stripe_a"])
+        tabs.pack(fill="x")
+        self.active_tab = tk.StringVar(value="Patcher")
+        self.patch_button, self.random_button = (
+            ttk.Radiobutton(tabs, text=name, value=name, variable=self.active_tab,
+                            style="Launcher.Toolbutton", command=self.tab_changed)
+            for name in ("Patcher", "Randomizer"))
+        for column, button in enumerate((self.patch_button, self.random_button)):
+            tabs.columnconfigure(column, weight=1, uniform="launcher")
+            button.grid(row=0, column=column, sticky="ew")
+        self.random_button.state(["disabled"])
+        content = tk.Frame(self.root)
+        content.pack(fill="both", expand=True)
+        self.patch_tab = tk.Frame(content, bg=style.PALETTE["stripe_a"])
+        self.random_tab = tk.Frame(content, bg=style.PALETTE["stripe_a"])
+        self.patch_tab.pack(fill="both", expand=True)
+        self.root.protocol("WM_DELETE_WINDOW", self.close)
+        self.canvas = tk.Canvas(self.patch_tab, width=width, height=height, highlightthickness=0, bd=0,
                                 background=style.PALETTE["stripe_a"])
-        self.canvas.pack()
+        self.canvas.pack(fill="both", expand=True)
+        self.origin = (0, 0)
+        self.canvas.bind("<Configure>", self.fit_canvas)
+        self.waiting = ttk.Label(self.random_tab, text="Opening randomizer…", padding=12)
+        self.root.update_idletasks()
+        default_width, default_height = self.DEFAULT_SIZE
+        self.root.geometry(f"{default_width}x{default_height}")
+        self.root.minsize(min(width, 400), min(height, 340))
         for keys, action in ((("<Up>", "<KP_Up>"), lambda: self.move(-1)), (("<Down>", "<KP_Down>"), lambda: self.move(1)),
                              (("<Return>", "<KP_Enter>", "<z>", "<space>"), self.press_a),
                              (("<Escape>", "<x>", "<BackSpace>"), self.press_b)):
             for key in keys:
-                self.root.bind(key, lambda _event, action=action: action())
+                self.root.bind(key, lambda event, action=action: action() if self.on_patcher() and event.widget in (self.root, self.canvas) else None)
         self.canvas.bind("<Motion>", self.hover)
         self.canvas.bind("<Button-1>", self.click)
-        self.say("Choose a clean dump of your cartridge.\nYour original file is never changed.")
+        self.canvas.focus_set()
+        self.say("Choose your ROM.")
 
     # State --------------------------------------------------------------------------------
     def enabled(self, index):
-        return not (self.ITEMS[index] == "SAVE PATCHED ROM" and self.entry is None)
+        return not (self.ITEMS[index] in ("Save Patched ROM", "Randomizer") and self.entry is None)
 
     def say(self, text, kind="text"):
         self.pages, self.page, self.kind = style.pages(text, self.TEXT_WIDTH), 0, kind
@@ -133,8 +173,58 @@ class Window:
         if not self.enabled(self.selected):
             self.say("Choose a ROM first.")
             return
-        {"CHOOSE ROM": self.pick, "SAVE PATCHED ROM": self.save, "HELP": self.help,
-         "EXIT": self.root.destroy}[self.ITEMS[self.selected]]()
+        item = self.ITEMS[self.selected]
+        actions = {"Choose ROM": self.pick, "Save Patched ROM": self.save, "Randomizer": self.open_randomizer,
+                   "Help": self.help, "Exit": self.close}
+        actions[item]()
+
+    def open_randomizer(self):
+        if self.random_button.instate(["disabled"]):
+            self.say("Randomization unavailable. Save a patch-only ROM.")
+        else:
+            self.random_button.invoke()
+
+    def on_patcher(self):
+        return self.active_tab.get() == "Patcher"
+
+    def tab_changed(self):
+        if self.busy:
+            return
+        if self.on_patcher():
+            self.random_tab.pack_forget()
+            self.patch_tab.pack(fill="both", expand=True)
+            self.canvas.focus_set()
+            return
+        self.patch_tab.pack_forget()
+        self.random_tab.pack(fill="both", expand=True)
+        if self.editor is None:
+            if not self.entry:
+                self.patch_button.invoke()
+                return
+            self.waiting.pack(expand=True)
+            self.work("Opening randomizer...", lambda: randomization.open_editor(
+                self.bundle_dir, self.rom, self.editor_jar), self.editor_ready)
+
+    def editor_ready(self, session, error):
+        self.waiting.pack_forget()
+        if error:
+            self.patch_button.invoke()
+            self.say(str(error), "error")
+            return
+        from randomizer_window import RandomizerTab
+        try:
+            self.editor = RandomizerTab(self, session)
+        except Exception:
+            session.close()
+            raise
+        self.say("Choose your randomizer settings.")
+
+    def close(self):
+        if self.busy:
+            return
+        if self.editor:
+            self.editor.close()
+        self.root.destroy()
 
     def press_b(self):
         if self.page + 1 < len(self.pages):
@@ -143,10 +233,17 @@ class Window:
             self.selected = len(self.ITEMS) - 1
             self.draw()
 
+    def fit_canvas(self, event):
+        width, height = style.SCREEN
+        self.scale = min(event.width / width, event.height / height)
+        self.origin = ((event.width - width * self.scale) / 2, (event.height - height * self.scale) / 2)
+        self.draw()
+
     def item_at(self, x, y):
-        x, y = x // self.scale, y // self.scale
+        x = int((x - self.origin[0]) // self.scale)
+        y = int((y - self.origin[1]) // self.scale)
         left, top, width, _ = self.MENU
-        index = (y - top - 6) // 16
+        index = (y - top - 6) // self.ROW_HEIGHT
         if left <= x < left + width and 0 <= index < len(self.ITEMS) and y >= top + 6:
             return index
         return None
@@ -169,6 +266,7 @@ class Window:
     def work(self, text, task, finish):
         """Run task off the UI thread; finish(result, error) runs back on it."""
         self.busy = True
+        (self.random_button if self.on_patcher() else self.patch_button).state(["disabled"])
         self.say(text)
 
         def run():
@@ -186,6 +284,9 @@ class Window:
             self.root.after(50, self.poll)
             return
         self.busy = False
+        self.patch_button.state(["!disabled"])
+        if self.entry and randomization.supported(self.editor_jar, self.entry):
+            self.random_button.state(["!disabled"])
         finish(result, error)
 
     def pick(self):
@@ -193,6 +294,9 @@ class Window:
                                                filetypes=[("Nintendo DS ROM", "*.nds"), ("All files", "*")])
         if not path:
             return
+        if self.editor:
+            self.editor.close()
+        self.random_button.state(["disabled"])
         self.rom = self.entry = None
         self.shown, self.outcome = path, "Checking..."
         self.work("Checking your ROM...", lambda: identify(self.manifest, path),
@@ -204,7 +308,8 @@ class Window:
             self.say(str(error), "error")
             return
         self.rom, self.entry, self.selected, self.outcome = path, entry, 1, "Ready"
-        self.say(f"This is {bundle.title(entry)}. Choose SAVE PATCHED ROM to add Wonder Trade.")
+        self.random_button.state(["!disabled" if randomization.supported(self.editor_jar, entry) else "disabled"])
+        self.say("Save your ROM or choose randomizer settings.")
 
     def save(self):
         suggestion = bundle.default_output(self.rom)
@@ -213,27 +318,27 @@ class Window:
                                                    confirmoverwrite=False, filetypes=[("Nintendo DS ROM", "*.nds")])
         if not output:
             return
-        self.work("Patching... Your original file is not changed.",
-                  lambda: bundle.patch_file(self.bundle_dir, self.rom, output), self.saved)
+        self.work("Saving ROM...",
+                  lambda: bundle.patch_file(self.bundle_dir, self.rom, output, numbered=True, allow_patched=True), self.saved)
 
     def saved(self, result, error):
         if error:
             self.say(str(error), "error")
             return
         self.selected, self.outcome = len(self.ITEMS) - 1, "Patched"
-        self.say(f"Saved {Path(result[1]).name}.\n\n{SAVE_ADVICE}", "done")
+        self.say(f"Saved {Path(result[1]).name}", "done")
 
     def help(self):
-        supported = ", ".join(bundle.title(entry) for entry in self.manifest["entries"])
-        self.say("DSWT adds Wonder Trade to your own copy of a supported Pokémon game.\n\n"
-                 f"Supported: {supported}. Trimmed dumps work; encrypted dumps do not.\n\n{SAVE_ADVICE}")
+        self.say(f"Choose a ROM, then save. Randomizer settings are optional.\n\n{SAVE_ADVICE}")
 
     # Drawing ------------------------------------------------------------------------------
     def rect(self, x, y, width, height, colour):
         s = self.scale
         colour = style.PALETTE.get(colour, colour)
         self.drawn.append((x, y, width, height, colour))
-        self.canvas.create_rectangle(x * s, y * s, (x + width) * s, (y + height) * s, fill=colour, width=0)
+        ox, oy = self.origin
+        self.canvas.create_rectangle(round(ox + x*s), round(oy + y*s), round(ox + (x+width)*s),
+                                     round(oy + (y+height)*s), fill=colour, width=0)
 
     def snapshot(self, path, scale=3):
         """Write exactly what is drawn as a PNG, for review without a screenshot."""
@@ -287,7 +392,7 @@ class Window:
         self.panel(self.MENU)
         left, top = self.MENU[0], self.MENU[1]
         for index, item in enumerate(self.ITEMS):
-            item_y = top + 9 + 16 * index
+            item_y = top + 9 + self.ROW_HEIGHT * index
             colours = ("text", "shadow") if self.enabled(index) else ("dim", "dim_shadow")
             self.text(item, left + 18, item_y, *colours)
             if index == self.selected and not self.busy:
@@ -354,7 +459,7 @@ def main(argv=None):
         report(f"DSWT patcher: {error}", window)
         return 1
     except KeyboardInterrupt:
-        report("Interrupted; your ROM was not changed and no partial file was left.")
+        report("Patching interrupted.")
         return 130
     if sys.stdout is not None:
         print(result)

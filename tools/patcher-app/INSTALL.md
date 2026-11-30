@@ -9,7 +9,7 @@ https://github.com/Sayarinu/DSWT/wiki.
 - A dump of your own cartridge. Trimmed dumps work.
   - English, US or European, and French, German, Italian or Spanish: Pokémon
     Platinum, Diamond or Pearl (Rev 5), HeartGold or SoulSilver.
-  - Japanese: Pokémon Platinum, HeartGold or SoulSilver.
+  - Japanese: Pokémon Diamond, Pearl, Platinum, HeartGold or SoulSilver.
   - Korean: Pokémon Platinum, Diamond, Pearl, HeartGold or SoulSilver.
   - Pokémon Black, White, Black 2 or White 2, the English cartridge sold in the
     US and Europe.
@@ -25,11 +25,22 @@ https://github.com/Sayarinu/DSWT/wiki.
 ## Patch your game
 
 1. Back up your save file.
-2. Open DSWT Patcher, choose your ROM and save the patched copy. It checks your
-   ROM, explains any problem and verifies the result. Your original file is
-   never changed.
-3. Give the patched ROM the same name as your save, then open it in melonDS:
-   `Platinum.nds` uses `Platinum.sav`.
+2. Choose your cartridge dump or an unrandomized Wonder Trade ROM from the matching release.
+3. For a randomized game, install Java 21 or later and choose **Randomizer**. The
+   launcher opens the **Randomizer** tab for your verified Wonder Trade game. Choose a category,
+   pick your settings, then select **Save Randomized ROM**. Use **Presets & Seeds** to share settings.
+   Custom names and batch exports have their own pages. Switching to **Patcher** keeps your settings.
+4. For a patch-only copy, choose **Save Patched ROM** in the patcher.
+5. Check the saved filename. A used name gets a number, such as
+   `Platinum (1).nds`. Give the save file the matching name before opening
+   the game in melonDS.
+
+The editor supports the 45 verified Wonder Trade ROMs from DSWT 0.6.0.
+Settings use UPR FVX 1.6.3. Drag a slider or use its adjacent number control
+where available. Choose **Misc. Tweaks** → **Forgettable HMs** to let Pokémon
+forget HM moves when learning a new move. Options follow each game's mechanics. Black 2 and White 2, for example, have a
+move tutor selection. Japanese Diamond and Pearl use trainer scripts that UPR's
+Double Battle Mode cannot patch.
 
 The apps aren't code-signed. On Windows choose **More info**, then **Run
 anyway**. On macOS (Apple silicon) Control-click the app, choose **Open**, then
@@ -61,10 +72,10 @@ hold it. Trade evolutions happen when you collect. If your party and PC are full
 your result waits until you make space.
 
 You can't offer an Egg, a Pokémon holding mail, one with a ball capsule, your last
-Pokémon that can battle, or an exact copy of one you already have. The server
-refuses illegal Pokémon, and Pokémon whose nickname or trainer name breaks the
-online name rules of the newest Pokémon games, and gives them back. It can't promise every Pokémon you
-receive is legitimate.
+Pokémon that can battle, or an exact copy of one you already have. For Pokémon with randomized encounters, enable
+**Allow custom Pokémon** in Wonder Trade. Custom Pokémon can match only with
+another player who enabled it. Standard offers use the usual legality checks.
+Unsupported data and blocked names are still refused.
 
 ## If something goes wrong
 
