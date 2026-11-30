@@ -303,12 +303,11 @@ def select(manifest, data):
             raise BundleError(f"This ROM already has DSWT {manifest['version']} applied.")
     info = cartridge(data)
     if info is None:
-        raise BundleError(f"This file is not a {GAME_NAMES} ROM.")
+        raise BundleError("Choose a supported Pokémon DS cartridge dump.")
     supported = [entry for entry in entries if entry["game_code"] == info["game_code"]
                  and entry["revision"] == info["revision"]]
     if not supported:
-        names = ", ".join(sorted({title(entry) for entry in entries}))
-        raise BundleError(f"{describe(info)} is not supported yet. Supported: {names}.")
+        raise BundleError(f"{describe(info)} is not supported yet. Choose another dump.")
     if len(data) < HEADER_SIZE + 1 or len(data) > supported[0]["input"]["size"]:
         raise BundleError(f"{describe(info)} has an unexpected size; use a clean, decrypted dump.")
     raise BundleError(f"{describe(info)} was recognised, but this dump is modified, encrypted or damaged. "

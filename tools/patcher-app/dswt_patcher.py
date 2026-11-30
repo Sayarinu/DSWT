@@ -24,8 +24,7 @@ import bundle  # noqa: E402
 import randomization
 import menu_style as style  # noqa: E402
 
-SAVE_ADVICE = ("Back up your save before your first Wonder Trade. Your emulator finds a save by the ROM's "
-               "file name, so give the patched ROM the name your save uses. INSTALL.md has the details.")
+SAVE_ADVICE = "Back up your save. Match the ROM and save filenames to keep playing."
 
 
 def default_bundle():
@@ -107,7 +106,7 @@ class Window:
                 self.root.bind(key, lambda _event, action=action: action())
         self.canvas.bind("<Motion>", self.hover)
         self.canvas.bind("<Button-1>", self.click)
-        self.say("Choose a clean dump of your cartridge.\nYour original file is never changed.")
+        self.say("Choose a clean cartridge dump.")
 
     # State --------------------------------------------------------------------------------
     @property
@@ -232,7 +231,7 @@ class Window:
             self.say(str(error), "error")
             return
         self.rom, self.entry, self.selected, self.outcome = path, entry, 1, "Ready"
-        self.say(f"This is {bundle.title(entry)}. Choose SAVE PATCHED ROM to add Wonder Trade.")
+        self.say("Save your ROM or choose randomizer settings.")
 
     def save(self):
         suggestion = bundle.default_output(self.rom)
@@ -241,7 +240,7 @@ class Window:
                                                    confirmoverwrite=False, filetypes=[("Nintendo DS ROM", "*.nds")])
         if not output:
             return
-        self.work("Patching... Your original file is not changed.",
+        self.work("Saving ROM...",
                   lambda: randomization.save(self.bundle_dir, self.rom, output, self.options, self.jar), self.saved)
 
     def saved(self, result, error):
@@ -249,12 +248,10 @@ class Window:
             self.say(str(error), "error")
             return
         self.selected, self.outcome = len(self.ITEMS) - 1, "Patched"
-        self.say(f"Saved {Path(result[1]).name}.\n\n{SAVE_ADVICE}", "done")
+        self.say(f"Saved {Path(result[1]).name}", "done")
 
     def help(self):
-        supported = ", ".join(bundle.title(entry) for entry in self.manifest["entries"])
-        self.say("DSWT adds Wonder Trade to your own copy of a supported Pokémon game.\n\n"
-                 f"Supported: {supported}. Trimmed dumps work; encrypted dumps do not.\n\n{SAVE_ADVICE}")
+        self.say(f"Choose a ROM, then save. Randomizer settings are optional.\n\n{SAVE_ADVICE}")
 
     # Drawing ------------------------------------------------------------------------------
     def rect(self, x, y, width, height, colour):
@@ -384,7 +381,7 @@ def main(argv=None):
         report(f"DSWT patcher: {error}", window)
         return 1
     except KeyboardInterrupt:
-        report("Interrupted; your ROM was not changed and no partial file was left.")
+        report("Patching interrupted.")
         return 130
     if sys.stdout is not None:
         print(result)
