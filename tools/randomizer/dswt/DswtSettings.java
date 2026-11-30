@@ -54,7 +54,7 @@ public final class DswtSettings {
         }
         String key = c.getName();
         String label = "", kind, group = "";
-        Object value, min = "", max = "";
+        Object value, min = "", max = "", step = 1;
         List<String> choices = new ArrayList<>();
         if (c instanceof JCheckBox || c instanceof JRadioButton) {
             AbstractButton b = (AbstractButton)c;
@@ -72,10 +72,15 @@ public final class DswtSettings {
             JSlider slider = (JSlider)c;
             kind = "number";
             value = slider.getValue(); min = slider.getMinimum(); max = slider.getMaximum();
+            if (slider.getSnapToTicks()) {
+                int spacing = slider.getMinorTickSpacing();
+                step = Math.max(1, spacing > 0 ? spacing : slider.getMajorTickSpacing());
+            }
         } else if (c instanceof JSpinner) {
             SpinnerNumberModel number = (SpinnerNumberModel)((JSpinner)c).getModel();
             kind = "number";
             value = number.getNumber(); min = number.getMinimum(); max = number.getMaximum();
+            step = number.getStepSize();
         } else {
             if (c instanceof JPanel)
                 for (Component child : c.getComponents()) describe(child, tab, section);
@@ -84,7 +89,7 @@ public final class DswtSettings {
         if (key == null) return;
         controls.put(key, c);
         row("control", key, tab, section, kind, label, group, value, c.isEnabled() ? 1 : 0,
-            min, max, String.join("\n", choices), c.getToolTipText());
+            min, max, String.join("\n", choices), c.getToolTipText(), step);
     }
 
     private void state() {

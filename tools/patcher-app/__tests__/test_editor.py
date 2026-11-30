@@ -96,6 +96,22 @@ class EditorTests(unittest.TestCase):
                 page(name)
                 self.assertEqual(size(), opening_size)
                 self.assertEqual([(w.winfo_x(), w.winfo_y(), w.winfo_width()) for w in editor.page_buttons], positions)
+            for prefix, mode in (("pms", "pmsRandomCompletelyRadioButton"), ("tm", "tmRandomRadioButton"),
+                                 ("mt", "mtRandomRadioButton")):
+                if mode not in editor.session.controls:
+                    continue
+                page(editor.session.controls[mode].tab)
+                click(editor.widgets[mode][0])
+                click(editor.widgets[prefix + "ForceGoodDamagingCheckBox"][0])
+                slider = prefix + "ForceGoodDamagingSlider"
+                widget = editor.widgets[slider][0]
+                start = int(widget.get())
+                for event, expected in (("<<Increment>>", start + 5), ("<<Decrement>>", start)):
+                    widget.event_generate(event)
+                    window.root.update()
+                    self.assertEqual(int(widget.get()), expected)
+                    self.assertEqual(int(editor.session.controls[slider].value), expected)
+                click(editor.widgets[prefix + "UnchangedRadioButton"][0])
             page(editor.session.controls[key].tab)
             self.assertTrue(editor.widgets["spComboBox1"][0].instate(["disabled"]))
             click(editor.widgets[key][0])

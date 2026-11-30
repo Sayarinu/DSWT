@@ -170,7 +170,8 @@ class RandomizerTab:
                     widget.bind("<<ComboboxSelected>>", lambda _, key=c.key, w=widget: self.change(key, w.current()))
                 else:
                     widget = ttk.Spinbox(row, textvariable=var, from_=int(c.minimum), to=int(c.maximum), width=6,
-                                         state="readonly", command=lambda key=c.key, v=var: self.change(key, v.get()))
+                                         increment=int(c.step), state="readonly",
+                                         command=lambda key=c.key, v=var: self.change(key, v.get()))
             widget.pack(anchor="w", pady=1)
             self.widgets[c.key] = (widget, var)
             widget.bind("<FocusIn>", lambda _, text=c.hint: self.status.set(plain(text).split(". ")[0].rstrip(".") + "." if text else ""))

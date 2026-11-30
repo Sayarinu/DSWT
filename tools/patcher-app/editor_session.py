@@ -23,6 +23,7 @@ class Control:
     maximum: str
     choices: str
     hint: str
+    step: str
 
 
 class EditorSession:
