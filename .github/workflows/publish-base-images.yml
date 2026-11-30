@@ -1,4 +1,4 @@
-name: Publish server base images
+name: Publish base images
 
 on:
   workflow_dispatch:
@@ -6,6 +6,7 @@ on:
     branches: [main]
     paths:
       - tools/server-base/**
+      - tools/builder-bases/**
       - server/ubuntu.sources
       - tools/image-audit/pins.json
       - .github/workflows/publish-base-images.yml
@@ -75,6 +76,77 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: server-base-images
+          path: base-reports/
+          if-no-files-found: error
+          retention-days: 30
+
+  builders:
+    name: Build, scan and publish builder base
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    permissions:
+      contents: read
+      packages: write
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [flips, rom-gen4, rom-dp, rom-bw, rom-bw2, dsd, companion]
+    env:
+      TARGET: ${{ matrix.target }}
+      PLATFORMS: ${{ matrix.target == 'companion' && 'linux/amd64,linux/arm64' || 'linux/amd64' }}
+    steps:
+      - name: Check out source
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+
+      - name: Build the base as an OCI image layout
+        run: |
+          buildkit=$(jq -er '.buildkit.image' tools/image-audit/pins.json)
+          docker buildx create --name base-builder --driver docker-container --driver-opt "image=$buildkit"
+          for delay in 0 120 300; do
+            sleep "$delay"
+            if docker buildx build --builder base-builder --platform "$PLATFORMS" --provenance=false \
+              --target "$TARGET" --output type=oci,tar=false,dest=base-layout tools/builder-bases; then
+              break
+            fi
+            if [[ "$delay" == 300 ]]; then exit 1; fi
+          done
+
+      - name: Scan each platform from the built layout
+        run: |
+          mkdir -p base-reports "$RUNNER_TEMP/trivy-cache"
+          scanner=$(jq -er '.trivy.image' tools/image-audit/pins.json)
+          database=$(jq -er '.advisory_repository' tools/image-audit/pins.json)
+          IFS=, read -ra platforms <<< "$PLATFORMS"
+          for platform in "${platforms[@]}"; do
+            arch=${platform#linux/}
+            skopeo --override-os linux --override-arch "$arch" copy oci:base-layout "docker-archive:$RUNNER_TEMP/image.tar"
+            docker run --rm --user "$(id -u):$(id -g)" \
+              -v "$RUNNER_TEMP/image.tar:/image.tar:ro" -v "$RUNNER_TEMP/trivy-cache:/cache" \
+              "$scanner" --cache-dir /cache image --input /image.tar --db-repository "$database" \
+              --scanners vuln,license --license-full --format cyclonedx --no-progress > "base-reports/$TARGET-$arch.cdx.json"
+            rm "$RUNNER_TEMP/image.tar"
+          done
+
+      - name: Publish the scanned manifest or index
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          name="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/dswt-$TARGET-base"
+          echo "$GH_TOKEN" | skopeo login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+          skopeo copy --all --preserve-digests --digestfile "$RUNNER_TEMP/image.digest" \
+            oci:base-layout "docker://$name:${GITHUB_SHA::12}"
+          digest=$(cat "$RUNNER_TEMP/image.digest")
+          [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]
+          echo "$name@$digest" > base-reports/digests.txt
+          printf '    %s@%s\n' "$name" "$digest" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Keep manifest digest and SBOMs
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: builder-base-${{ matrix.target }}
           path: base-reports/
           if-no-files-found: error
           retention-days: 30
