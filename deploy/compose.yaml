@@ -34,9 +34,15 @@ services:
     <<: *hardened
     image: registry.k8s.io/pause:3.10@sha256:ee6521f290b2168b6e0935a181d4cff9be1ac3f505666ef0e3c98fae8199917a
     ports:
-      # IPv4 only, like the ROM. docker-proxy would hide IPv6 clients' addresses behind one budget.
+      # With Docker's default settings, iptables DNAT preserves external IPv4 clients' source IP and port.
+      # Bind IPv4 only because docker-proxy would hide IPv6 clients' addresses from the game services.
       - 0.0.0.0:80:8081
       - 0.0.0.0:443:8443
+      - 0.0.0.0:29900:29900/tcp
+      - 0.0.0.0:29901:29901/tcp
+      - 0.0.0.0:27900:27900/udp
+      - 0.0.0.0:28910:28910/tcp
+      - 0.0.0.0:27901:27901/udp
       - 127.0.0.1:3000:3000
 
   database:
@@ -158,7 +164,7 @@ services:
     environment:
       <<: *database-client
       DSWT_DATABASE_URL: host=/run/dswt-database port=5432 dbname=dswt user=dswt_service
-      WT_WFC_ADDRESS: 127.0.0.1
+      WT_WFC_ADDRESS: 0.0.0.0
       WT_WFC_HTTP_ADDRESS: 0.0.0.0
       WT_WFC_DOMAIN: ${WT_WFC_DOMAIN:-dswt.sayarin.xyz}
       WT_WFC_NAS_PORT: "8081"
@@ -172,7 +178,7 @@ services:
     <<: [*server, *private-network]
     entrypoint: [/usr/local/bin/dswt-match]
     environment:
-      WT_MATCH_ADDRESS: 127.0.0.1
+      WT_MATCH_ADDRESS: 0.0.0.0
       WT_METRICS_PORT: "9149"
 
   validator:
