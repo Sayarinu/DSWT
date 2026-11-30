@@ -97,7 +97,10 @@ typedef struct CpApp {
     /* The session. */
     int job, connecting, closing;
     int slot;
-    unsigned action;
+    unsigned action, friendAction;
+    unsigned char friendCode[WT_WIRE_FRIEND_CODE_SIZE];
+    CpFriendSession roomSession;
+    WtFriendView room;
     WtEngine engine;
     CpVisit visit;
     int visitOpened, visitCanLeave, needsEntropy;

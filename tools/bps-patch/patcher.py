@@ -10,7 +10,6 @@ import errno
 import hashlib
 import importlib.util
 import io
-import ipaddress
 import json
 import os
 from pathlib import Path
@@ -45,7 +44,6 @@ HEADER_SIZE, GAME_CODE, ROM_VERSION = bundle.HEADER_SIZE, bundle.GAME_CODE, bund
 # A literal may not hold any window of this many bytes found verbatim in a retail
 # base; with this stride, any copied run of 47 bytes or more is caught.
 VERBATIM_WINDOW, VERBATIM_STRIDE = 32, 16
-RESERVED_SUFFIXES = ("localhost", "local", "test", "example", "invalid", "internal", "lan", "home.arpa", "onion")
 # Release files copied into the player archive beside the manifest and patches.
 RELEASE_DOCUMENTS = {"INSTALL.md": "tools/patcher-app/INSTALL.md", "LICENSE": "LICENSE", "NOTICE": "NOTICE"}
 PATCH_NOTICES = ("licensing/mbedtls.txt", "LICENSES/Apache-2.0.txt")
@@ -76,6 +74,8 @@ def _load(name, path):
 
 configure_connection = _load("configure_connection", ROOT / "scripts/build/configure-connection.py")
 identify_rom = _load("identify_rom", ROOT / "scripts/port/identify-rom.py")
+sys.path.insert(0, str(ROOT / "scripts/port"))
+from retail_port import wfc, wfc_profile
 
 
 def sha256(data):
@@ -480,9 +480,7 @@ def _profile_binding(profile_bytes):
         configure_connection.header(profile)
     except (ValueError, TypeError) as error:
         raise PatchError(f"Invalid connection profile: {error}") from None
-    hostname = profile["hostname"].lower().rstrip(".")
-    if (any(hostname == suffix or hostname.endswith("." + suffix) for suffix in RESERVED_SUFFIXES)
-            or not ipaddress.ip_address(profile["ipv4"]).is_global):
+    if not wfc_profile.is_production_endpoint(profile["hostname"], profile["ipv4"]):
         raise PatchError("A release must use the public production profile, not a local or test endpoint")
     pins = [bytes.fromhex(profile[name]) for name in ("current_spki_sha256", "next_spki_sha256")]
     return f"{profile['hostname']}:{profile['port']}".encode(), pins
@@ -735,11 +733,19 @@ def _verify_report(report, source, target_size, target_crc):
         raise PatchError("Patch target does not match the expected output")
 
 
-def _check_target(variant, base, target, authority, pins):
+def _check_wfc(target, profile):
+    try:
+        wfc.verify(target, profile, release=True)
+    except (ValueError, struct.error) as error:
+        raise PatchError(str(error)) from None
+
+
+def _check_target(variant, base, target, authority, pins, wifi):
     """Return the code views of the base and target once the target is a profiled build of the base."""
     if (target == base or len(target) < HEADER_SIZE or target[GAME_CODE] != base[GAME_CODE]
             or target[ROM_VERSION] != base[ROM_VERSION]):
         raise PatchError(f"Target is not a modified build of {variant['name']}")
+    _check_wfc(target, wifi)
     base_views, target_views = code_views(base, "Base ROM"), code_views(target, "Target ROM")
     if (not any(authority in view for view in target_views)
             or any(sum(view.count(pin) for view in target_views) != 1 or any(pin in view for view in base_views)
@@ -820,6 +826,10 @@ def create(pairs, profile_path, output, version, flips, source, catalog=None, ro
             raise PatchError("client/games/compatibility.json has an unsupported schema version")
     profile_bytes = read_private(profile_path, MAX_PROFILE, "Connection profile")[0]
     authority, pins = _profile_binding(profile_bytes)
+    try:
+        wifi = wfc_profile.configuration(release=True)
+    except ValueError as error:
+        raise PatchError(str(error)) from None
     if secret_paths is None:
         secret_paths = sorted(Path(profile_path).resolve().parent.glob("*.key"))
     secrets_found = forbidden_secrets(secret_paths)
@@ -846,7 +856,7 @@ def create(pairs, profile_path, output, version, flips, source, catalog=None, ro
                     raise PatchError(f"{variant['id']} was supplied more than once")
                 seen.add(variant["id"])
             target = read_private(target_path, bps.MAX_FILE, "Target ROM")[0]
-            base_views, target_views = _check_target(variant, base, target, authority, pins)
+            base_views, target_views = _check_target(variant, base, target, authority, pins, wifi)
             patch, report = _generate(stage, flips, variant, source_view(base), target)
             literals = literal_bytes(patch, report)
             prefix, filename = variant["id"], variant["planned_patch"]
@@ -906,6 +916,7 @@ def create(pairs, profile_path, output, version, flips, source, catalog=None, ro
             "source": {"commit": source["commit"], "dirty": False},
             "upstream": {"repository": source["upstream_repository"], "revision": source["upstream_revision"]},
             "connection_profile_sha256": sha256(profile_bytes),
+            "wfc_domain": wifi.domain.decode(),
             "tool": tool_summary(flips.record),
             "release_checks": {
                 "private_keys_checked": len(secret_paths),
@@ -1011,7 +1022,8 @@ def main(argv=None):
     commands = parser.add_subparsers(dest="command", required=True)
     prepare_parser = commands.add_parser("prepare", help="build and verify the pinned Flips CLI in game/tools")
     prepare_parser.add_argument("--archive", type=Path, help="local copy of the exact pinned source archive")
-    create_parser = commands.add_parser("create", help="generate a checked release bundle under game/")
+    create_parser = commands.add_parser("create", help="generate a checked release bundle under game/",
+                                        description=f"The release WFC domain defaults to {wfc_profile.RELEASE_DOMAIN}. Override with DSWT_WFC_DOMAIN.")
     create_parser.add_argument("--pair", nargs=2, action="append", required=True, metavar=("BASE", "TARGET"), type=Path)
     create_parser.add_argument("--profile", required=True, type=Path)
     create_parser.add_argument("--output", required=True, type=Path)

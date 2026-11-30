@@ -17,7 +17,7 @@ static const char *kNames[CP_UI_STATE_COUNT] = {
     "BOOT", "SAVE_PICKER", "RECOVERY", "CONNECTING", "MENU", "PICKER", "CONFIRM",
     "COLLECT_CONFIRM", "CANCEL_CONFIRM", "PINGING", "RECEIVED", "MESSAGE", "ERROR", "RESTART", "CLOSING", "EXIT",
     "WIFI_LIST", "WIFI_KEYBOARD", "WIFI_JOINING", "WIFI_JOINED", "WIFI_FAILED", "WIFI_FORGET",
-    "WIFI_FORGET_FAILED", "LANGUAGE", "SUMMARY", "GAME_LIST", "CUSTOM"
+    "WIFI_FORGET_FAILED", "LANGUAGE", "SUMMARY", "GAME_LIST", "CUSTOM", "FRIEND", "FRIEND_CODE"
 };
 
 static void Dump(const char *directory, unsigned index, const CpUi *ui)
@@ -50,6 +50,15 @@ static int StoreCustom(void *context, int allow)
     (void)context;
     (void)allow;
     return 0;
+}
+
+static unsigned friendAction;
+static void Friend(void *context, unsigned action, const unsigned char *code, int slot)
+{
+    (void)context;
+    (void)code;
+    (void)slot;
+    friendAction = action;
 }
 
 int main(int argc, char **argv)
@@ -96,6 +105,94 @@ int main(int argc, char **argv)
     assert(Inked(&sBottom.text, 56, 40, 144, 112, CP_INK_DARK));
     if (argc > 1) Dump(argv[1], dumps++, &ui);
     seen[ui.state] = 1;
+    demo.model.friendTrade = Friend;
+    demo.model.tradePhase = WT_JOURNAL_IDLE;
+    demo.model.serverTradeState = WT_TRADE_NONE;
+    ui.state = CP_UI_MENU;
+    ui.cursor = 3;
+    input.pressed = CP_UI_KEY_A;
+    CpUi_Frame(&ui, &demo.model, &input);
+    assert(friendAction == WT_FRIEND_RECOVER && ui.state == CP_UI_PINGING);
+    demo.model.net = CP_UI_NET_RESPONSE;
+    input.pressed = 0;
+    CpUi_Frame(&ui, &demo.model, &input);
+    assert(ui.state == CP_UI_FRIEND);
+    seen[ui.state] = 1;
+    CpRender_Draw(&ui, &demo.model, &sTop, &sBottom);
+    if (argc > 1) Dump(argv[1], dumps++, &ui);
+    ui.cursor = 1;
+    input.pressed = CP_UI_KEY_A;
+    CpUi_Frame(&ui, &demo.model, &input);
+    assert(ui.state == CP_UI_FRIEND_CODE);
+    seen[ui.state] = 1;
+    CpRender_Draw(&ui, &demo.model, &sTop, &sBottom);
+    if (argc > 1) Dump(argv[1], dumps++, &ui);
+    for (unsigned i = 0; i < WT_WIRE_FRIEND_CODE_SIZE; ++i) {
+        input.pressed = CP_UI_KEY_A;
+        CpUi_Frame(&ui, &demo.model, &input);
+        if (i + 1 < WT_WIRE_FRIEND_CODE_SIZE) {
+            input.pressed = CP_UI_KEY_RIGHT;
+            CpUi_Frame(&ui, &demo.model, &input);
+        }
+    }
+    assert(!strcmp(ui.keyboard.text, "0123012301") && ui.keyboard.cursor == CP_HEX_CONFIRM);
+    CpRender_Draw(&ui, &demo.model, &sTop, &sBottom);
+    if (argc > 1) Dump(argv[1], dumps++, &ui);
+    input.pressed = CP_UI_KEY_A;
+    CpUi_Frame(&ui, &demo.model, &input);
+    assert(friendAction == WT_FRIEND_JOIN);
+    memcpy(demo.model.room.code, "0123012301", WT_WIRE_FRIEND_CODE_SIZE);
+    demo.model.room.paired = 1;
+    uint16_t trainerName[8];
+    CpGameText_FromAscii(trainerName, 8, "DAWN");
+    for (unsigned i = 0; i < 4; ++i) {
+        demo.model.room.trainer[2*i] = (unsigned char)trainerName[i];
+        demo.model.room.trainer[2*i+1] = (unsigned char)(trainerName[i] >> 8);
+    }
+    demo.model.room.trainer[14] = 0x39;
+    demo.model.room.trainer[15] = 0x30;
+    demo.model.net = CP_UI_NET_RESPONSE;
+    input.pressed = 0;
+    CpUi_Frame(&ui, &demo.model, &input);
+    assert(ui.state == CP_UI_FRIEND && ui.message == Companion_Text_ShareCode);
+    CpRender_Draw(&ui, &demo.model, &sTop, &sBottom);
+    if (argc > 1) Dump(argv[1], dumps++, &ui);
+    input.pressed = CP_UI_KEY_A;
+    CpUi_Frame(&ui, &demo.model, &input);
+    assert(ui.state == CP_UI_PICKER);
+    CpUi_Frame(&ui, &demo.model, &input);
+    assert(ui.state == CP_UI_CONFIRM);
+    CpUi_Frame(&ui, &demo.model, &input);
+    assert(friendAction == WT_FRIEND_OFFER);
+    CpUiSummary *summary = &demo.model.received.summary;
+    *summary = (CpUiSummary){ .ready = 1, .hp = 55, .stats = {55, 30, 24, 25, 30, 17},
+        .iv = {10, 10, 10, 10, 10, 10} };
+    CpGameText_FromAscii(summary->nature, CP_SUMMARY_NAME, "Hardy");
+    CpGameText_FromAscii(summary->ability, CP_SUMMARY_NAME, "Keen Eye");
+    CpGameText_FromAscii(summary->item, CP_UI_ITEM_NAME_MAX, "Oran Berry");
+    demo.model.room.slot = 1;
+    demo.model.room.level = demo.model.received.summary.level = 25;
+    demo.model.net = CP_UI_NET_RESPONSE;
+    input.pressed = 0;
+    CpUi_Frame(&ui, &demo.model, &input);
+    assert(ui.state == CP_UI_FRIEND && ui.message == Companion_Text_PartnerOffer);
+    CpRender_Draw(&ui, &demo.model, &sTop, &sBottom);
+    if (argc > 1) Dump(argv[1], dumps++, &ui);
+    input.pressed = CP_UI_KEY_A;
+    CpUi_Frame(&ui, &demo.model, &input);
+    assert(friendAction == CP_FRIEND_CONFIRM);
+    ui.state = CP_UI_FRIEND;
+    ui.cursor = 1;
+    CpUi_Frame(&ui, &demo.model, &input);
+    assert(ui.state == CP_UI_SUMMARY && ui.summaryReturn == CP_UI_FRIEND);
+    CpRender_Draw(&ui, &demo.model, &sTop, &sBottom);
+    if (argc > 1) Dump(argv[1], dumps++, &ui);
+    demo.model.room.allowCustom = 1;
+    input.pressed = CP_UI_KEY_B;
+    CpUi_Frame(&ui, &demo.model, &input);
+    assert(ui.state == CP_UI_FRIEND && ui.message == Companion_Text_FriendMode);
+    int actions[CP_UI_MAX_ACTIONS];
+    assert(CpUi_Actions(&ui, &demo.model, actions) == 2 && actions[0] == WonderTrade_Text_CancelOffer);
     for (state = 0; state < CP_UI_STATE_COUNT; state++) {
         if (state == CP_UI_EXIT) continue;
         if (!seen[state]) fprintf(stderr, "never reached %s\n", kNames[state]);

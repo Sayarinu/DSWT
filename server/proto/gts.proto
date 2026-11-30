@@ -1,0 +1,49 @@
+syntax = "proto3";
+package dswt.v1;
+
+// Private loopback service. The gateway authenticates the challenge and strips
+// the generation-specific transport envelope before forwarding the operation.
+service GtsService {
+  rpc Validate(GtsValidationRequest) returns (GtsValidationReply);
+  rpc Perform(GtsRequest) returns (GtsReply);
+}
+
+enum GtsOperation {
+  GTS_UNKNOWN = 0;
+  GTS_INFO = 1;
+  GTS_PROFILE = 2;
+  GTS_POST = 3;
+  GTS_POST_FINISH = 4;
+  GTS_SEARCH = 5;
+  GTS_RESULT = 6;
+  GTS_GET = 7;
+  GTS_DELETE = 8;
+  GTS_RETURN = 9;
+  GTS_EXCHANGE = 10;
+  GTS_EXCHANGE_FINISH = 11;
+  GTS_CHALLENGE = 12;
+}
+
+message GtsValidationRequest {
+  string client_address = 1;
+  string service_token = 2;
+  bytes party = 3;
+}
+
+message GtsValidationReply {
+  // A refused check returns no receipt.
+  bytes receipt = 1;
+}
+
+message GtsRequest {
+  string client_address = 6;
+  uint32 pid = 1;
+  uint32 generation = 2;
+  GtsOperation operation = 3;
+  bytes payload = 4;
+  int64 challenge_unix_seconds = 5;
+}
+
+message GtsReply {
+  bytes body = 1;
+}

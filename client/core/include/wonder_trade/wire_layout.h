@@ -19,8 +19,13 @@
 #define WT_WIRE_VERSION_REFUSAL_REASON 3
 /* Version 4 Submit carries consent in place of the redundant payload digest. */
 #define WT_WIRE_VERSION_CUSTOM 4
+#define WT_WIRE_VERSION_FRIEND 5
+#define WT_WIRE_FRIEND_CODE_SIZE 10
+#define WT_WIRE_FRIEND_TRAINER_SIZE 16
+#define WT_WIRE_FRIEND_VIEW_SIZE 166
+#define WT_WIRE_SUBMIT_FRIEND_SIZE 155
 #define WT_WIRE_KNOWN_VERSION(frame) ((memcmp((frame), WT_WIRE_MAGIC, WT_WIRE_MAGIC_SIZE - 1) == 0 \
-    && (frame)[WT_WIRE_MAGIC_SIZE - 1] >= 1 && (frame)[WT_WIRE_MAGIC_SIZE - 1] <= WT_WIRE_VERSION_CUSTOM))
+    && (frame)[WT_WIRE_MAGIC_SIZE - 1] >= 1 && (frame)[WT_WIRE_MAGIC_SIZE - 1] <= WT_WIRE_VERSION_FRIEND))
 #define WT_WIRE_ID_SIZE 16
 #define WT_WIRE_DIGEST_SIZE 32
 #define WT_WIRE_CREDENTIAL_SIZE 32

@@ -153,6 +153,97 @@ static void RejectedOfferRestoresInPlace(void)
     puts("PASS visit: a rejected offer is restored to its own slot");
 }
 
+/* The server commits a room command, then power goes out before the DS can
+ * receive the reply. Only its save, journal and the server survive. */
+typedef struct LostReply {
+    unsigned calls;
+    int alwaysDrop;
+    size_t size, replySize;
+    unsigned char frame[WT_WIRE_REQUEST_MAX], reply[WT_WIRE_REPLY_MAX];
+} LostReply;
+
+static int DropFriendReply(void *arg, const unsigned char *request, size_t size,
+    unsigned char reply[WT_WIRE_REPLY_MAX], size_t *replySize)
+{
+    LostReply *lost = arg;
+    if (!lost->calls++) {
+        lost->size = size;
+        memcpy(lost->frame, request, size);
+        assert(FsPost(NULL, request, size, lost->reply, &lost->replySize) == 0);
+        return -1;
+    }
+    assert(size == lost->size && !memcmp(lost->frame, request, size));
+    if (lost->alwaysDrop) return -1;
+    memcpy(reply, lost->reply, lost->replySize);
+    *replySize = lost->replySize;
+    return 0;
+}
+
+static void RecoverRoomSteps(unsigned start, int expire, int retryLater)
+{
+    const unsigned actions[] = { start, WT_FRIEND_OFFER, WT_FRIEND_INSPECT, WT_FRIEND_CANCEL };
+    const unsigned char code[] = "0123456789";
+    unsigned char before[8 + 6 * FX_MON];
+    CpTransport dropped = transport;
+    dropped.post = DropFriendReply;
+    Fresh(3);
+    Party(before);
+    for (unsigned i = 0; i < sizeof(actions) / sizeof(actions[0]); ++i) {
+        WtEngine engine;
+        CpVisit visit;
+        WtWireRequest request = {0};
+        WtFriendView view = {0};
+        CpFriendSession roomSession = {0};
+        Open(&engine);
+        assert(CpVisit_Run(&engine, &game, 7, -1, 0, &transport, &visit) == 0);
+        request.body.room.action = WT_FRIEND_RECOVER;
+        assert(CpVisit_Friend(&engine, &transport, &request, &view, &roomSession) == 0);
+        if (i) assert(!memcmp(view.code, code, sizeof(view.code)) && view.paired);
+        if (i >= 2) {
+            assert(view.slot == 2 && view.level == 25);
+            assert(!memcmp(server.room.pokemon, view.pokemon, sizeof(view.pokemon)));
+        }
+        request.body.room.action = (unsigned char)actions[i];
+        memcpy(request.body.room.code, code, sizeof(view.code));
+        if (actions[i] == WT_FRIEND_OFFER) {
+            FxSpec spec = FxDefault(1);
+            request.body.room.slot = 1;
+            request.body.room.level = 25;
+            FxCanonical(&spec, request.body.room.pokemon);
+        }
+        if (expire && actions[i] == WT_FRIEND_CANCEL) {
+            memset(&server.room, 0, sizeof(server.room));
+        } else {
+            LostReply lost = {.alwaysDrop = expire};
+            dropped.arg = &lost;
+            assert(CpVisit_Friend(&engine, &dropped, &request, &view, &roomSession) ==
+                (expire ? CP_VISIT_ERROR_TRANSPORT : 0));
+            assert(lost.calls == (expire ? WT_ENGINE_PROCESSING_RETRIES + 1 : 2));
+            if (retryLater && actions[i] != WT_FRIEND_INSPECT) {
+                /* Wi-Fi returns on a later visit. A new command object with no
+                 * request ID still retrieves the committed lobby operation. */
+                WtWireRequest retry = {.body.room = request.body.room};
+                lost.alwaysDrop = 0;
+                assert(CpVisit_Friend(&engine, &dropped, &retry, &view, &roomSession) == 0);
+            }
+        }
+        WtEngine_Close(&engine);
+        assert(CpSaveImage_Load(&image, &cpFile, CP_SAVE_MAGIC_INTERNATIONAL) == CP_SAVE_OK);
+        assert(!memcmp(before, CpSaveImage_Block(&image, 0) + FX_PARTY, sizeof(before)));
+    }
+    WtEngine engine;
+    CpVisit visit;
+    WtWireRequest request = {0};
+    WtFriendView view;
+    CpFriendSession roomSession = {0};
+    Open(&engine);
+    assert(CpVisit_Run(&engine, &game, 7, -1, 0, &transport, &visit) == 0);
+    request.body.room.action = WT_FRIEND_RECOVER;
+    assert(CpVisit_Friend(&engine, &transport, &request, &view, &roomSession) == 0);
+    assert(!view.code[0] && !server.requests[WT_OP_SUBMIT] && engine.entry.phase == WT_JOURNAL_IDLE);
+    WtEngine_Close(&engine);
+}
+
 static void Failures(void)
 {
     WtEngine engine;
@@ -171,6 +262,11 @@ int main(void)
     OfferStatusCancel();
     AlreadyMatchedOfferChecksStatus();
     RejectedOfferRestoresInPlace();
+    for (unsigned start = WT_FRIEND_CREATE; start <= WT_FRIEND_JOIN; ++start) {
+        RecoverRoomSteps(start, 0, 0);
+        RecoverRoomSteps(start, 1, 0);
+        RecoverRoomSteps(start, 1, 1);
+    }
     Failures();
     puts("PASS visit driver");
     return 0;

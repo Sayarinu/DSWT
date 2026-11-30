@@ -50,11 +50,59 @@ resource "hcloud_firewall" "dswt" {
   name = "DSWT Firewall"
 
   rule {
+    description = "Nintendo WFC HTTP"
+    direction   = "in"
+    protocol    = "tcp"
+    port        = "80"
+    source_ips  = ["0.0.0.0/0"]
+  }
+
+  rule {
     description = "General Game"
     direction   = "in"
     protocol    = "tcp"
     port        = "443"
     source_ips  = ["0.0.0.0/0", "::/0"]
+  }
+
+  rule {
+    description = "GameSpy presence"
+    direction   = "in"
+    protocol    = "tcp"
+    port        = "29900"
+    source_ips  = ["0.0.0.0/0"]
+  }
+
+  rule {
+    description = "GameSpy profile search"
+    direction   = "in"
+    protocol    = "tcp"
+    port        = "29901"
+    source_ips  = ["0.0.0.0/0"]
+  }
+
+  rule {
+    description = "GameSpy availability and QR2"
+    direction   = "in"
+    protocol    = "udp"
+    port        = "27900"
+    source_ips  = ["0.0.0.0/0"]
+  }
+
+  rule {
+    description = "GameSpy server browser"
+    direction   = "in"
+    protocol    = "tcp"
+    port        = "28910"
+    source_ips  = ["0.0.0.0/0"]
+  }
+
+  rule {
+    description = "GameSpy NAT negotiation"
+    direction   = "in"
+    protocol    = "udp"
+    port        = "27901"
+    source_ips  = ["0.0.0.0/0"]
   }
 
   rule {

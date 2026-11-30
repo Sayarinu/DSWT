@@ -409,6 +409,7 @@ int WtEngine_Deposit(WtEngine *engine, unsigned slot)
     request.counter = next.operationCounter;
     request.body.submit.generation = next.generation + 1;
     request.body.submit.allowCustom = engine->depositAllowCustom;
+    memcpy(request.body.submit.friendCode, engine->friendCode, sizeof(engine->friendCode));
     memcpy(request.body.submit.pokemon, next.outgoing, 136);
     if (Encode(engine, &request, &next) != 0 || Commit(engine, &next) != 0) goto done;
     engine->frameSize = 0; Clear(engine->frame, sizeof(engine->frame));
