@@ -92,6 +92,18 @@ class BundleTests(Fixture):
         self.assertEqual(output.read_bytes(), TARGETS["us-rev0"])
         self.assertEqual(source.read_bytes(), BASES["us-rev0"])
 
+    def test_concurrent_numbered_saves_fill_first_gap(self):
+        from concurrent.futures import ThreadPoolExecutor
+        name = self.root / "Platinum.nds"
+        name.write_bytes(b"original")
+        name.with_name("Platinum (2).nds").write_bytes(b"existing")
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            saves = list(pool.map(lambda data: bundle.write_new(name, data, numbered=True), [b"a", b"b"]))
+        self.assertEqual({p.name for p in saves}, {"Platinum (1).nds", "Platinum (3).nds"})
+        self.assertEqual([p.read_bytes() for p in saves], [b"a", b"b"])
+        self.assertEqual(name.read_bytes(), b"original")
+        self.assertEqual(name.with_name("Platinum (2).nds").read_bytes(), b"existing")
+
     def test_explains_unsupported_inputs(self):
         cases = {
             "already patched": (TARGETS["us-rev1"], "already has DSWT 0.1.0"),

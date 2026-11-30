@@ -10,7 +10,7 @@ import json
 import os
 from pathlib import Path
 import re
-import secrets
+import tempfile
 import struct
 import sys
 
@@ -349,40 +349,46 @@ def read_file(path, limit, label):
     return data
 
 
-def write_new(path, data):
-    """Write a new file through a flushed temporary file; never replace an existing path."""
+def write_new(path, data, *, numbered=False):
+    """Publish a complete file atomically, retrying occupied names when requested."""
     path = Path(path)
-    if path.name in ("", ".", "..") or os.path.lexists(path):
+    if path.name in ("", ".", ".."):
+        raise BundleError("Choose a file name")
+    if not numbered and os.path.lexists(path):
         raise BundleError(f"{path} already exists; choose a new file name")
     parent = path.parent.resolve(strict=True)
-    temporary = parent / f".{path.name}.{secrets.token_hex(8)}.partial"
+    candidate = path
+    number = 0
+    handle = tempfile.NamedTemporaryFile(dir=parent, suffix=".partial", delete=False)
+    temporary = Path(handle.name)
     try:
-        with open(temporary, "xb") as handle:
+        with handle:
             handle.write(data)
             handle.flush()
             os.fsync(handle.fileno())
-        if os.name == "nt":
-            os.rename(temporary, parent / path.name)  # Windows rename never replaces.
-        else:
+        while True:
             try:
-                os.link(temporary, parent / path.name)  # Fails if the name appeared meanwhile.
+                if os.name == "nt":
+                    os.rename(temporary, parent / candidate.name)
+                else:
+                    os.link(temporary, parent / candidate.name)
+                break
             except FileExistsError:
-                raise BundleError(f"{path} appeared while patching; it was preserved") from None
-            except OSError:
-                raise BundleError("This folder cannot create files safely; choose a folder on a local disk") from None
-    except FileExistsError:
-        raise BundleError(f"{path} appeared while patching; it was preserved") from None
+                if not numbered:
+                    raise BundleError(f"{candidate} appeared while patching; it was preserved") from None
+                number += 1
+                candidate = path.with_name(f"{path.stem} ({number}){path.suffix}")
+            except OSError as error:
+                raise BundleError("This folder cannot create files safely; choose a folder on a local disk") from error
     finally:
-        try:
-            os.unlink(temporary)
-        except FileNotFoundError:
-            pass
+        temporary.unlink(missing_ok=True)
     if os.name != "nt":
         fd = os.open(parent, os.O_RDONLY)
         try:
             os.fsync(fd)
         finally:
             os.close(fd)
+    return candidate
 
 
 def default_output(input_path):
@@ -390,7 +396,7 @@ def default_output(input_path):
     return input_path.with_name(f"{input_path.stem} (Wonder Trade).nds")
 
 
-def patch_file(bundle_dir, input_path, output_path=None):
+def patch_file(bundle_dir, input_path, output_path=None, *, numbered=False):
     """Patch one dump with a release bundle directory; return (entry, output path)."""
     bundle_dir = Path(bundle_dir)
     manifest = load_manifest(read_file(bundle_dir / "manifest.json", MAX_MANIFEST, "Manifest"))
@@ -398,5 +404,4 @@ def patch_file(bundle_dir, input_path, output_path=None):
     patch = read_file(bundle_dir / entry["patch"]["file"], bps.MAX_PATCH, "Patch")
     target = patch_rom(entry, source, patch)
     output_path = Path(output_path) if output_path else default_output(input_path)
-    write_new(output_path, target)
-    return entry, output_path
+    return entry, write_new(output_path, target, numbered=numbered)

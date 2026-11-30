@@ -26,7 +26,7 @@ def supported(jar, entry):
 
 def save(bundle_dir, source, output, options, jar):
     if not options:
-        return bundle.patch_file(bundle_dir, source, output)
+        return bundle.patch_file(bundle_dir, source, output, numbered=True)
     if not set(options) <= set(OPTIONS.values()):
         raise ValueError("Unknown randomizer setting.")
     java = shutil.which("java")
@@ -51,5 +51,5 @@ def save(bundle_dir, source, output, options, jar):
         info = bundle.cartridge(data)
         if not info or (info["game_code"], info["revision"]) != (entry["game_code"], entry["revision"]):
             raise ValueError("Randomizer produced an unexpected cartridge.")
-        bundle.write_new(output, data)
+        output = bundle.write_new(output, data, numbered=True)
     return entry, Path(output)
