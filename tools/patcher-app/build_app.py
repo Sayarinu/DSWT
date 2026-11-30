@@ -6,6 +6,8 @@ are checked, frozen into one app with the pinned PyInstaller, self-tested, and
 zipped with the license notices as dswt-patcher-VERSION-PLATFORM.zip.
 """
 
+import build_randomizer
+
 import argparse
 import importlib.metadata
 import json
@@ -104,7 +106,7 @@ def third_party_notices():
     return notices
 
 
-def freeze(manifest, members, work):
+def freeze(manifest, members, work, randomizer):
     """Run PyInstaller and return the path of the built app (a .app directory on macOS)."""
     data = work / "bundle"
     data.mkdir()
@@ -113,6 +115,7 @@ def freeze(manifest, members, work):
     command = [sys.executable, "-m", "PyInstaller", "--noconfirm", "--clean", "--log-level", "WARN",
                "--name", APP, "--windowed", "--paths", str(ROOT / "tools/bps-patch"),
                "--add-data", f"{data}{os.pathsep}bundle",
+               "--add-data", f"{randomizer}{os.pathsep}.",
                "--distpath", str(work / "dist"), "--workpath", str(work / "build"), "--specpath", str(work),
                "--osx-bundle-identifier", "games.dswt.patcher"]
     if sys.platform != "darwin":
@@ -200,7 +203,7 @@ def smoke_test(app, work, require_window=True):
         raise BuildError("Frozen app did not refuse a non-ROM cleanly")
 
 
-def package(app, manifest, members, output):
+def package(app, manifest, members, output, randomizer_files):
     """Zip the app with the release documents and third-party notices."""
     name = f"dswt-patcher-{manifest['version']}-{platform_name()}.zip"
     target = Path(output) / name
@@ -209,6 +212,7 @@ def package(app, manifest, members, output):
     Path(output).mkdir(parents=True, exist_ok=True)
     files = {doc: members[doc] for doc in DOCUMENTS}
     files.update(third_party_notices())
+    files.update(randomizer_files)
     with zipfile.ZipFile(target, "x", zipfile.ZIP_DEFLATED) as archive:
         if app.is_dir():
             for path in sorted(app.rglob("*")):
@@ -237,6 +241,7 @@ def package(app, manifest, members, output):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--randomizer-source", type=Path, help="use a cached copy of the pinned source zip")
     parser.add_argument("--archive", required=True, type=Path, help="dswt-VERSION.zip from patcher.py package")
     parser.add_argument("--version", help="require this release version")
     parser.add_argument("--output", required=True, type=Path)
@@ -252,9 +257,10 @@ def main(argv=None):
             return 0
         with tempfile.TemporaryDirectory(prefix="dswt-app-") as temporary:
             work = Path(temporary)
-            app = freeze(manifest, members, work)
+            randomizer, source_files = build_randomizer.build(work, args.randomizer_source)
+            app = freeze(manifest, members, work, randomizer)
             smoke_test(app, work, require_window=not args.without_window)
-            target = package(app, manifest, members, args.output)
+            target = package(app, manifest, members, args.output, source_files)
     except (OSError, ValueError, zipfile.BadZipFile, subprocess.SubprocessError) as error:
         print(f"build failed: {error}", file=sys.stderr)
         return 1
