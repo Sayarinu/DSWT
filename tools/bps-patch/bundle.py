@@ -136,17 +136,6 @@ def _padding(data, size):
     return size - len(data) if used and len(data) >= used else None
 
 
-def _matches(data, record):
-    """Whether the dump, padded to the record's size, has the record's SHA-256, without padding it."""
-    padding = _padding(data, record["size"])
-    if padding is None:
-        return False
-    digest = hashlib.sha256(data)
-    for start in range(0, padding, len(ERASED)):
-        digest.update(ERASED[:padding - start])
-    return digest.hexdigest() == record["sha256"]
-
-
 def restore(data, size):
     """Pad a trimmed dump, a bytearray, back to the cartridge size in place with the erased-flash value it held."""
     if _padding(data, size):
@@ -290,17 +279,30 @@ def load_manifest(data):
     return manifest
 
 
-def select(manifest, data):
-    """Return (entry, full-size source) for an unmodified supported dump, or explain why not.
-
-    data is a bytearray; a trimmed dump is restored in place."""
+def select(manifest, data, *, allow_patched=False):
+    """Find an exact release digest and restore trimmed bytes in place."""
     entries = manifest["entries"]
-    for entry in entries:
-        if _matches(data, entry["input"]):
-            return entry, restore(data, entry["input"]["size"])
-    for entry in entries:
-        if _matches(data, entry["output"]):
-            raise BundleError(f"This ROM already has DSWT {manifest['version']} applied.")
+    original = hashlib.sha256(data)
+    digests = {len(data): original.hexdigest()}
+
+    def matches(record):
+        size = record["size"]
+        if size not in digests:
+            padding = _padding(data, size)
+            digests[size] = None
+            if padding is not None:
+                digest = original.copy()
+                for start in range(0, padding, len(ERASED)):
+                    digest.update(ERASED[:padding - start])
+                digests[size] = digest.hexdigest()
+        return digests[size] == record["sha256"]
+
+    for kind in ("input", "output"):
+        for entry in entries:
+            if matches(entry[kind]):
+                if kind == "output" and not allow_patched:
+                    raise BundleError(f"This ROM already has DSWT {manifest['version']} applied.")
+                return entry, restore(data, entry[kind]["size"])
     info = cartridge(data)
     if info is None:
         raise BundleError("Choose a supported Pokémon DS cartridge dump.")
@@ -395,12 +397,19 @@ def default_output(input_path):
     return input_path.with_name(f"{input_path.stem} (Wonder Trade).nds")
 
 
-def patch_file(bundle_dir, input_path, output_path=None, *, numbered=False):
-    """Patch one dump with a release bundle directory; return (entry, output path)."""
+def prepare_rom(bundle_dir, input_path, *, allow_patched=False):
+    """Return verified Wonder Trade bytes for a release source or an accepted release output."""
     bundle_dir = Path(bundle_dir)
     manifest = load_manifest(read_file(bundle_dir / "manifest.json", MAX_MANIFEST, "Manifest"))
-    entry, source = select(manifest, read_file(input_path, bps.MAX_FILE, "ROM"))
+    entry, source = select(manifest, read_file(input_path, bps.MAX_FILE, "ROM"), allow_patched=allow_patched)
+    if allow_patched and sha256(source) == entry["output"]["sha256"]:
+        return entry, source
     patch = read_file(bundle_dir / entry["patch"]["file"], bps.MAX_PATCH, "Patch")
-    target = patch_rom(entry, source, patch)
+    return entry, patch_rom(entry, source, patch)
+
+
+def patch_file(bundle_dir, input_path, output_path=None, *, numbered=False, allow_patched=False):
+    """Patch one dump with a release bundle directory; return (entry, output path)."""
+    entry, target = prepare_rom(bundle_dir, input_path, allow_patched=allow_patched)
     output_path = Path(output_path) if output_path else default_output(input_path)
     return entry, write_new(output_path, target, numbered=numbered)

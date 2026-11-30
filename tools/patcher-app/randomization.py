@@ -1,4 +1,4 @@
-"""Apply the pinned headless UPGR build after the verified Wonder Trade patch."""
+"""Run the bundled DS randomizer after the verified Wonder Trade patch."""
 from pathlib import Path
 import secrets
 import shutil
@@ -21,12 +21,12 @@ def supported(jar, entry):
             revisions = archive.read("cartridges.txt").decode("ascii").splitlines()
     except (OSError, ValueError, KeyError, zipfile.BadZipFile):
         return False
-    return f"{entry['game_code']} {entry['revision']}" in revisions
+    return f"{entry['game_code']} {entry['revision']} {entry['output']['sha256']}" in revisions
 
 
 def save(bundle_dir, source, output, options, jar):
     if not options:
-        return bundle.patch_file(bundle_dir, source, output, numbered=True)
+        return bundle.patch_file(bundle_dir, source, output, numbered=True, allow_patched=True)
     if not set(options) <= set(OPTIONS.values()):
         raise ValueError("Unknown randomizer setting.")
     java = shutil.which("java")
@@ -34,7 +34,7 @@ def save(bundle_dir, source, output, options, jar):
         raise ValueError("Install Java 11 or later to randomize.")
     with tempfile.TemporaryDirectory(prefix="dswt-randomize-") as temporary:
         work = Path(temporary)
-        entry, patched = bundle.patch_file(bundle_dir, source, work / "patched.nds")
+        entry, patched = bundle.patch_file(bundle_dir, source, work / "patched.nds", allow_patched=True)
         if not supported(jar, entry):
             raise ValueError("Randomization is unavailable for this revision.")
         randomized = work / "randomized.nds"
@@ -53,3 +53,14 @@ def save(bundle_dir, source, output, options, jar):
             raise ValueError("Randomizer produced an unexpected cartridge.")
         output = bundle.write_new(output, data, numbered=True)
     return entry, Path(output)
+
+
+def open_editor(bundle_dir, source, jar):
+    from editor_session import EditorSession
+    java = shutil.which("java")
+    if not java:
+        raise ValueError("Install Java 11 or later to open the randomizer.")
+    entry, data = bundle.prepare_rom(bundle_dir, source, allow_patched=True)
+    if not supported(jar, entry):
+        raise ValueError("This revision has no verified randomizer profile.")
+    return EditorSession(java, jar, entry, data)

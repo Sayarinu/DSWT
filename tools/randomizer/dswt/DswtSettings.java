@@ -1,0 +1,252 @@
+package com.dabomstew.pkrandom.newgui;
+
+import com.dabomstew.pkrandom.*;
+import com.dabomstew.pkrandom.pokemon.GenRestrictions;
+import com.dabomstew.pkrandom.romhandlers.RomHandler;
+import javax.swing.*;
+import javax.swing.border.TitledBorder;
+import java.awt.Component;
+import java.io.*;
+import java.nio.ByteBuffer;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.*;
+import java.util.*;
+import java.util.stream.Collectors;
+
+/** Local stdio interface to ZX's game-specific settings model for DSWT Patcher. */
+public final class DswtSettings {
+    private final RomHandler cartridge;
+    private final NewRandomizerGUI model;
+    private final PrintWriter reply;
+    private final Map<String, JComponent> controls = new LinkedHashMap<>();
+    private CustomNamesSet names = FileFunctions.getCustomNames();
+    private static final Path SETTINGS = Path.of("settings.rnqs");
+    private static final Path PRESET = Path.of("seed.rndp");
+
+    private DswtSettings(String rom, PrintWriter reply) throws Exception {
+        this.reply = reply;
+        cartridge = DswtCartridge.open(rom);
+        model = new NewRandomizerGUI(cartridge);
+    }
+
+    private void row(String type, Object... fields) {
+        reply.print(type);
+        for (Object field : fields) {
+            reply.print('\t');
+            String value = Objects.toString(field, "");
+            reply.print(Base64.getEncoder().encodeToString(value.getBytes(StandardCharsets.UTF_8)));
+        }
+        reply.println();
+    }
+
+    private void describe(Component item, String tab, String section) {
+        if (!(item instanceof JComponent) || !item.isVisible()) return;
+        JComponent c = (JComponent) item;
+        if (c.getBorder() instanceof TitledBorder) section = ((TitledBorder)c.getBorder()).getTitle();
+        if (c instanceof JTabbedPane) {
+            JTabbedPane tabs = (JTabbedPane)c;
+            for (int i = 0; i < tabs.getTabCount(); i++) {
+                // Swing hides inactive pages. Their children's visibility still describes applicability.
+                for (Component child : ((JComponent)tabs.getComponentAt(i)).getComponents())
+                    describe(child, tabs.getTitleAt(i), "");
+            }
+            return;
+        }
+        String key = c.getName();
+        String label = "", kind, group = "";
+        Object value, min = "", max = "";
+        List<String> choices = new ArrayList<>();
+        if (c instanceof JCheckBox || c instanceof JRadioButton) {
+            AbstractButton b = (AbstractButton)c;
+            kind = c instanceof JCheckBox ? "check" : "radio";
+            label = b.getText();
+            value = b.isSelected() ? 1 : 0;
+            ButtonGroup buttons = ((DefaultButtonModel)b.getModel()).getGroup();
+            if (buttons != null) group = buttons.getElements().nextElement().getName();
+        } else if (c instanceof JComboBox) {
+            JComboBox<?> box = (JComboBox<?>)c;
+            kind = "choice";
+            value = box.getSelectedIndex();
+            for (int i = 0; i < box.getItemCount(); i++) choices.add(String.valueOf(box.getItemAt(i)));
+        } else if (c instanceof JSlider) {
+            JSlider slider = (JSlider)c;
+            kind = "number";
+            value = slider.getValue(); min = slider.getMinimum(); max = slider.getMaximum();
+        } else if (c instanceof JSpinner) {
+            SpinnerNumberModel number = (SpinnerNumberModel)((JSpinner)c).getModel();
+            kind = "number";
+            value = number.getNumber(); min = number.getMinimum(); max = number.getMaximum();
+        } else {
+            if (c instanceof JPanel)
+                for (Component child : c.getComponents()) describe(child, tab, section);
+            return;
+        }
+        if (key == null) return;
+        controls.put(key, c);
+        row("control", key, tab, section, kind, label, group, value, c.isEnabled() ? 1 : 0,
+            min, max, String.join("\n", choices), c.getToolTipText());
+    }
+
+    private void state() {
+        controls.clear();
+        describe(model.mainPanel, "General", "");
+        row("game", cartridge.getROMName(), cartridge.generationOfPokemon(),
+            model.currentRestrictions == null ? 0 : model.currentRestrictions.toInt());
+    }
+
+    private void set(String key, int value) {
+        JComponent c = controls.get(key);
+        if (c == null || !c.isEnabled()) throw new IllegalArgumentException("This setting is unavailable.");
+        if (c instanceof AbstractButton) ((AbstractButton)c).setSelected(value != 0);
+        else if (c instanceof JComboBox) ((JComboBox<?>)c).setSelectedIndex(value);
+        else if (c instanceof JSpinner) ((JSpinner)c).setValue(value);
+        else ((JSlider)c).setValue(value);
+        model.enableOrDisableSubControls();
+        state();
+    }
+
+    private Settings settings() {
+        return model.createSettingsFromState(names);
+    }
+
+    private void restore(Settings settings) {
+        settings.tweakForRom(cartridge);
+        model.restoreStateFromSettings(settings);
+        state();
+    }
+
+    private void saveSettings(Settings settings) throws IOException {
+        try (FileOutputStream stream = new FileOutputStream(SETTINGS.toFile())) { settings.write(stream); }
+    }
+
+    private static Settings loadSettings() throws IOException {
+        try (FileInputStream stream = new FileInputStream(SETTINGS.toFile())) {
+            byte[] header = stream.readNBytes(8);
+            if (header.length != 8 || ByteBuffer.wrap(header).getInt(4) != stream.getChannel().size() - 8)
+                throw new IOException("Incomplete settings file.");
+            stream.getChannel().position(0);
+            return Settings.read(stream);
+        }
+    }
+
+    private void command(String op, String[] a) throws Exception {
+        switch (op) {
+            case "state": state(); break;
+            case "set": set(a[1], Integer.parseInt(a[2])); break;
+            case "limit":
+                GenRestrictions limits = new GenRestrictions(Integer.parseInt(a[1]));
+                limits.limitToGen(cartridge.generationOfPokemon());
+                if (limits.nothingSelected()) throw new IllegalArgumentException("Select at least one generation.");
+                model.currentRestrictions = limits;
+                model.enableOrDisableSubControls();
+                state();
+                break;
+            case "save": saveSettings(settings()); break;
+            case "load": restore(loadSettings()); break;
+            case "string": row("string", Version.VERSION + settings().toString()); break;
+            case "applyString":
+                int version = Integer.parseInt(a[1].substring(0, 3));
+                if (version > Version.VERSION) throw new IllegalArgumentException("Settings require a newer randomizer.");
+                String encoded = a[1].substring(3);
+                restore(Settings.fromString(version == Version.VERSION ? encoded : new SettingsUpdater().update(version, encoded)));
+                break;
+            case "savePreset":
+                try (DataOutputStream out = new DataOutputStream(Files.newOutputStream(PRESET))) {
+                    out.writeInt(Version.VERSION); out.writeLong(Long.parseLong(a[1]));
+                    out.writeUTF(settings().toString()); out.write(names.getBytes());
+                }
+                break;
+            case "loadPreset":
+                try (DataInputStream in = new DataInputStream(Files.newInputStream(PRESET))) {
+                    if (in.readInt() != Version.VERSION) throw new IOException("Preset version differs from this randomizer.");
+                    long seed = in.readLong();
+                    String config = in.readUTF();
+                    Settings preset = Settings.fromString(config);
+                    if (!cartridge.getROMName().equals(preset.getRomName()))
+                        throw new IOException("This seed preset requires " + preset.getRomName() + ".");
+                    CustomNamesSet presetNames = new CustomNamesSet(in);
+                    restore(preset);
+                    names = presetNames;
+                    row("seed", seed);
+                }
+                break;
+            case "names":
+                row("names", String.join("\n", names.getTrainerNames()), String.join("\n", names.getTrainerClasses()),
+                    String.join("\n", names.getDoublesTrainerNames()), String.join("\n", names.getDoublesTrainerClasses()),
+                    String.join("\n", names.getPokemonNicknames()));
+                break;
+            case "setNames":
+                CustomNamesSet edited = new CustomNamesSet();
+                edited.setTrainerNames(lines(a[1])); edited.setTrainerClasses(lines(a[2]));
+                edited.setDoublesTrainerNames(lines(a[3])); edited.setDoublesTrainerClasses(lines(a[4]));
+                edited.setPokemonNicknames(lines(a[5]));
+                Path destination = Path.of(SysConstants.ROOT_PATH, SysConstants.customNamesFile);
+                Path temp = Files.createTempFile(destination.getParent(), "names", ".tmp");
+                try {
+                    Files.write(temp, edited.getBytes());
+                    Files.move(temp, destination, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+                } finally { Files.deleteIfExists(temp); }
+                names = edited;
+                break;
+            case "prepare":
+                Settings export = settings();
+                if (export.isLimitPokemon() && (model.currentRestrictions == null || model.currentRestrictions.nothingSelected()))
+                    throw new IllegalArgumentException("Select the generations to include.");
+                if (export.isRaceMode() && export.getTrainersMod() == Settings.TrainersMod.UNCHANGED
+                        && export.getWildPokemonMod() == Settings.WildPokemonMod.UNCHANGED)
+                    throw new IllegalArgumentException("Race mode requires randomized trainers or wild encounters.");
+                saveSettings(export);
+                Files.write(Path.of("export.rncn"), names.getBytes());
+                row("race", export.isRaceMode() ? 1 : 0);
+                break;
+            default: throw new IllegalArgumentException("Unknown editor command.");
+        }
+    }
+
+    private static List<String> lines(String text) {
+        return text.lines().map(String::trim).filter(line -> !line.isEmpty()).collect(Collectors.toList());
+    }
+
+    private static void export(String rom, String seed, boolean logRequested, PrintWriter reply) throws Exception {
+        RomHandler handler = DswtCartridge.open(rom);
+        Settings settings = loadSettings();
+        try (InputStream file = Files.newInputStream(Path.of("export.rncn"))) {
+            settings.setCustomNames(new CustomNamesSet(file));
+        }
+        settings.tweakForRom(handler);
+        ResourceBundle labels = ResourceBundle.getBundle("com/dabomstew/pkrandom/newgui/Bundle");
+        try (PrintStream log = new PrintStream(logRequested && !settings.isRaceMode()
+                ? Files.newOutputStream(Path.of("spoiler.log")) : OutputStream.nullOutputStream(), false, "UTF-8")) {
+            int check = new Randomizer(settings, handler, labels, false).randomize("output.nds", log, Long.parseLong(seed));
+            reply.printf("%08x%n", check);
+        }
+    }
+
+    public static void main(String[] args) {
+        PrintWriter reply = new PrintWriter(System.out, true);
+        System.setOut(System.err); // Engine diagnostics must never enter the protocol stream.
+        try {
+            if (args.length == 3) {
+                export(args[0], args[1], Boolean.parseBoolean(args[2]), reply);
+            } else {
+                DswtSettings editor = new DswtSettings(args[0], reply);
+                BufferedReader reader = new BufferedReader(new InputStreamReader(System.in, StandardCharsets.UTF_8));
+                for (String line; (line = reader.readLine()) != null;) {
+                    try {
+                        String[] fields = line.split("\t", -1);
+                        for (int i = 1; i < fields.length; i++)
+                            fields[i] = new String(Base64.getDecoder().decode(fields[i]), StandardCharsets.UTF_8);
+                        editor.command(fields[0], fields);
+                        reply.println("ok");
+                    } catch (Exception error) {
+                        editor.row("error", Objects.toString(error.getMessage(), "Invalid settings."));
+                    }
+                }
+            }
+        } catch (Exception error) {
+            error.printStackTrace();
+            System.exit(1);
+        }
+        System.exit(0);
+    }
+}

@@ -25,20 +25,22 @@ https://github.com/Sayarinu/DSWT/wiki.
 ## Patch your game
 
 1. Back up your save file.
-2. Open DSWT Patcher and choose your ROM.
-3. For a randomized game, install Java 11 or later and open **Randomizer**.
-   Select any combination of starters, trainers, wild encounters, static
-   encounters and trade evolutions. A plus marks each enabled setting.
-   Choose **Back** when finished. Leaving all settings off applies only Wonder Trade.
-4. Choose **Save patched ROM**. If the filename exists, the patcher adds the
-   first available number, such as `Platinum (1).nds`. Check the saved name.
-5. Give the patched ROM and save matching names, then open the ROM in melonDS:
-   `Platinum.nds` uses `Platinum.sav`.
+2. Choose your cartridge dump or an unrandomized Wonder Trade ROM from the matching release.
+3. For a randomized game, install Java 11 or later and choose **Randomizer**. The
+   launcher opens the **Randomizer** tab for your verified Wonder Trade game. Choose a category,
+   pick your settings, then select **Save randomized ROM**. Use **Presets & seeds** to share settings.
+   Custom names and batch exports have their own pages. Switching to **Patcher** keeps your settings.
+4. For a patch-only copy, choose **Save patched ROM** in the patcher. **Quick
+   settings** lets you add randomized starters, trainers, wild encounters,
+   static encounters or trade evolutions to this save. A plus marks each selection.
+5. Check the saved filename. A used name gets a number, such as
+   `Platinum (1).nds`. Give the save file the matching name before opening
+   the game in melonDS.
 
-Randomization supports the English Black, White, Black 2 and White 2 releases
-and the supported French, German, Italian, Spanish and Korean Gen IV games.
-Japanese Platinum, HeartGold and SoulSilver also support randomization.
-Other supported dumps can use **Save patched ROM** with all settings off.
+The editor supports the 45 verified Wonder Trade ROMs from DSWT 0.6.0.
+Options follow each game's mechanics. Black 2 and White 2, for example, have a
+move tutor selection. Japanese Diamond and Pearl use trainer scripts that UPR's
+Double Battle Mode cannot patch.
 
 The apps aren't code-signed. On Windows choose **More info**, then **Run
 anyway**. On macOS (Apple silicon) Control-click the app, choose **Open**, then

@@ -102,11 +102,11 @@ class WindowTests(unittest.TestCase):
                 window.entry = window.manifest["entries"][0]
                 from unittest.mock import patch
                 with patch("randomization.supported", return_value=True):
-                    window.selected = window.ITEMS.index("RANDOMIZER")
+                    window.selected = window.ITEMS.index("QUICK SETTINGS")
                     window.press_a()
                 x = (window.MENU[0] + 18) * window.scale
                 for index, item in enumerate(window.items[:-1]):
-                    y = (window.MENU[1] + 10 + index * 16) * window.scale
+                    y = (window.MENU[1] + 10 + index * window.ROW_HEIGHT) * window.scale
                     self.assertEqual(window.item_at(x, y), index)
                     window.canvas.event_generate("<Button-1>", x=x, y=y)
                     self.assertIn(dswt_patcher.randomization.OPTIONS[item], window.options)

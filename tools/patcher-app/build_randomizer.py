@@ -1,6 +1,7 @@
 """Build UPR ZX with the DSWT sources and package its complete corresponding source."""
 import hashlib
 from io import BytesIO
+import os
 from pathlib import Path
 import shutil
 import subprocess
@@ -24,7 +25,8 @@ def build(work, source=None):
         archive.extractall(work)
     root = work / f"universal-pokemon-randomizer-zx-{REVISION}"
     for patch in sorted((CUSTOMIZATIONS / "patches").glob("*.patch")):
-        subprocess.run(["git", "apply", "--no-index", "--whitespace=nowarn", str(patch)], cwd=root, check=True)
+        subprocess.run(["git", "apply", "--no-index", "--whitespace=nowarn", str(patch)], cwd=root, check=True,
+                       env={**os.environ, "GIT_CEILING_DIRECTORIES": str(work.resolve())})
     shutil.copytree(CUSTOMIZATIONS / "dswt", root / "dswt", ignore=shutil.ignore_patterns("__pycache__"))
     contents = BytesIO()
     with zipfile.ZipFile(contents, "w") as archive:

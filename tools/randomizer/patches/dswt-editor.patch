@@ -1,0 +1,174 @@
+diff --git a/src/com/dabomstew/pkrandom/Settings.java b/src/com/dabomstew/pkrandom/Settings.java
+index a8bd00f..57acfe1 100644
+--- a/src/com/dabomstew/pkrandom/Settings.java
++++ b/src/com/dabomstew/pkrandom/Settings.java
+@@ -905,6 +905,11 @@ public class Settings {
+ 
+         TweakForROMFeedback feedback = new TweakForROMFeedback();
+ 
++        if (this.isDoubleBattleMode() && !rh.supportsDoubleBattleMode()) {
++            this.setDoubleBattleMode(false);
++            feedback.setRemovedCodeTweaks(true);
++        }
++
+         // move update check
+         if (this.isUpdateMovesLegacy() && rh instanceof Gen5RomHandler) {
+             // don't actually update moves
+diff --git a/src/com/dabomstew/pkrandom/SysConstants.java b/src/com/dabomstew/pkrandom/SysConstants.java
+index 8211bd4..c1a0b4a 100644
+--- a/src/com/dabomstew/pkrandom/SysConstants.java
++++ b/src/com/dabomstew/pkrandom/SysConstants.java
+@@ -46,6 +46,7 @@ public class SysConstants {
+     public static final String nnamesFile = "nicknames.txt";
+ 
+     private static String getRootPath() {
++        if (System.getProperty("dswt.config") != null) return System.getProperty("dswt.config") + File.separator;
+         try {
+             File fh = Utils.getExecutionLocation().getParentFile();
+             return fh.getAbsolutePath() + File.separator;
+diff --git a/src/com/dabomstew/pkrandom/newgui/NewRandomizerGUI.java b/src/com/dabomstew/pkrandom/newgui/NewRandomizerGUI.java
+index 55af889..3e6a6d6 100644
+--- a/src/com/dabomstew/pkrandom/newgui/NewRandomizerGUI.java
++++ b/src/com/dabomstew/pkrandom/newgui/NewRandomizerGUI.java
+@@ -61,7 +61,7 @@ public class NewRandomizerGUI {
+     private JButton settingsButton;
+     private JButton loadSettingsButton;
+     private JButton saveSettingsButton;
+-    private JPanel mainPanel;
++    JPanel mainPanel;
+     private JRadioButton pbsUnchangedRadioButton;
+     private JRadioButton pbsShuffleRadioButton;
+     private JRadioButton pbsRandomRadioButton;
+@@ -306,7 +306,7 @@ public class NewRandomizerGUI {
+     private static String launcherInput = "";
+     public static boolean usedLauncher = false;
+ 
+-    private GenRestrictions currentRestrictions;
++    GenRestrictions currentRestrictions;
+     private OperationDialog opDialog;
+ 
+     private ResourceBundle bundle;
+@@ -346,6 +346,17 @@ public class NewRandomizerGUI {
+ 
+     private BatchRandomizationSettings batchRandomizationSettings;
+ 
++    // DSWT renders these settings in Tk. Initialize only the upstream control models.
++    NewRandomizerGUI(RomHandler cartridge) {
++        bundle = ResourceBundle.getBundle("com/dabomstew/pkrandom/newgui/Bundle");
++        initExplicit();
++        initTweaksPanel();
++        initialState();
++        romHandler = cartridge;
++        romLoaded();
++        enableOrDisableSubControls();
++    }
++
+     public NewRandomizerGUI() {
+         ToolTipManager.sharedInstance().setInitialDelay(400);
+         ToolTipManager.sharedInstance().setDismissDelay(Integer.MAX_VALUE);
+@@ -1440,7 +1451,7 @@ public class NewRandomizerGUI {
+         }
+     }
+ 
+-    private void restoreStateFromSettings(Settings settings) {
++    void restoreStateFromSettings(Settings settings) {
+ 
+         limitPokemonCheckBox.setSelected(settings.isLimitPokemon());
+         currentRestrictions = settings.getCurrentRestrictions();
+@@ -1695,7 +1706,7 @@ public class NewRandomizerGUI {
+         this.enableOrDisableSubControls();
+     }
+ 
+-    private Settings createSettingsFromState(CustomNamesSet customNames) {
++    Settings createSettingsFromState(CustomNamesSet customNames) {
+         Settings settings = new Settings();
+         settings.setRomName(this.romHandler.getROMName());
+ 
+@@ -2665,7 +2676,7 @@ public class NewRandomizerGUI {
+             romSupportLabel.setText(bundle.getString("GUI.romSupportPrefix") + " "
+                     + this.romHandler.getSupportLevel());
+ 
+-            if (!romHandler.isRomValid()) {
++            if (!GraphicsEnvironment.isHeadless() && !romHandler.isRomValid()) {
+                 romNameLabel.setForeground(Color.RED);
+                 romCodeLabel.setForeground(Color.RED);
+                 romSupportLabel.setForeground(Color.RED);
+@@ -2837,7 +2848,7 @@ public class NewRandomizerGUI {
+             tpForceFullyEvolvedAtCheckBox.setEnabled(true);
+             tpPercentageLevelModifierCheckBox.setEnabled(true);
+             tpSwapMegaEvosCheckBox.setVisible(romHandler.hasMegaEvolutions());
+-            tpDoubleBattleModeCheckBox.setVisible(pokemonGeneration >= 3);
++            tpDoubleBattleModeCheckBox.setVisible(romHandler.supportsDoubleBattleMode());
+ 
+             boolean additionalPokemonAvailable = pokemonGeneration >= 3;
+ 
+@@ -3009,7 +3020,7 @@ public class NewRandomizerGUI {
+                 removeGameUpdateMenuItem.setVisible(false);
+             }
+ 
+-            gameMascotLabel.setIcon(makeMascotIcon());
++            if (!GraphicsEnvironment.isHeadless()) gameMascotLabel.setIcon(makeMascotIcon());
+ 
+             if (romHandler instanceof AbstractDSRomHandler) {
+                 ((AbstractDSRomHandler) romHandler).closeInnerRom();
+@@ -3017,6 +3028,7 @@ public class NewRandomizerGUI {
+                 ((Abstract3DSRomHandler) romHandler).closeInnerRom();
+             }
+         } catch (Exception e) {
++            if (GraphicsEnvironment.isHeadless()) throw new IllegalStateException("Cannot initialize settings", e);
+             attemptToLogException(e, "GUI.processFailed","GUI.processFailedNoLog", null, null);
+             romHandler = null;
+             initialState();
+@@ -3046,7 +3058,7 @@ public class NewRandomizerGUI {
+         liveTweaksPanel.setVisible(true);
+     }
+ 
+-    private void enableOrDisableSubControls() {
++    void enableOrDisableSubControls() {
+ 
+         if (limitPokemonCheckBox.isSelected()) {
+             limitPokemonButton.setEnabled(true);
+@@ -3685,6 +3697,7 @@ public class NewRandomizerGUI {
+         for (int i = 0; i < numTweaks; i++) {
+             MiscTweak ct = MiscTweak.allTweaks.get(i);
+             JCheckBox tweakBox = new JCheckBox();
++            tweakBox.setName("tweak." + ct.getValue());
+             tweakBox.setText(ct.getTweakName());
+             tweakBox.setToolTipText(ct.getTooltipText());
+             tweakCheckBoxes.add(tweakBox);
+diff --git a/src/com/dabomstew/pkrandom/romhandlers/Gen4RomHandler.java b/src/com/dabomstew/pkrandom/romhandlers/Gen4RomHandler.java
+index f1605a4..f201b48 100755
+--- a/src/com/dabomstew/pkrandom/romhandlers/Gen4RomHandler.java
++++ b/src/com/dabomstew/pkrandom/romhandlers/Gen4RomHandler.java
+@@ -2905,6 +2905,16 @@ public class Gen4RomHandler extends AbstractDSRomHandler {
+         return Gen4Constants.evolutionItems;
+     }
+ 
++    @Override
++    public boolean supportsDoubleBattleMode() {
++        // The original Japanese Diamond and Pearl scripts use a different trainer battle routine.
++        return find(arm9, Gen4Constants.getDoubleBattleFixPrefix(romEntry.romType)) > 0
++                && find(arm9, romEntry.getString("DoubleBattleFlagReturnPrefix")) > 0
++                && find(arm9, romEntry.getString("DoubleBattleWalkingPrefix1")) > 0
++                && find(arm9, romEntry.getString("DoubleBattleWalkingPrefix2")) > 0
++                && find(arm9, romEntry.getString("DoubleBattleTextBoxPrefix")) > 0;
++    }
++
+     @Override
+     public void setTrainers(List<Trainer> trainerData, boolean doubleBattleMode) {
+         if (romEntry.romType == Gen4Constants.Type_HGSS) {
+diff --git a/src/com/dabomstew/pkrandom/romhandlers/RomHandler.java b/src/com/dabomstew/pkrandom/romhandlers/RomHandler.java
+index a83b85d..59b348d 100755
+--- a/src/com/dabomstew/pkrandom/romhandlers/RomHandler.java
++++ b/src/com/dabomstew/pkrandom/romhandlers/RomHandler.java
+@@ -271,6 +271,10 @@ public interface RomHandler {
+ 
+     void addTrainerPokemon(Settings settings);
+ 
++    default boolean supportsDoubleBattleMode() {
++        return generationOfPokemon() >= 3;
++    }
++
+     void doubleBattleMode();
+ 
+     List<Move> getMoveSelectionPoolAtLevel(TrainerPokemon tp, boolean cyclicEvolutions);

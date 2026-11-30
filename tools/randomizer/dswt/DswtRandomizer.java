@@ -33,33 +33,17 @@ public class DswtRandomizer {
         }
         settings.setRivalCarriesStarterThroughout(settings.getStartersMod() != Settings.StartersMod.UNCHANGED
                 && settings.getTrainersMod() != Settings.TrainersMod.UNCHANGED);
-        byte[] header;
-        try (InputStream stream = Files.newInputStream(Path.of(input))) {
-            header = stream.readNBytes(32);
+        RomHandler handler = DswtCartridge.open(input);
+        settings.setRomName(handler.getROMName());
+        settings.setCustomNames(FileFunctions.getCustomNames());
+        settings.tweakForRom(handler);
+        ResourceBundle messages = ResourceBundle.getBundle("com/dabomstew/pkrandom/newgui/Bundle");
+        Files.createFile(Path.of(args[1]));
+        try {
+            new Randomizer(settings, handler, messages, false).randomize(args[1], System.out, seed);
+        } catch (Exception e) {
+            Files.deleteIfExists(Path.of(args[1]));
+            throw e;
         }
-        if (header.length != 32) throw new IOException("Incomplete DS header");
-        String revision = new String(header, 12, 4, java.nio.charset.StandardCharsets.US_ASCII) + " " + header[30];
-        try (Scanner revisions = new Scanner(DswtRandomizer.class.getResourceAsStream("/cartridges.txt"), "UTF-8")) {
-            if (revisions.findAll("(?m)^" + java.util.regex.Pattern.quote(revision) + "$").findAny().isEmpty())
-                throw new IOException("Unsupported DSWT cartridge revision");
-        }
-        for (RomHandler.Factory factory : new RomHandler.Factory[]{new Gen4RomHandler.Factory(), new Gen5RomHandler.Factory()}) {
-            if (!factory.isLoadable(input)) continue;
-            RomHandler handler = factory.create(RandomSource.instance());
-            if (!handler.loadRom(input)) throw new IOException("Cannot load patched ROM");
-            settings.setRomName(handler.getROMName());
-            settings.setCustomNames(FileFunctions.getCustomNames());
-            settings.tweakForRom(handler);
-            ResourceBundle messages = ResourceBundle.getBundle("com/dabomstew/pkrandom/newgui/Bundle");
-            Files.createFile(Path.of(args[1]));
-            try {
-                new Randomizer(settings, handler, messages, false).randomize(args[1], System.out, seed);
-            } catch (Exception e) {
-                Files.deleteIfExists(Path.of(args[1]));
-                throw e;
-            }
-            return;
-        }
-        throw new IOException("Unrecognized cartridge");
     }
 }

@@ -40,7 +40,7 @@ def load(bundle_dir):
 
 def identify(manifest, rom_path):
     """Return the manifest entry a ROM would use, or raise BundleError explaining why it cannot."""
-    entry, _ = bundle.select(manifest, bundle.read_file(rom_path, bps.MAX_FILE, "ROM"))
+    entry, _ = bundle.select(manifest, bundle.read_file(rom_path, bps.MAX_FILE, "ROM"), allow_patched=True)
     return entry
 
 
@@ -50,7 +50,8 @@ def self_test(bundle_dir):
     if FROZEN:
         try:
             with zipfile.ZipFile(HERE / "dswt-randomizer.jar") as jar:
-                if not jar.read("DswtRandomizer.class") or not jar.read("cartridges.txt"):
+                if not all(jar.read(name) for name in ("DswtRandomizer.class", "cartridges.txt",
+                        "com/dabomstew/pkrandom/newgui/DswtSettings.class")):
                     raise ValueError("Incomplete randomizer")
         except (OSError, KeyError, zipfile.BadZipFile) as error:
             raise ValueError("Randomizer missing or damaged") from error
@@ -78,7 +79,8 @@ class Window:
     or Space is A; Escape, X or Backspace is B; the mouse works too.
     """
 
-    ITEMS = ("CHOOSE ROM", "SAVE PATCHED ROM", "RANDOMIZER", "HELP", "EXIT")
+    ITEMS = ("CHOOSE ROM", "SAVE PATCHED ROM", "RANDOMIZER", "QUICK SETTINGS", "HELP", "EXIT")
+    ROW_HEIGHT = 14
     MENU = (128, 22, 124, 114)       # x, y, width, height of the menu panel
     INFO = (4, 22, 120, 114)
     MESSAGE = (4, 140, 248, 48)
@@ -86,12 +88,14 @@ class Window:
 
     def __init__(self, bundle_dir):
         import tkinter as tk
-        from tkinter import filedialog
+        from tkinter import filedialog, ttk
+        import launcher_style
         _dpi_aware()
         self.filedialog = filedialog
         self.bundle_dir = bundle_dir
         self.manifest = load(bundle_dir)
         self.results = queue.Queue()
+        self.editor = None
         self.options = set()
         self.settings_open = False
         self.jar = HERE / "dswt-randomizer.jar"
@@ -104,17 +108,29 @@ class Window:
         self.scale = max(1, min(2, (self.root.winfo_screenwidth() - 24) // style.SCREEN[0],
                                 (self.root.winfo_screenheight() - 64) // style.SCREEN[1]))
         width, height = (side * self.scale for side in style.SCREEN)
-        self.canvas = tk.Canvas(self.root, width=width, height=height, highlightthickness=0, bd=0,
+        launcher_style.configure(self.root)
+        self.launcher = ttk.Notebook(self.root)
+        self.launcher.pack(fill="both", expand=True)
+        self.patch_tab = tk.Frame(self.launcher, bg=style.PALETTE["stripe_a"])
+        self.random_tab = tk.Frame(self.launcher, bg=style.PALETTE["stripe_a"])
+        self.launcher.add(self.patch_tab, text="Patcher")
+        self.launcher.add(self.random_tab, text="Randomizer", state="disabled")
+        self.root.protocol("WM_DELETE_WINDOW", self.close)
+        self.canvas = tk.Canvas(self.patch_tab, width=width, height=height, highlightthickness=0, bd=0,
                                 background=style.PALETTE["stripe_a"])
         self.canvas.pack()
+        self.waiting = ttk.Label(self.random_tab, text="Opening randomizer…", padding=12)
+        self.root.update_idletasks()
+        self.tab_height = self.launcher.winfo_reqheight() - self.canvas.winfo_reqheight()
+        self.launcher.bind("<<NotebookTabChanged>>", self.tab_changed)
         for keys, action in ((("<Up>", "<KP_Up>"), lambda: self.move(-1)), (("<Down>", "<KP_Down>"), lambda: self.move(1)),
                              (("<Return>", "<KP_Enter>", "<z>", "<space>"), self.press_a),
                              (("<Escape>", "<x>", "<BackSpace>"), self.press_b)):
             for key in keys:
-                self.root.bind(key, lambda _event, action=action: action())
+                self.root.bind(key, lambda _event, action=action: action() if self.on_patcher() else None)
         self.canvas.bind("<Motion>", self.hover)
         self.canvas.bind("<Button-1>", self.click)
-        self.say("Choose a clean cartridge dump.")
+        self.say("Choose your ROM.")
 
     # State --------------------------------------------------------------------------------
     @property
@@ -122,7 +138,7 @@ class Window:
         return (*randomization.OPTIONS, "BACK") if self.settings_open else self.ITEMS
 
     def enabled(self, index):
-        return not (self.items[index] in ("SAVE PATCHED ROM", "RANDOMIZER") and self.entry is None)
+        return not (self.items[index] in ("SAVE PATCHED ROM", "RANDOMIZER", "QUICK SETTINGS") and self.entry is None)
 
     def say(self, text, kind="text"):
         self.pages, self.page, self.kind = style.pages(text, self.TEXT_WIDTH), 0, kind
@@ -157,15 +173,61 @@ class Window:
             self.options.symmetric_difference_update({value})
             self.say(f"{item} {'on' if value in self.options else 'off'}.")
             return
-        {"RANDOMIZER": self.settings, "CHOOSE ROM": self.pick, "SAVE PATCHED ROM": self.save, "HELP": self.help,
-         "EXIT": self.root.destroy}[self.ITEMS[self.selected]]()
+        actions = {"CHOOSE ROM": self.pick, "SAVE PATCHED ROM": self.save, "RANDOMIZER": self.settings,
+                   "QUICK SETTINGS": self.settings, "HELP": self.help, "EXIT": self.close}
+        actions[item]()
 
     def settings(self):
         if not randomization.supported(self.jar, self.entry):
             self.say("Randomization unavailable. Save a patch-only ROM.")
             return
-        self.settings_open, self.selected = True, 0
-        self.say("Select settings. BACK to finish.")
+        if self.items[self.selected] == "RANDOMIZER":
+            self.launcher.select(self.random_tab)
+        else:
+            self.settings_open, self.selected = True, 0
+            self.say("Select settings. BACK to finish.")
+
+    def on_patcher(self):
+        return self.launcher.select() == str(self.patch_tab)
+
+    def tab_changed(self, _event=None):
+        if self.on_patcher():
+            self.root.resizable(False, False)
+            self.root.geometry(f"{self.canvas.winfo_reqwidth()}x{self.canvas.winfo_reqheight()+self.tab_height}")
+            self.canvas.focus_set()
+            return
+        if self.editor is None:
+            if self.busy or not self.entry:
+                self.launcher.select(self.patch_tab)
+                return
+            self.waiting.pack(expand=True)
+            self.work("Opening randomizer...", lambda: randomization.open_editor(
+                self.bundle_dir, self.rom, self.jar), self.editor_ready)
+        self.root.resizable(True, True)
+        width = min(900, self.root.winfo_screenwidth()-32)
+        height = min(660, self.root.winfo_screenheight()-80)
+        self.root.geometry(f"{width}x{height}")
+
+    def editor_ready(self, session, error):
+        self.waiting.pack_forget()
+        if error:
+            self.launcher.select(self.patch_tab)
+            self.say(str(error), "error")
+            return
+        from randomizer_window import RandomizerTab
+        try:
+            self.editor = RandomizerTab(self, session)
+        except Exception:
+            session.close()
+            raise
+        self.say("Choose your randomizer settings.")
+
+    def close(self):
+        if self.busy:
+            return
+        if self.editor:
+            self.editor.close()
+        self.root.destroy()
 
     def press_b(self):
         if self.settings_open:
@@ -180,7 +242,7 @@ class Window:
     def item_at(self, x, y):
         x, y = x // self.scale, y // self.scale
         left, top, width, _ = self.MENU
-        index = (y - top - 6) // 16
+        index = (y - top - 6) // self.ROW_HEIGHT
         if left <= x < left + width and 0 <= index < len(self.items) and y >= top + 6:
             return index
         return None
@@ -203,6 +265,7 @@ class Window:
     def work(self, text, task, finish):
         """Run task off the UI thread; finish(result, error) runs back on it."""
         self.busy = True
+        self.launcher.tab(self.patch_tab if not self.on_patcher() else self.random_tab, state="disabled")
         self.say(text)
 
         def run():
@@ -220,6 +283,9 @@ class Window:
             self.root.after(50, self.poll)
             return
         self.busy = False
+        self.launcher.tab(self.patch_tab, state="normal")
+        if self.entry and randomization.supported(self.jar, self.entry):
+            self.launcher.tab(self.random_tab, state="normal")
         finish(result, error)
 
     def pick(self):
@@ -227,6 +293,9 @@ class Window:
                                                filetypes=[("Nintendo DS ROM", "*.nds"), ("All files", "*")])
         if not path:
             return
+        if self.editor:
+            self.editor.close()
+        self.launcher.tab(self.random_tab, state="disabled")
         self.options.clear()
         self.rom = self.entry = None
         self.shown, self.outcome = path, "Checking..."
@@ -239,6 +308,7 @@ class Window:
             self.say(str(error), "error")
             return
         self.rom, self.entry, self.selected, self.outcome = path, entry, 1, "Ready"
+        self.launcher.tab(self.random_tab, state="normal" if randomization.supported(self.jar, entry) else "disabled")
         self.say("Save your ROM or choose randomizer settings.")
 
     def save(self):
@@ -320,7 +390,7 @@ class Window:
         self.panel(self.MENU)
         left, top = self.MENU[0], self.MENU[1]
         for index, item in enumerate(self.items):
-            item_y = top + 9 + 16 * index
+            item_y = top + 9 + self.ROW_HEIGHT * index
             colours = ("text", "shadow") if self.enabled(index) else ("dim", "dim_shadow")
             if self.settings_open and randomization.OPTIONS.get(item) in self.options:
                 item = "+" + item

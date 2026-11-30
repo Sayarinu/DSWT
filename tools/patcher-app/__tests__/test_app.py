@@ -113,13 +113,28 @@ class CommandLineTests(AppFixture):
 
 
 class RandomizationTests(AppFixture):
+    def test_release_output_can_enter_the_editor_directly(self):
+        import randomization
+        source = self.write("already-patched.nds", TARGETS["us-rev1"])
+
+        with patch.object(randomization, "supported", return_value=True), \
+                patch.object(randomization.shutil, "which", return_value="java"), \
+                patch("editor_session.EditorSession") as session:
+            jar = self.root / "editor.jar"
+            self.assertIs(randomization.open_editor(self.bundle, source, jar), session.return_value)
+            java, actual_jar, entry, staged = session.call_args.args
+            self.assertEqual((java, actual_jar, entry["variant"], staged), ("java", jar, "us-rev1", source.read_bytes()))
+        entry, output = randomization.save(self.bundle, source, source, set(), self.root / "no-java")
+        self.assertEqual((entry["variant"], output.read_bytes()), ("us-rev1", source.read_bytes()))
+        self.assertNotEqual(source, output)
+
     def test_failed_export_discards_partial_output(self):
         import randomization
         source = self.write("source.nds", BASES["us-rev1"])
         output = self.root / "output.nds"
         jar = self.root / "randomizer.jar"
         with zipfile.ZipFile(jar, "w") as archive:
-            archive.writestr("cartridges.txt", "CPUE 1\n")
+            archive.writestr("cartridges.txt", f"CPUE 1 {hashlib.sha256(TARGETS['us-rev1']).hexdigest()}\n")
 
         def fail(command, **kwargs):
             patched, partial = map(Path, command[-4:-2])
