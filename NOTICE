@@ -137,3 +137,10 @@ The DS companion's ARM7 sequence player adapts FeOS Sound System,
 copyright 2012 fincs, under the WTFPL version 2 (LICENSES/WTFPL.txt).
 Source revision c0f69d6105e8877ca8ff3b929d230e49e05726c7 at
 https://github.com/fincs/FSS. The companion reads music from the player's game.
+
+DSWT Patcher bundles a separate Java program based on Universal Pokémon
+Randomizer ZX 4.6.1 by Ajarmar and contributors, based on Dabomstew's Universal
+Pokémon Randomizer. DSWT's modifications under tools/randomizer/ are distributed
+with that program under the GNU GPL v3. Each desktop app archive includes its
+complete modified source, build script and original license in
+source/dswt-randomizer.zip and licenses/dswt-randomizer.txt.
