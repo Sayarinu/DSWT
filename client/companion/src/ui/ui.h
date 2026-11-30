@@ -36,7 +36,7 @@ typedef enum CpUiState {
     CP_UI_WIFI_FORGET,   /* "Forget ...?" */
     CP_UI_WIFI_FORGET_FAILED, /* wifi.cfg could not be deleted: Retry, with a support code */
     CP_UI_LANGUAGE, CP_UI_SUMMARY, CP_UI_GAME_LIST, CP_UI_CUSTOM,
-    CP_UI_STATE_COUNT
+    CP_UI_FRIEND, CP_UI_FRIEND_CODE, CP_UI_STATE_COUNT
 } CpUiState;
 
 /* Buttons, independent of the platform's key bits. */
@@ -92,7 +92,8 @@ int CpUi_SourceLabel(const CpUiModel *, int index);
 #define CP_UI_NETWORK_ROWS 5
 
 typedef struct CpUi {
-    int allowCustom;
+    int allowCustom, friendPicking;
+    unsigned friendAction;
     CpUiState state;
     /* The message the top screen shows: a CompanionTextId. */
     int message;

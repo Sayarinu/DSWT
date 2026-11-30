@@ -49,6 +49,29 @@ static int DigestMatches(const unsigned char *bytes, size_t size, const unsigned
     return matches;
 }
 
+static int FriendCode(const unsigned char *code)
+{
+    for (unsigned i = 0; i < WT_WIRE_FRIEND_CODE_SIZE; ++i)
+        if (!(code[i] >= '0' && code[i] <= '9') && !(code[i] >= 'a' && code[i] <= 'f')) return 0;
+    return 1;
+}
+
+enum { FRIEND_PREFIX = 1 + WT_WIRE_FRIEND_CODE_SIZE, FRIEND_PARTY_MAX = 6, FRIEND_LEVEL_MAX = 100 };
+static const unsigned friendSizes[] = {0, 2+WT_WIRE_FRIEND_TRAINER_SIZE, FRIEND_PREFIX+1+WT_WIRE_FRIEND_TRAINER_SIZE, FRIEND_PREFIX+2+WT_WIRE_PK4_SIZE,
+    FRIEND_PREFIX, FRIEND_PREFIX, 1};
+
+static int CheckFriend(const unsigned char *body, size_t size, uint64_t counter)
+{
+    if (!size || body[0] < WT_FRIEND_CREATE || body[0] > WT_FRIEND_RECOVER || size != friendSizes[body[0]]) return -1;
+    unsigned action = body[0];
+    if (((action != WT_FRIEND_RECOVER && action != WT_FRIEND_INSPECT) != (counter != 0)) || counter == UINT64_MAX) return -1;
+    if (action != WT_FRIEND_CREATE && action != WT_FRIEND_RECOVER && !FriendCode(body + 1)) return -1;
+    if ((action == WT_FRIEND_CREATE || action == WT_FRIEND_JOIN) && body[size-1] > 1) return -1;
+    if (action == WT_FRIEND_OFFER && (body[FRIEND_PREFIX] >= FRIEND_PARTY_MAX || !body[FRIEND_PREFIX+1]
+        || body[FRIEND_PREFIX+1] > FRIEND_LEVEL_MAX || !CanonicalPokemon(body + FRIEND_PREFIX+2))) return -1;
+    return 0;
+}
+
 int WtWire_CheckRequest(const unsigned char *frame, size_t size, WtWireHash hash)
 {
     static const unsigned sizes[] = {
@@ -63,11 +86,14 @@ int WtWire_CheckRequest(const unsigned char *frame, size_t size, WtWireHash hash
         || !WT_WIRE_KNOWN_VERSION(frame)
         || ReadNumber(frame + WT_WIRE_REQUEST_BODY_LENGTH, 2) != size - WT_WIRE_REQUEST_HEADER_SIZE) return -1;
     operation = frame[WT_WIRE_REQUEST_OPERATION]; body = frame + WT_WIRE_REQUEST_HEADER_SIZE;
-    if (operation < WT_OP_ENROLL || operation > WT_OP_RECONCILE
+    if (operation < WT_OP_ENROLL || operation > WT_OP_FRIEND
         || IsZero(frame + WT_WIRE_REQUEST_ID, WT_WIRE_ID_SIZE)
         || IsZero(frame + WT_WIRE_REQUEST_CREDENTIAL, WT_WIRE_CREDENTIAL_SIZE)
         || ((operation == WT_OP_ENROLL) != IsZero(frame + WT_WIRE_REQUEST_SAVE_ID, WT_WIRE_ID_SIZE))) return -1;
     counter = ReadNumber(frame + WT_WIRE_REQUEST_COUNTER, 8);
+    if (operation == WT_OP_FRIEND)
+        return frame[WT_WIRE_MAGIC_SIZE - 1] == WT_WIRE_VERSION_FRIEND ? CheckFriend(body, size-WT_WIRE_REQUEST_HEADER_SIZE, counter) : -1;
+    if (frame[WT_WIRE_MAGIC_SIZE - 1] >= WT_WIRE_VERSION_CUSTOM && operation != WT_OP_SUBMIT) return -1;
     mutation = operation == WT_OP_SUBMIT || operation == WT_OP_CANCEL || operation == WT_OP_ACKNOWLEDGE;
     if (mutation != (counter != 0) || counter == UINT64_MAX) return -1;
     if (operation == WT_OP_ENROLL && frame[WT_WIRE_MAGIC_SIZE - 1] != WT_WIRE_VERSION_CUSTOM) {
@@ -75,7 +101,12 @@ int WtWire_CheckRequest(const unsigned char *frame, size_t size, WtWireHash hash
             && size <= WT_WIRE_REQUEST_HEADER_SIZE + WT_WIRE_ENROLL_HINTS + WT_WIRE_ENROLL_HINTS_MAX
             && body[WT_WIRE_ENROLL_HINT_LENGTH] == size - (WT_WIRE_REQUEST_HEADER_SIZE + WT_WIRE_ENROLL_HINTS) ? 0 : -1;
     }
-    if (frame[WT_WIRE_MAGIC_SIZE - 1] == WT_WIRE_VERSION_CUSTOM) {
+    if (frame[WT_WIRE_MAGIC_SIZE - 1] >= WT_WIRE_VERSION_CUSTOM) {
+        if (frame[WT_WIRE_MAGIC_SIZE - 1] == WT_WIRE_VERSION_FRIEND) {
+            if (size != WT_WIRE_REQUEST_HEADER_SIZE + WT_WIRE_SUBMIT_FRIEND_SIZE
+                || !FriendCode(body + WT_WIRE_SUBMIT_CUSTOM_SIZE)) return -1;
+            size -= WT_WIRE_FRIEND_CODE_SIZE;
+        }
         return operation == WT_OP_SUBMIT && size == WT_WIRE_REQUEST_HEADER_SIZE + WT_WIRE_SUBMIT_CUSTOM_SIZE
             && body[WT_WIRE_SUBMIT_ALLOW_CUSTOM] <= 1
             && ReadNumber(body + WT_WIRE_SUBMIT_GENERATION, 8) != 0
@@ -112,6 +143,25 @@ int WtWire_Encode(const WtWireRequest *request, WtWireHash hash, unsigned char *
     memcpy(frame + WT_WIRE_REQUEST_CREDENTIAL, request->credential, WT_WIRE_CREDENTIAL_SIZE);
     WriteNumber(frame + WT_WIRE_REQUEST_COUNTER, request->counter, 8);
     switch (request->operation) {
+    case WT_OP_FRIEND: {
+        unsigned action = request->body.room.action;
+        if (action < WT_FRIEND_CREATE || action > WT_FRIEND_RECOVER) goto done;
+        frame[WT_WIRE_MAGIC_SIZE - 1] = WT_WIRE_VERSION_FRIEND;
+        length = friendSizes[action];
+        body[0] = (unsigned char)action;
+        if (action != WT_FRIEND_CREATE && action != WT_FRIEND_RECOVER)
+            memcpy(body + 1, request->body.room.code, WT_WIRE_FRIEND_CODE_SIZE);
+        if (action == WT_FRIEND_CREATE || action == WT_FRIEND_JOIN) {
+            memcpy(body + length - 1 - WT_WIRE_FRIEND_TRAINER_SIZE, request->body.room.trainer, WT_WIRE_FRIEND_TRAINER_SIZE);
+            body[length-1] = request->body.room.allowCustom;
+        }
+        if (action == WT_FRIEND_OFFER) {
+            body[FRIEND_PREFIX] = request->body.room.slot;
+            body[FRIEND_PREFIX+1] = request->body.room.level;
+            memcpy(body + FRIEND_PREFIX+2, request->body.room.pokemon, WT_WIRE_PK4_SIZE);
+        }
+        break;
+    }
     case WT_OP_ENROLL:
         if (request->body.enroll.hintLength > WT_WIRE_ENROLL_HINTS_MAX) goto done;
         length = WT_WIRE_ENROLL_HINTS + request->body.enroll.hintLength;
@@ -122,10 +172,15 @@ int WtWire_Encode(const WtWireRequest *request, WtWireHash hash, unsigned char *
     case WT_OP_SUBMIT:
         length = WT_WIRE_SUBMIT_SIZE; WriteNumber(body + WT_WIRE_SUBMIT_GENERATION, request->body.submit.generation, 8);
         memcpy(body + WT_WIRE_SUBMIT_POKEMON, request->body.submit.pokemon, WT_WIRE_PK4_SIZE);
-        if (request->body.submit.allowCustom) {
+        if (request->body.submit.allowCustom || request->body.submit.friendCode[0]) {
             frame[WT_WIRE_MAGIC_SIZE - 1] = WT_WIRE_VERSION_CUSTOM;
             length = WT_WIRE_SUBMIT_CUSTOM_SIZE;
             body[WT_WIRE_SUBMIT_ALLOW_CUSTOM] = request->body.submit.allowCustom;
+            if (request->body.submit.friendCode[0]) {
+                memcpy(body + length, request->body.submit.friendCode, WT_WIRE_FRIEND_CODE_SIZE);
+                length = WT_WIRE_SUBMIT_FRIEND_SIZE;
+                frame[WT_WIRE_MAGIC_SIZE - 1] = WT_WIRE_VERSION_FRIEND;
+            }
         } else if (hash(body + WT_WIRE_SUBMIT_POKEMON, WT_WIRE_PK4_SIZE, body + WT_WIRE_SUBMIT_DIGEST) != 0) goto done;
         break;
     case WT_OP_STATUS: case WT_OP_CANCEL: case WT_OP_COLLECT:
@@ -229,6 +284,18 @@ static int DecodeSuccess(const unsigned char *request, const unsigned char *body
     uint64_t event, cursor, end;
     unsigned expectedState, count, more, i;
     switch (reply->operation) {
+    case WT_OP_FRIEND: {
+        WtFriendView *room = &reply->body.room;
+        if (size != WT_WIRE_FRIEND_VIEW_SIZE || size != sizeof(*room)) return -1;
+        memcpy(room, body, size);
+        if (IsZero(body, size)) return sent[0] == WT_FRIEND_RECOVER || sent[0] == WT_FRIEND_CANCEL ? 0 : -1;
+        if (sent[0] == WT_FRIEND_CANCEL || (sent[0] != WT_FRIEND_RECOVER && sent[0] != WT_FRIEND_CREATE
+            && memcmp(room->code, sent + 1, sizeof(room->code)) != 0)) return -1;
+        if ((!room->paired && !IsZero(room->trainer, sizeof(room->trainer))) || (room->slot && !room->paired) || !FriendCode(room->code) || room->paired > 1 || room->allowCustom > 1 || room->slot > FRIEND_PARTY_MAX
+            || room->level > FRIEND_LEVEL_MAX || (room->level && (!room->paired || !CanonicalPokemon(room->pokemon)))
+            || (!room->level && !IsZero(room->pokemon, sizeof(room->pokemon)))) return -1;
+        return 0;
+    }
     case WT_OP_ENROLL:
         if (size != WT_WIRE_ID_SIZE || IsZero(body, WT_WIRE_ID_SIZE)) return -1;
         memcpy(reply->body.saveID, body, WT_WIRE_ID_SIZE);

@@ -65,7 +65,7 @@ services:
   # No network at all: it only needs the database socket.
   matcher:
     image: ${DSWT_LOCAL_PROJECT}-server
-    platform: ${DSWT_LOCAL_PLATFORM}
+    platform: linux/amd64
     user: ${DSWT_LOCAL_UID}:${DSWT_LOCAL_GID}
     read_only: true
     tmpfs: [/tmp]

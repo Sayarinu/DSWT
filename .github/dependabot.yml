@@ -9,6 +9,7 @@ updates:
     directories:
       - /emulator
       - /server
+      - /tools/server-base
       - /validator
       - /tools/bps-patch
       - /tools/builders/companion-builder

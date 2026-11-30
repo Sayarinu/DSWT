@@ -177,6 +177,12 @@ diff --git a/meson.build b/meson.build
 @@ -330,2 +345,0 @@ main_lz = custom_target('main.lz',
 -        '-9',
 -        '-c',
+@@ -345 +360 @@
+-        output : 'pokeheartgold.us.nds',
++        output : 'pokeheartgold.us.wfc-input.nds',
+@@ -367 +382 @@
+-        output : 'pokesoulsilver.us.nds',
++        output : 'pokesoulsilver.us.wfc-input.nds',
 diff --git a/meson.options b/meson.options
 --- a/meson.options
 +++ b/meson.options
@@ -376,3 +382,9 @@ diff --git a/tools/msgenc/charmap.txt b/tools/msgenc/charmap.txt
 +040D=강
 +040E=갖
 +040F=갗
+diff --git a/Makefile b/Makefile
+--- a/Makefile
++++ b/Makefile
+@@ -126 +126 @@
+-	$(NINJA) -C $(BUILD) poke$(target_name).$(target_region).nds
++	$(NINJA) -C $(BUILD) poke$(target_name).$(target_region).wfc-input.nds

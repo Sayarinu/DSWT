@@ -57,10 +57,13 @@ class WireTests(unittest.TestCase):
     def test_all_operations_round_trip(self):
         for operation in wire.Operation:
             with self.subTest(operation=operation):
-                request = self.request(operation)
+                request = (self.request(operation, version=wire.VERSION_FRIEND, payload=bytes([wire.FriendAction.RECOVER]))
+                           if operation == wire.Operation.FRIEND else self.request(operation))
                 self.assertEqual(wire.decode_request(wire.encode_request(request)), request)
                 payload = bytes(wire.RESPONSE_SIZES.get(operation, 10))
-                response = wire.Response(operation, request.request_id, wire.Result.OK, 2, 1, payload)
+                if operation == wire.Operation.FRIEND:
+                    payload = bytes(wire.FRIEND_VIEW.size)
+                response = wire.Response(operation, request.request_id, wire.Result.OK, 2, 1, payload, request.version)
                 self.assertEqual(wire.decode_response(wire.encode_response(response)), response)
 
     def test_truncation_trailing_bytes_and_unknown_headers_fail_closed(self):

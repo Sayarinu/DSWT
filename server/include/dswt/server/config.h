@@ -33,6 +33,9 @@ struct ServerConfig {
   unsigned enrollments_per_network = kDefaultEnrollmentsPerNetwork;
 };
 
+inline constexpr unsigned kDefaultValidatorWorkers = 2;
+inline constexpr unsigned kMaximumValidatorWorkers = 8;
+
 struct BackendConfig {
   std::string address;
   std::string connection_info;
@@ -40,13 +43,30 @@ struct BackendConfig {
   std::string legality_policy;
   unsigned short metrics_port = 0;
   unsigned submission_workers = kDefaultSubmissionWorkers;
+  unsigned validator_workers = kDefaultValidatorWorkers;
 };
+
+inline constexpr unsigned short kDefaultGtsPort = 8082;
+struct GtsConfig {
+  unsigned short port, metrics_port;
+  std::string domain, target, challenge_key;
+};
+GtsConfig LoadGtsConfig();
 
 struct MatcherConfig {
   std::string connection_info;
   unsigned short metrics_port = 0;
   unsigned workers = 1;
 };
+
+struct WfcConfig {
+  std::string database, address, http_address, domain, service_host;
+  unsigned short nas_port, gp_port, gpsp_port, gts_port, metrics_port;
+  unsigned nas_connections, gp_connections, gpsp_connections, message_rate, login_rate, keepalive_ms, gts_login_seconds;
+  bool proxy_v1;
+  std::string proxy_peers;
+};
+WfcConfig LoadWfcConfig();
 
 ServerConfig LoadServerConfig();
 BackendConfig LoadBackendConfig();
@@ -55,6 +75,7 @@ unsigned short LoadMetricsPort();
 // Concurrent Submit handlers per process (WT_SUBMISSION_WORKERS, 1-16). Size it to the legality
 // validator's isolated workers (WT_VALIDATOR_WORKERS, 1-8); the gateway queues at most twice this many.
 unsigned LoadSubmissionWorkers();
+unsigned LoadValidatorWorkers();
 
 } // namespace dswt::server
 

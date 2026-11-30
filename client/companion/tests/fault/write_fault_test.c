@@ -806,6 +806,7 @@ static int Visit(int slot, unsigned action)
     CpVisit visit;
     int result;
     OpenEngine(&engine);
+    if (slot >= 0 && getenv("CP_FAULT_FRIEND")) memcpy(engine.friendCode, "0123456789", sizeof(engine.friendCode));
     result = CpVisit_Run(&engine, &game, 7, slot, action, &transport, &visit);
     WtEngine_Close(&engine);
     return result == 0 && visit.canLeave && Finished(visit.phase) ? 0 : -1;

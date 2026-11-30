@@ -19,9 +19,14 @@ inline constexpr unsigned char kVersionServerReturns = 2;
 // back, says why. It is zero in every other reply.
 inline constexpr unsigned char kVersionRefusalReason = 3;
 inline constexpr unsigned char kVersionCustom = 4;
+inline constexpr unsigned char kVersionFriend = 5;
+inline constexpr std::size_t kFriendCodeSize = 10;
+inline constexpr std::size_t kFriendTrainerSize = 16;
+inline constexpr std::size_t kFriendViewSize = 166;
+inline constexpr std::size_t kSubmitFriendSize = 155;
 
 // Operations
-inline constexpr unsigned char kEnroll = 1, kSubmit = 2, kStatus = 3, kCancel = 4, kCollect = 5, kAcknowledge = 6, kReconcile = 7;
+inline constexpr unsigned char kEnroll = 1, kSubmit = 2, kStatus = 3, kCancel = 4, kCollect = 5, kAcknowledge = 6, kReconcile = 7, kFriend = 8;
 
 // Server-only bound on a DS frame in either direction (protocol/wire.py MAX_PACKET)
 inline constexpr std::size_t kMaxPacket = 4096;

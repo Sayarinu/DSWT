@@ -16,6 +16,48 @@ class Operation(IntEnum):
     COLLECT = 5
     ACKNOWLEDGE = 6
     RECONCILE = 7
+    FRIEND = 8
+
+
+class FriendAction(IntEnum):
+    CREATE = 1
+    JOIN = 2
+    OFFER = 3
+    INSPECT = 4
+    CANCEL = 5
+    RECOVER = 6
+
+
+FRIEND_CODE_SIZE = 10
+FRIEND_TRAINER_SIZE = 16  # Seven little-endian game characters and the public 16-bit trainer ID.
+FRIEND_VIEW = struct.Struct("<10sBBBB136s16s")  # code, paired, own slot+1, peer level, consent, peer
+FRIEND_SIZES = {FriendAction.CREATE: 2 + FRIEND_TRAINER_SIZE, FriendAction.JOIN: 12 + FRIEND_TRAINER_SIZE, FriendAction.OFFER: 149,
+                FriendAction.INSPECT: 11, FriendAction.CANCEL: 11, FriendAction.RECOVER: 1}
+
+
+def friend_code(code):
+    return len(code) == FRIEND_CODE_SIZE and all(b in b"0123456789abcdef" for b in code)
+
+
+def canonical_preview(data):
+    return (len(data) == 136 and data[4:6] == bytes(2) and data[100:104] == bytes(4)
+            and int.from_bytes(data[6:8], 'little') == sum(struct.unpack('<64H', data[8:])) % 65536)
+
+
+def friend_mutation(payload):
+    if not payload:
+        raise ValueError("Missing friend action")
+    action = FriendAction(payload[0])
+    if len(payload) != FRIEND_SIZES[action]:
+        raise ValueError("Invalid friend command length")
+    if action not in (FriendAction.CREATE, FriendAction.RECOVER) and not friend_code(payload[1:11]):
+        raise ValueError("Invalid trade code")
+    if action in (FriendAction.CREATE, FriendAction.JOIN) and payload[-1] > 1:
+        raise ValueError("Invalid consent mode")
+    if action == FriendAction.OFFER and (payload[11] >= 6 or not 1 <= payload[12] <= 100
+                                         or not canonical_preview(payload[13:])):
+        raise ValueError("Invalid party slot or level")
+    return action not in (FriendAction.INSPECT, FriendAction.RECOVER)
 
 
 class Result(IntEnum):
@@ -40,7 +82,8 @@ class Result(IntEnum):
 VERSION_SERVER_RETURNS = 2
 VERSION_REFUSAL_REASON = 3
 VERSION_CUSTOM = 4
-VERSIONS = (1, VERSION_SERVER_RETURNS, VERSION_REFUSAL_REASON, VERSION_CUSTOM)
+VERSION_FRIEND = 5
+VERSIONS = (1, VERSION_SERVER_RETURNS, VERSION_REFUSAL_REASON, VERSION_CUSTOM, VERSION_FRIEND)
 
 
 class Refusal(IntEnum):
@@ -139,9 +182,18 @@ def decode_request(packet):
     if (operation == Operation.ENROLL) != (not any(save_id)):
         raise ValueError("Invalid save identity")
     mutates = operation in (Operation.SUBMIT, Operation.CANCEL, Operation.ACKNOWLEDGE)
+    if operation == Operation.FRIEND:
+        if version != VERSION_FRIEND:
+            raise ValueError("Invalid friend version")
+        mutates = friend_mutation(payload)
     if mutates != (counter != 0) or counter == (1 << 64) - 1:
         raise ValueError("Invalid mutation counter")
-    if version == VERSION_CUSTOM:
+    if version == VERSION_FRIEND:
+        if operation != Operation.FRIEND and (operation != Operation.SUBMIT or len(payload) != 155
+                or payload[144] > 1 or not friend_code(payload[145:]) or not any(payload[:8])
+                or not canonical_preview(payload[8:144])):
+            raise ValueError("Invalid friend confirmation")
+    elif version == VERSION_CUSTOM:
         if operation != Operation.SUBMIT or len(payload) != 145 or payload[144] > 1:
             raise ValueError("Invalid custom submission")
     elif operation == Operation.ENROLL:
@@ -177,9 +229,19 @@ def decode_response(packet):
     if refusal and (version < VERSION_REFUSAL_REASON or not explains):
         raise ValueError("Invalid response header")
     refusal = Refusal(refusal)
+    if ((operation == Operation.FRIEND and version != VERSION_FRIEND)
+            or (version == VERSION_FRIEND and operation not in (Operation.FRIEND, Operation.SUBMIT))):
+        raise ValueError("Invalid friend version")
     if result != Result.OK:
         if payload:
             raise ValueError("Only successful responses have a payload")
+    elif operation == Operation.FRIEND:
+        if version != VERSION_FRIEND or len(payload) != FRIEND_VIEW.size:
+            raise ValueError("Invalid friend view")
+        code, paired, slot, level, mode, peer, trainer = FRIEND_VIEW.unpack(payload)
+        if any(payload) and (not friend_code(code) or paired > 1 or slot > 6 or level > 100 or mode > 1
+                             or (not paired and any(trainer)) or (slot and not paired) or (not level and any(peer)) or (level and (not paired or not canonical_preview(peer)))):
+            raise ValueError("Invalid friend view fields")
     elif operation == Operation.RECONCILE:
         if len(payload) < 10:
             raise ValueError("Truncated reconciliation page")

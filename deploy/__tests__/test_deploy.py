@@ -4,6 +4,7 @@ import importlib.util
 import json
 import os
 from pathlib import Path
+import re
 import subprocess
 import tempfile
 from types import SimpleNamespace
@@ -41,6 +42,17 @@ class DeployTests(unittest.TestCase):
     def tearDownClass(cls):
         cls.keys.cleanup()
 
+    def test_gts_uses_private_namespace_and_loopback_backend(self):
+        self.assertIn("gts", dswt.APPLICATIONS)
+        services = (ROOT / "deploy/compose.yaml").read_text().split("\n  gts:\n", 1)[1]
+        spec = re.split(r"^  [\w-]+:$", services, maxsplit=1, flags=re.M)[0]
+        self.assertIn("<<: [*server, *private-network]", spec)
+        self.assertIn("entrypoint: [/usr/local/bin/dswt-gts]", spec)
+        self.assertIn('WT_GTS_PORT: &gts-port "8082"', spec)
+        self.assertIn("WT_TRADE_TARGET: 127.0.0.1:50053", spec)
+        self.assertNotIn("ports:", spec)
+        self.assertNotIn("volumes:", spec)
+
     def setUp(self):
         temporary = tempfile.TemporaryDirectory()
         self.addCleanup(temporary.cleanup)
@@ -60,6 +72,23 @@ class DeployTests(unittest.TestCase):
             return SimpleNamespace(returncode=0, stdout="")
         target.run = mock.Mock(side_effect=run)
         return target
+
+    def test_gts_key_survives_deploy_and_is_private(self):
+        remote = self.local / "remote"
+        (remote / "secrets").mkdir(parents=True)
+        target = self.target()
+        target.run.side_effect = lambda script: REAL_RUN(["sh", "-c", script], check=True, capture_output=True)
+        with mock.patch.object(dswt, "REMOTE", str(remote)):
+            target.write_environment("first")
+            key = remote / "secrets/gts-challenge-key"
+            original = key.read_text().strip()
+            self.assertRegex(original, r"^[0-9a-f]{64}$")
+            target.write_environment("second")
+            self.assertEqual(key.read_text().strip(), original)
+            env = remote / ".env"
+            self.assertIn(f"WT_GTS_CHALLENGE_KEY={original}", env.read_text().splitlines())
+            for path in (env, key):
+                self.assertEqual(path.stat().st_mode & 0o777, 0o600)
 
     def test_write_credentials_uses_private_files_and_validates_profile(self):
         with tempfile.TemporaryDirectory() as temporary:
@@ -154,6 +183,22 @@ class DeployTests(unittest.TestCase):
         self.assertIn("grep -v rotate-archive.sh", crontab[0])
         self.assertIn(f"{dswt.REMOTE}/rotate-archive.sh", crontab[0])
         self.assertTrue(dswt.ROTATION.startswith("*/10 * * * * "))
+
+    def test_small_archive_still_prunes_expired_friend_rooms(self):
+        script = self.local / "rotate-archive.sh"
+        script.write_bytes((ROOT / "deploy/rotate-archive.sh").read_bytes())
+        docker = self.local / "docker"
+        docker.write_text("""#!/bin/sh
+case " $* " in
+    *" psql "*) cat > retention.sql ;;
+    *" du -sm /archive "*) echo 1 ;;
+    *) exit 1 ;;
+esac
+""")
+        docker.chmod(0o755)
+        env = dict(os.environ, PATH=f"{self.local}:{os.environ['PATH']}", DSWT_ARCHIVE_LIMIT_MB="4096")
+        REAL_RUN(["sh", str(script)], env=env, check=True, capture_output=True)
+        self.assertIn("SELECT dswt.prune_friend_rooms()", (self.local / "retention.sql").read_text())
 
     def test_tidy_rotates_through_the_shared_script(self):
         target = self.target(self.pem)
