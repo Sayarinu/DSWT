@@ -4,6 +4,7 @@
 #include <stdint.h>
 
 #include "companion_text.h"
+#include "wonder_trade/wire.h"
 #include "game/text.h"
 #include "game/portrait.h"
 #include "game/party_icon.h"
@@ -93,6 +94,9 @@ typedef struct CpUiReceived {
 } CpUiReceived;
 
 /* The session's state: WonderTradeNetwork.state, reduced to what the UI reads. */
+/* Confirm enters the journaled Submit path. The other actions are lobby commands. */
+enum { CP_FRIEND_CONFIRM = WT_FRIEND_RECOVER + 1 };
+
 enum CpUiNet {
     CP_UI_NET_CLOSED,   /* nothing running; after close, the session ended */
     CP_UI_NET_BUSY,     /* connecting, or an operation is in flight */
@@ -154,6 +158,8 @@ typedef struct CpUiModel {
     int needsLanguage;
     int (*storeLanguage)(void *, CompanionLanguage);
     unsigned char customPreference;
+    void (*friendTrade)(void *, unsigned action, const unsigned char *code, int slot);
+    WtFriendView room;
     int (*storeCustom)(void *, int allow);
     /* A scan or load is running. */
     int busy;

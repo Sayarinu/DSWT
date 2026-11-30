@@ -184,6 +184,22 @@ class DeployTests(unittest.TestCase):
         self.assertIn(f"{dswt.REMOTE}/rotate-archive.sh", crontab[0])
         self.assertTrue(dswt.ROTATION.startswith("*/10 * * * * "))
 
+    def test_small_archive_still_prunes_expired_friend_rooms(self):
+        script = self.local / "rotate-archive.sh"
+        script.write_bytes((ROOT / "deploy/rotate-archive.sh").read_bytes())
+        docker = self.local / "docker"
+        docker.write_text("""#!/bin/sh
+case " $* " in
+    *" psql "*) cat > retention.sql ;;
+    *" du -sm /archive "*) echo 1 ;;
+    *) exit 1 ;;
+esac
+""")
+        docker.chmod(0o755)
+        env = dict(os.environ, PATH=f"{self.local}:{os.environ['PATH']}", DSWT_ARCHIVE_LIMIT_MB="4096")
+        REAL_RUN(["sh", str(script)], env=env, check=True, capture_output=True)
+        self.assertIn("SELECT dswt.prune_friend_rooms()", (self.local / "retention.sql").read_text())
+
     def test_tidy_rotates_through_the_shared_script(self):
         target = self.target(self.pem)
         target.compose = mock.Mock()

@@ -51,6 +51,7 @@
 !server/migrations/0013_gts_profiles.sql
 !server/migrations/0014_wfc_login_addresses.sql
 !server/migrations/0015_gts_validation.sql
+!server/migrations/0016_friend_trades.sql
 !server/proto/connectivity.proto
 !server/proto/trade.proto
 !server/src/admission.cpp
@@ -60,6 +61,8 @@
 !server/src/bounded_query.h
 !server/src/config.cpp
 !server/src/connectivity_service.cpp
+!server/src/friend_room.cpp
+!server/src/friend_room.h
 !server/src/game_variant.h
 !server/src/http_listener.cpp
 !server/src/http_request_handler.cpp
@@ -117,6 +120,7 @@
 !server/tests/integration/device_matcher.h
 !server/tests/integration/device_matcher_test.cpp
 !server/tests/integration/gateway_fixture.cpp
+!server/tests/integration/friend_scenario.py
 !server/tests/integration/gateway_scenario.py
 !server/tests/integration/gts_test.cpp
 !server/tests/integration/identity_test.cpp
@@ -137,6 +141,7 @@
 !server/tests/unit/connectivity_service_test.cpp
 !server/tests/unit/game_variant_test.cpp
 !server/tests/unit/gts_record_test.cpp
+!server/tests/unit/friend_room_test.cpp
 !server/tests/unit/http_request_handler_test.cpp
 !server/tests/unit/legality_client_test.cpp
 !server/tests/unit/telemetry_test.cpp

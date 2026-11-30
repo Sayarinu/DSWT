@@ -1155,6 +1155,23 @@ static void ConsentSurvivesPreferenceChange(void)
 
 int main(void)
 {
+    Fixture friend;
+    unsigned char frame[WT_WIRE_REQUEST_MAX];
+    Init(&friend, 1, 25);
+    Enroll(&friend);
+    memcpy(friend.engine.friendCode, "123456789a", sizeof(friend.engine.friendCode));
+    friend.engine.depositAllowCustom = 1;
+    assert(WtEngine_Deposit(&friend.engine, 0) == 0);
+    size_t size = friend.engine.entry.requestLength;
+    assert(size == WT_WIRE_REQUEST_HEADER_SIZE + WT_WIRE_SUBMIT_FRIEND_SIZE);
+    memcpy(frame, friend.engine.entry.request, size);
+    assert(frame[4] == WT_WIRE_VERSION_FRIEND);
+    assert(!memcmp(frame + size - WT_WIRE_FRIEND_CODE_SIZE, friend.engine.friendCode, WT_WIRE_FRIEND_CODE_SIZE));
+    WtEngine_Close(&friend.engine);
+    Open(&friend);
+    assert(WtEngine_Request(&friend.engine, 0) == 0);
+    assert(friend.engine.frameSize == size && !memcmp(friend.engine.frame, frame, size));
+    WtEngine_Close(&friend.engine);
     ConsentSurvivesPreferenceChange();
     InPlaceRestoreRecorded();
     PairAndReturn(); RefusedDelivery(); RejectionAndErrors(); SupersededSubmit(); FailedPersistence(); DeliveryPersistence();

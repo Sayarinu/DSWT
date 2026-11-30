@@ -1,6 +1,7 @@
 #include "dswt/server/trade_service.h"
 
 #include "identity_auth.h"
+#include "friend_room.h"
 #include "admission.h"
 #include "game_variant.h"
 #include "postgres.h"
@@ -259,17 +260,21 @@ void Allocate(Work work) {
   throw std::runtime_error("trade allocation unavailable");
 }
 
-// Hand back the owner's queued offer when its name screening refused it. Only a
-// client that accepts server returns may see the event this records.
+// A refused screening or closed invitation returns the queued asset on the
+// owner's next visit. Older clients cannot consume a server-initiated return.
 void ReturnRefusedOffer(const std::string &info, detail::RecoveryGate &recovery, detail::ServiceAdmission &admission,
                         const v1::Credentials &auth, detail::Quota::Permit &permit) {
   if (!auth.server_returns()) return;
   Allocate([&] {
     Session session(info, auth, recovery, true, admission, permit);
     if (!session.authenticated || session.highwater == kMaximumSequenceValue) return;
+    // Serialize timeout with the peer sealing the room at the deadline.
+    session.database.Parameters("SELECT r.code FROM dswt.friend_offers f JOIN dswt.friend_rooms r USING(code) "
+        "JOIN dswt.offers o USING(trade_id,save_id) WHERE f.save_id=$1::uuid AND o.state=1 FOR UPDATE OF r",
+        {HexBytes(auth.save_id())});
     auto refused = session.database.Parameters("SELECT replace(o.trade_id::text,'-','') FROM dswt.offers o "
-        "WHERE o.save_id=$1::uuid AND o.state=1 AND EXISTS (SELECT 1 FROM dswt.offer_screenings s "
-        "WHERE s.trade_id=o.trade_id AND s.refused)",
+        "WHERE o.save_id=$1::uuid AND o.state=1 AND (dswt.friend_return(o.trade_id) OR EXISTS (SELECT 1 FROM dswt.offer_screenings s "
+        "WHERE s.trade_id=o.trade_id AND s.refused))",
         {HexBytes(auth.save_id())});
     // Like any mutation, wait until the history it extends is archived.
     if (PQntuples(refused.get()) != 1 || !session.Covered(session.highwater)) return;
@@ -298,10 +303,83 @@ void ReturnRefusedOffer(const std::string &info, detail::RecoveryGate &recovery,
 } // namespace
 
 TradeService::TradeService(std::string connection_info, SubmissionValidator validator, RecoveryBarrier recovery,
-                           std::shared_ptr<detail::ServiceAdmission> admission)
+                           std::shared_ptr<detail::ServiceAdmission> admission, SubmissionValidator friend_validator)
     : connection_info_(std::move(connection_info)), validator_(std::move(validator)),
+      friend_validator_(std::move(friend_validator)),
       recovery_(std::make_shared<detail::RecoveryGate>(std::move(recovery))),
       admission_(admission ? std::move(admission) : std::make_shared<detail::ServiceAdmission>()) {}
+
+grpc::Status TradeService::Friend(grpc::ServerContext *context, const v1::FriendRequest *r, v1::FriendReply *reply) {
+  RpcTelemetry trace(Operation::Friend, context, [reply] { return reply->context().result(); },
+                     detail::FriendWrites(r->action()) ? r->context().operation_id() : std::string{});
+  return Guard(context, *reply, *admission_, detail::RequestKind::Submission, [&](auto &permit) {
+    if (!CheckAuthShape(r->context().auth(), *reply)) return;
+    if (!MutationShape(r->context()) || !detail::FriendShape(*r)) { Result(*reply, v1::RESULT_INVALID_REQUEST); return; }
+    const auto &auth = r->context().auth();
+    const auto owner = HexBytes(auth.save_id());
+    auto publish = [&](Session &session) {
+      // The guest can change the host's view without consuming a host counter.
+      // Cover the exact view and command generation before showing it on the DS.
+      auto key = "room" + owner + detail::HashBytes(reply->view());
+      if (!recovery_->Covers(session.database, key, reply->context().next_counter())) Result(*reply, v1::RESULT_PROCESSING);
+    };
+    auto check = [&](Session &session) {
+      if (!session.authenticated) { Result(*reply, v1::RESULT_UNAUTHENTICATED); return false; }
+      auto next = detail::FriendCounter(session.database, owner);
+      reply->mutable_context()->set_next_counter(next);
+      reply->mutable_context()->set_event_highwater(session.highwater);
+      if (!detail::FriendWrites(r->action())) return true;
+      if (detail::FriendReplay(session.database, *r, *reply)) {
+        if (reply->context().result() == v1::RESULT_OK) publish(session);
+        return false;
+      }
+      if (next == r->context().counter()) return true;
+      reply->mutable_context()->set_result(v1::RESULT_COUNTER_MISMATCH);
+      return false;
+    };
+    LegalityDecision legality;
+    if (r->action() == v1::FRIEND_OFFER) {
+      PokemonFormat format;
+      {
+        Session session(connection_info_, auth, *recovery_, false, *admission_, permit);
+        if (!check(session)) return;
+        auto row = session.database.Parameters("SELECT v.variant FROM dswt.identity_variants v "
+            "JOIN dswt.friend_members m USING(save_id) JOIN dswt.friend_rooms r USING(code) "
+            "WHERE m.save_id=$1::uuid AND m.code=$2 AND NOT closed AND NOT sealed AND expires_at>clock_timestamp()",
+            {owner, r->code()});
+        if (!PQntuples(row.get())) { reply->mutable_context()->set_result(v1::RESULT_NOT_FOUND); return; }
+        format = detail::FamilyFormat(detail::VariantFamily(Unsigned(PQgetvalue(row.get(), 0, 0))));
+      }
+      std::array<unsigned char, wire::kPk4Size> data{};
+      std::copy(r->preview().begin(), r->preview().end(), data.begin());
+      if (friend_validator_) legality = friend_validator_(data, format);
+    }
+    Session session(connection_info_, auth, *recovery_, detail::FriendWrites(r->action()), *admission_, permit);
+    if (!check(session)) return;
+    if ((r->action() == v1::FRIEND_CREATE || r->action() == v1::FRIEND_JOIN) && session.Snapshot().state() != v1::TRADE_NONE) {
+      reply->mutable_context()->set_result(v1::RESULT_CAPACITY);
+      return;
+    }
+    detail::ServiceAdmission::JoinAttempt attempt;
+    if (r->action() == v1::FRIEND_JOIN) {
+      std::string_view network = "private";
+      if (context) {
+        const auto &metadata = context->client_metadata();
+        auto it = metadata.find(detail::kPeerNetworkMetadata);
+        if (it != metadata.end()) network = {it->second.data(), it->second.size()};
+      }
+      attempt = admission_->ReserveJoin(owner, network);
+      if (!attempt) { reply->mutable_context()->set_result(v1::RESULT_UNAVAILABLE); return; }
+    }
+    const auto code = detail::RoomCommand(session.database, *r, legality, *reply);
+    reply->mutable_context()->set_result(code);
+    if (code != v1::RESULT_OK) return;
+    reply->mutable_context()->set_next_counter(detail::FriendCounter(session.database, owner));
+    session.transaction.Commit();
+    if (attempt) attempt.Refund();
+    publish(session);
+  });
+}
 
 grpc::Status TradeService::Submit(grpc::ServerContext *context, const v1::SubmitRequest *request,
                                   v1::MutationReply *reply) {
@@ -309,7 +387,8 @@ grpc::Status TradeService::Submit(grpc::ServerContext *context, const v1::Submit
   return Guard(context, *reply, *admission_, detail::RequestKind::Submission, [&](auto &permit) {
     if (!CheckAuthShape(request->context().auth(), *reply)) return;
     if (!MutationShape(request->context())) { Result(*reply, v1::RESULT_INVALID_REQUEST); return; }
-    if (request->escrow_generation() == 0 || !detail::CanonicalShape(request->pokemon().pk4()) ||
+    if ((!request->friend_code().empty() && !detail::FriendCode(request->friend_code())) ||
+        request->escrow_generation() == 0 || !detail::CanonicalShape(request->pokemon().pk4()) ||
         request->pokemon().sha256().size() != wire::kDigestSize ||
         detail::HashBytes(request->pokemon().pk4()) != request->pokemon().sha256()) {
       Result(*reply, v1::RESULT_INVALID_REQUEST); return;
@@ -319,6 +398,7 @@ grpc::Status TradeService::Submit(grpc::ServerContext *context, const v1::Submit
     body += request->pokemon().pk4();
     body += request->pokemon().sha256();
     if (request->allow_custom()) body.push_back(1);
+    body += request->friend_code();
     const auto hash = detail::MutationHash(wire::kSubmit, request->context(), body);
     // The owner's game family decides how the payload is read and which pool it joins.
     auto family = detail::GameFamily::None;
@@ -337,7 +417,8 @@ grpc::Status TradeService::Submit(grpc::ServerContext *context, const v1::Submit
     // Never hold an identity/database lock while waiting on the validator.
     std::array<unsigned char, wire::kPk4Size> data{};
     std::copy(request->pokemon().pk4().begin(), request->pokemon().pk4().end(), data.begin());
-    const auto legality = validator_ ? validator_(data, format) : LegalityDecision{};
+    const auto &validate = request->friend_code().empty() ? validator_ : friend_validator_;
+    const auto legality = validate ? validate(data, format) : LegalityDecision{};
     const bool custom = legality.verdict == LegalityVerdict::Custom;
     Allocate([&] {
       Session session(connection_info_, request->context().auth(), *recovery_, true, *admission_, permit);
@@ -358,6 +439,13 @@ grpc::Status TradeService::Submit(grpc::ServerContext *context, const v1::Submit
         Telemetry::Global().SubmissionRefused(format == PokemonFormat::PK5, request->allow_custom());
         return;
       }
+      if (!request->friend_code().empty() && !detail::CanConfirm(session.database, *request, legality.destinations)) {
+        // A stale preview, cancellation or expiry must retire the escrow through
+        // the same durable refusal that restores any other rejected submission.
+        Rejected(session, request->context(), wire::kSubmit, hash, v1::RESULT_ILLEGAL_POKEMON, *reply, {},
+                 request->pokemon().sha256(), v1::REFUSAL_INCOMPATIBLE);
+        return;
+      }
       const auto asset = detail::RandomIdentifier(), trade = detail::RandomIdentifier();
       const auto sequence = std::to_string(session.highwater + 1);
       session.database.Parameters("INSERT INTO dswt.payloads VALUES ($1::uuid,decode($2,'hex'),decode($3,'hex'))",
@@ -374,6 +462,7 @@ grpc::Status TradeService::Submit(grpc::ServerContext *context, const v1::Submit
           {HexBytes(trade), std::to_string(kNameRule)});
       session.database.Parameters("INSERT INTO dswt.ownership VALUES ($1::uuid,$2::uuid,$3::uuid,1,$4::numeric)",
           {HexBytes(asset), HexBytes(session.auth.save_id()), HexBytes(trade), sequence});
+      if (!request->friend_code().empty()) detail::BindConfirmation(session.database, *request, trade);
       const auto snapshot = session.Snapshot(trade);
       session.Record(request->context(), wire::kSubmit, hash, v1::RESULT_OK, v1::EVENT_SUBMITTED, snapshot);
       trace.Trade(trade);
@@ -458,9 +547,10 @@ grpc::Status TradeService::Collect(grpc::ServerContext *context, const v1::Colle
     *reply->mutable_trade() = snapshot;
     reply->mutable_pokemon()->set_pk4(UnhexBytes(PQgetvalue(row.get(), 0, 0)));
     reply->mutable_pokemon()->set_sha256(UnhexBytes(PQgetvalue(row.get(), 0, 1)));
-    // A return without an operation is the server's: its name screening refused the offer.
+    // Only a refused screening carries the name refusal. A room timeout also returns its asset.
     auto server_return = session.database.Parameters("SELECT 1 FROM dswt.trade_events WHERE save_id=$1::uuid "
-        "AND trade_id=$2::uuid AND kind=4 AND operation_id IS NULL",
+        "AND trade_id=$2::uuid AND kind=4 AND operation_id IS NULL AND EXISTS "
+        "(SELECT 1 FROM dswt.offer_screenings WHERE trade_id=$2::uuid AND refused)",
         {HexBytes(request->auth().save_id()), HexBytes(request->trade_id())});
     session.Publish(*reply, v1::RESULT_OK);
     if (reply->context().result() == v1::RESULT_OK && snapshot.delivery_kind() == v1::DELIVERY_RETURN &&

@@ -50,6 +50,10 @@ bool HttpServices::Dispatch(Request request, std::shared_ptr<grpc::ClientContext
   if (enrolling && !enrollments_.Allow(std::string(network), body)) { Telemetry::Global().Refused(); return false; }
   auto permit = (recovering ? recovery_jobs_ : submission_jobs_).Acquire(network);
   if (!permit) { Telemetry::Global().Refused(); return false; }
+  // Derived from the socket peer. HTTP headers never supply the budget key.
+  if (secure && request.target() == "/wt/v1" && body.size() > wire::kRequestOperation &&
+      body[wire::kRequestOperation] == wire::kFriend)
+    context->AddMetadata(detail::kPeerNetworkMetadata, std::string(network));
   boost::asio::post(recovering ? recovery_ : submissions_,
       [self = shared_from_this(), request = std::move(request), context = std::move(context), secure, address,
        permit = std::move(permit), complete = std::move(complete)]() mutable {

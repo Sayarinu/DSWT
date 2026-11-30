@@ -29,10 +29,13 @@ constexpr auto kIdleRetention = std::chrono::seconds(kMaximumBurstSeconds);
 
 
 struct Quota::State {
+  enum class Grant { Exhausted, Available, Leased };
+  using JoinOrder = std::multimap<std::pair<Grant, Clock::time_point>, std::string_view>;
   struct Bucket {
     double tokens;
     Clock::time_point refreshed, touched;
     unsigned active = 0;
+    JoinOrder::iterator position{};
   };
   Limits limits;
   Now now;
@@ -40,13 +43,49 @@ struct Quota::State {
   unsigned active = 0;
   std::map<std::string, Bucket, std::less<>> buckets;
   Clock::time_point next_sweep{};
+  JoinOrder join_order; // Keys refer to the map entries and leave the index before eviction.
 
   State(Limits value, Now clock) : limits(value), now(std::move(clock)) {}
+
+  double Balance(const Bucket &bucket, Clock::time_point time) const {
+    const auto elapsed = std::max(0.0, std::chrono::duration<double>(time - bucket.refreshed).count());
+    return std::min(static_cast<double>(limits.burst), bucket.tokens + elapsed * limits.refill / limits.period.count());
+  }
+
+  void ReorderJoin(Bucket &bucket) {
+    if (!limits.join_cache_keys) return;
+    const auto grant = bucket.active ? Grant::Leased : (bucket.tokens < 1 ? Grant::Exhausted : Grant::Available);
+    auto node = join_order.extract(bucket.position);
+    node.key() = {grant, bucket.touched};
+    bucket.position = join_order.insert(std::move(node));
+  }
+
+  bool MakeJoinSpace(Clock::time_point time) {
+    // Several buckets may have refilled since their last lookup. Reclassify
+    // each once so a stream of new keys does not rescan the entire table.
+    while (!join_order.empty()) {
+      auto oldest = join_order.begin();
+      if (oldest->first.first == Grant::Leased) return false;
+      auto victim = buckets.find(oldest->second);
+      auto &bucket = victim->second;
+      const auto balance = Balance(bucket, time);
+      if (oldest->first.first == Grant::Exhausted && balance >= 1) {
+        bucket.tokens = balance;
+        bucket.refreshed = time;
+        ReorderJoin(bucket);
+        continue;
+      }
+      join_order.erase(oldest);
+      buckets.erase(victim);
+      return true;
+    }
+    return false;
+  }
 };
 
 Quota::Quota(Limits limits, Now now) : state_(std::make_shared<State>(limits, std::move(now))) {
-  if (!limits.total || !limits.per_key || !limits.burst || !limits.per_second ||
-      limits.burst > kMaximumBurstSeconds * static_cast<std::uint64_t>(limits.per_second) || !state_->now)
+  if (!limits.total || !limits.per_key || !limits.burst || !limits.refill ||
+      limits.burst > kMaximumBurstSeconds * static_cast<std::uint64_t>(limits.refill) || limits.period.count() < 1 || !state_->now)
     throw std::invalid_argument("invalid admission budget");
 }
 
@@ -54,7 +93,30 @@ Quota::Permit::Permit(std::shared_ptr<State> state, std::string key) : state_(st
 Quota::Permit::~Permit() {
   std::lock_guard<std::mutex> lock(state_->mutex);
   --state_->active;
-  if (!key_.empty()) --state_->buckets.at(key_).active;
+  if (!key_.empty()) {
+    auto &bucket = state_->buckets.at(key_);
+    --bucket.active;
+    state_->ReorderJoin(bucket);
+  }
+}
+
+void Quota::Permit::Refund() {
+  std::lock_guard<std::mutex> lock(state_->mutex);
+  if (key_.empty()) return;
+  auto &bucket = state_->buckets.at(key_);
+  bucket.tokens = std::min(static_cast<double>(state_->limits.burst), bucket.tokens + 1);
+  --bucket.active;
+  state_->ReorderJoin(bucket);
+  key_.clear();
+}
+
+ServiceAdmission::JoinAttempt ServiceAdmission::ReserveJoin(std::string_view save, std::string_view network) {
+  JoinAttempt attempt{join_saves_.Acquire(save), {}};
+  if (attempt.save) {
+    attempt.network = join_networks_.Acquire(network);
+    if (!attempt.network) attempt.save->Refund();
+  }
+  return attempt;
 }
 
 std::unique_ptr<Quota::Permit> Quota::Acquire() {
@@ -78,25 +140,41 @@ bool Quota::Permit::Bind(std::string_view key) {
   const auto now = state_->now();
   auto found = state_->buckets.find(key);
   if (found == state_->buckets.end()) {
-    if (state_->buckets.size() == kMaximumQuotaKeys && now >= state_->next_sweep) {
+    const auto join_keys = state_->limits.join_cache_keys;
+    if (join_keys) {
+      if (state_->buckets.size() == join_keys && !state_->MakeJoinSpace(now)) return false;
+    } else if (state_->buckets.size() == kMaximumQuotaKeys && now >= state_->next_sweep) {
       state_->next_sweep = now + kSweepInterval;
+      const auto &limit = state_->limits;
+      const auto retention = std::max(kIdleRetention, limit.period * ((limit.burst - 1) / limit.refill + 1));
       for (auto it = state_->buckets.begin(); it != state_->buckets.end();) {
-        if (it->second.active == 0 && now - it->second.touched >= kIdleRetention) it = state_->buckets.erase(it);
+        if (it->second.active == 0 && now - it->second.touched >= retention) it = state_->buckets.erase(it);
         else ++it;
       }
     }
-    if (state_->buckets.size() == kMaximumQuotaKeys) return false;
+    if (!join_keys && state_->buckets.size() == kMaximumQuotaKeys) return false;
     found = state_->buckets.emplace(std::string(key), State::Bucket{static_cast<double>(state_->limits.burst), now, now}).first;
+    if (join_keys) {
+      try {
+        found->second.position = state_->join_order.emplace(std::make_pair(State::Grant::Available, now), found->first);
+      } catch (...) {
+        state_->buckets.erase(found);
+        throw;
+      }
+    }
   }
   auto &bucket = found->second;
-  const auto elapsed = std::max(0.0, std::chrono::duration<double>(now - bucket.refreshed).count());
-  bucket.tokens = std::min(static_cast<double>(state_->limits.burst), bucket.tokens + elapsed * state_->limits.per_second);
+  bucket.tokens = state_->Balance(bucket, now);
   bucket.refreshed = std::max(now, bucket.refreshed);
   bucket.touched = std::max(now, bucket.touched);
-  if (bucket.active >= state_->limits.per_key || bucket.tokens < 1) return false;
+  if (bucket.active >= state_->limits.per_key || bucket.tokens < 1) {
+    state_->ReorderJoin(bucket);
+    return false;
+  }
   key_ = found->first;
   --bucket.tokens;
   ++bucket.active;
+  state_->ReorderJoin(bucket);
   return true;
 }
 

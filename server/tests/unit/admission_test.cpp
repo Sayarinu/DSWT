@@ -51,6 +51,78 @@ TEST(EnrollmentBudgetTest, RejectsEmptyLimits) {
   EXPECT_THROW(EnrollmentBudget({1, 0}), std::invalid_argument);
 }
 
+TEST(AdmissionTest, FailedJoinsSpendSeparateSaveAndNetworkBudgets) {
+  ServiceAdmission limits;
+  for (int i = 0; i < 4; ++i) ASSERT_TRUE(limits.ReserveJoin("one", "first"));
+  EXPECT_FALSE(limits.ReserveJoin("one", "second"));
+  for (int i = 0; i < 8; ++i) ASSERT_TRUE(limits.ReserveJoin(std::to_string(i), "first"));
+  EXPECT_FALSE(limits.ReserveJoin("fresh", "first"));
+  for (int i = 0; i < 20; ++i) {
+    auto joined = limits.ReserveJoin("fresh", "second");
+    ASSERT_TRUE(joined);
+    joined.Refund();
+  }
+}
+
+TEST(AdmissionTest, FreshJoinCanReserveWhenEveryTrackedSaveIsExhausted) {
+  ServiceAdmission admission;
+  for (std::size_t i = 0; i < kMaximumJoinKeys; ++i) {
+    const auto key = std::to_string(i);
+    for (int miss = 0; miss < 4; ++miss) ASSERT_TRUE(admission.ReserveJoin(key, key));
+    ASSERT_FALSE(admission.ReserveJoin(key, key));
+  }
+  // Save buckets are exhausted, while the network buckets still have credit.
+  auto joined = admission.ReserveJoin("fresh save", "fresh network");
+  ASSERT_TRUE(joined);
+  joined.Refund();
+}
+
+TEST(AdmissionTest, JoinEvictionPrefersTheOldestStillExhaustedBucketAndProtectsLeases) {
+  Quota::Clock::time_point now{};
+  Quota quota({4, 1, 2, 2, std::chrono::hours(1), 4}, [&] { return now; });
+  auto held = quota.Acquire("leased");
+  ASSERT_TRUE(held);
+  ASSERT_TRUE(quota.Acquire("refilling"));
+  ASSERT_TRUE(quota.Acquire("refilling"));
+  now += std::chrono::minutes(30); // Exactly one grant has accrued without another lookup.
+  ASSERT_TRUE(quota.Acquire("older"));
+  ASSERT_TRUE(quota.Acquire("older"));
+  now += std::chrono::seconds(1);
+  ASSERT_TRUE(quota.Acquire("newer"));
+  ASSERT_TRUE(quota.Acquire("newer"));
+
+  ASSERT_TRUE(quota.Acquire("fresh"));
+  EXPECT_FALSE(quota.Acquire("newer"));
+  EXPECT_FALSE(quota.Acquire("leased"));
+  ASSERT_TRUE(quota.Acquire("refilling"));
+  EXPECT_FALSE(quota.Acquire("refilling"));
+  EXPECT_TRUE(quota.Acquire("older"));
+}
+
+TEST(AdmissionTest, OneMissPerSaveCannotPinEveryJoinSlot) {
+  Quota::Clock::time_point now{};
+  Quota quota({3, 1, 4, 4, std::chrono::hours(1), 2}, [&] { return now; });
+  auto first = quota.Acquire("first");
+  auto second = quota.Acquire("second");
+  ASSERT_TRUE(first);
+  ASSERT_TRUE(second);
+  EXPECT_FALSE(quota.Acquire("fresh"));
+  first.reset();
+  second.reset();
+  EXPECT_TRUE(quota.Acquire("fresh"));
+}
+
+TEST(AdmissionTest, HourlyBucketsRefillOverTheFullWindow) {
+  Quota::Clock::time_point now{};
+  Quota quota({1, 1, 4, 4, std::chrono::hours(1)}, [&] { return now; });
+  for (int i = 0; i < 4; ++i) ASSERT_TRUE(quota.Acquire("save"));
+  now += std::chrono::minutes(14);
+  EXPECT_FALSE(quota.Acquire("save"));
+  now += std::chrono::minutes(1);
+  EXPECT_TRUE(quota.Acquire("save"));
+  EXPECT_FALSE(quota.Acquire("save"));
+}
+
 TEST(AdmissionTest, RatesAndParallelLimitsHaveIndependentRecoveryBudgets) {
   Quota::Clock::time_point now{};
   Quota quota({2, 1, 2, 1}, [&] { return now; });

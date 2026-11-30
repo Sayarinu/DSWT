@@ -15,21 +15,30 @@
 
 namespace dswt::server::detail {
 
+inline constexpr char kPeerNetworkMetadata[] = "dswt-network-bin";
+
+inline constexpr std::size_t kMaximumJoinKeys = 65'536;
+
 class ServiceAdmission;
 
-// A bounded token bucket and concurrency lease. Idle entries expire only after
-// their complete burst has replenished; rotating keys cannot reset a budget.
+// A bounded token bucket and concurrency lease. Ordinary quotas retain spent
+// budgets until refill. Friend joins also admit new identities under key pressure.
 class Quota {
   struct State;
 public:
   using Clock = std::chrono::steady_clock;
   using Now = std::function<Clock::time_point()>;
-  struct Limits { unsigned total, per_key, burst, per_second; };
+  struct Limits {
+    unsigned total, per_key, burst, refill;
+    std::chrono::seconds period{1};
+    std::size_t join_cache_keys = 0; // Opts only the friend-join quotas into idle-key eviction.
+  };
   class Permit {
   public:
     ~Permit();
     // Charge the client network once a trusted frontend has identified the peer.
     bool Bind(std::string_view key);
+    void Refund();
     Permit(const Permit &) = delete;
     Permit &operator=(const Permit &) = delete;
   private:
@@ -75,7 +84,18 @@ public:
   // Call only after verifying the credential. One permit spans all transaction
   // phases/retries, so binding it again does not spend another identity token.
   bool Authorize(Quota::Permit &, std::string_view identity, std::string_view credential);
+  struct JoinAttempt {
+    std::unique_ptr<Quota::Permit> save, network;
+    explicit operator bool() const { return save && network; }
+    void Refund() const { save->Refund(); network->Refund(); }
+  };
+  JoinAttempt ReserveJoin(std::string_view save, std::string_view network);
 private:
+  static constexpr unsigned kSaveMissesPerHour = 4, kNetworkMissesPerHour = 12;
+  static constexpr std::chrono::seconds kJoinPeriod = std::chrono::hours(1);
+  Quota join_saves_{{kDefaultSubmissionWorkers, 1, kSaveMissesPerHour, kSaveMissesPerHour, kJoinPeriod, kMaximumJoinKeys}};
+  Quota join_networks_{{kDefaultSubmissionWorkers, kDefaultSubmissionWorkers,
+                        kNetworkMissesPerHour, kNetworkMissesPerHour, kJoinPeriod, kMaximumJoinKeys}};
   Quota submissions_;
   static constexpr unsigned kSubmissionBurst = 16, kSubmissionsPerSecond = 4;
   static constexpr Quota::Limits kRecoveryLimits{8, 2, 64, 16};

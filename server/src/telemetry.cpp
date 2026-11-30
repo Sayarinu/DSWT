@@ -15,7 +15,7 @@
 namespace dswt::server {
 namespace {
 constexpr int kMetricPrecision = 12;
-constexpr const char *kOperationNames[] = {"invalid", "enroll", "submit", "status", "cancel", "collect", "acknowledge", "reconcile", "match", "legality",
+constexpr const char *kOperationNames[] = {"invalid", "enroll", "submit", "status", "cancel", "collect", "acknowledge", "reconcile", "friend", "match", "legality",
     "info", "setProfile", "post", "post_finish", "search", "result", "get", "delete", "return", "exchange", "exchange_finish", "challenge", "validate"};
 constexpr const char *kResultNames[] = {"transport_error", "ok", "processing", "invalid_request", "unauthenticated", "conflict", "not_found",
                                   "capacity", "illegal_pokemon", "counter_mismatch", "cursor_ahead", "unavailable"};

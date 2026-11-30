@@ -87,7 +87,9 @@ int main(int argc, char **argv) try {
   IdentityService identities(kDatabase, localTest, admission);
   TradeService trades(kDatabase, [&](const auto &bytes, auto format) {
     return legality.CheckNewSubmission(LegalitySource::WonderTrade, bytes, format);
-  }, localTest, admission);
+  }, localTest, admission, [&](const auto &bytes, auto format) {
+    return legality.CheckNewSubmission(LegalitySource::CompanionFriendTrade, bytes, format);
+  });
   MatcherService matcher(kDatabase, localTest);
 
   grpc::ServerBuilder builder;

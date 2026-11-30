@@ -17,6 +17,12 @@ else
     flock -n 9 || exit 0
 fi
 database() { docker compose -p dswt exec -T --user postgres database "$@"; }
+# The scheduled retention job also drops expired lobby previews and reply frames.
+# During a rolling upgrade the database can still be on the preceding migration.
+database psql -X -q -v ON_ERROR_STOP=1 -h /var/run/postgresql -U dswt_admin -d dswt <<'SQL'
+SELECT 'SELECT dswt.prune_friend_rooms()' WHERE to_regprocedure('dswt.prune_friend_rooms()') IS NOT NULL
+\gexec
+SQL
 if [ "${1:-}" != now ]; then
     size_mb=$(database du -sm /archive | cut -f1)
     [ "$size_mb" -ge "$limit_mb" ] || exit 0

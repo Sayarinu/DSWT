@@ -873,6 +873,71 @@ class LedgerTests(LedgerFixture):
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.tool("verify")
 
+    def test_friend_strict_consent_and_cancel(self):
+        from friend_scenario import FriendScenario
+        FriendScenario(self).strict_room()
+        self.tool("verify")
+
+    def test_friend_failed_join_budget(self):
+        from friend_scenario import FriendScenario
+        FriendScenario(self).join_budget()
+
+    def test_friend_retention_preserves_counter_and_replay(self):
+        self.enroll()
+        owner = identifier(1)
+        self.sql(f"""INSERT INTO dswt.friend_rooms(code,allow_custom,expires_at)
+            VALUES ('012345abcd',false,now()-dswt.friend_retention()-interval '1 hour');
+            INSERT INTO dswt.friend_members(code,guest,save_id,trainer) VALUES
+                ('012345abcd',false,'{owner}',{blob(bytes(16))});
+            INSERT INTO dswt.friend_commands VALUES ('{owner}',1,'{identifier(42)}',
+                {blob(bytes(32))},{blob(bytes(166))},now()-dswt.friend_retention()-interval '1 hour');
+            INSERT INTO dswt.friend_cursors VALUES ('{owner}',2);
+            SELECT dswt.prune_friend_rooms()""")
+        for table in ('friend_rooms', 'friend_members', 'friend_commands'):
+            self.assertEqual(self.sql(f"SELECT count(*) FROM dswt.{table}"), '0')
+        self.assertEqual(self.sql("SELECT next_counter FROM dswt.friend_cursors"), '2')
+        self.tool("verify")
+        self.sql("INSERT INTO dswt.friend_rooms(code,allow_custom) VALUES ('012345abcd',false)", ok=False)
+
+    def test_friend_replay_uses_the_room_at_event_time(self):
+        self.sql("INSERT INTO dswt.friend_rooms(code,allow_custom) VALUES ('012345abcd',false)")
+        self.enroll()
+        self.sql("UPDATE dswt.friend_rooms SET closed=true")
+        self.assertEqual(self.sql("""SELECT dswt.friend_authorized('012345abcd','trade_events',
+            jsonb_build_object('save_id',save_id,'sequence',sequence)) FROM dswt.trade_events"""), 'f')
+        self.tool("verify")
+
+    def test_friend_room_tampering_breaks_replay(self):
+        self.sql("INSERT INTO dswt.friend_rooms(code,allow_custom) VALUES ('012345abcd',false)")
+        self.sql("UPDATE dswt.friend_rooms SET expires_at=now()", ok=False)
+        self.sql("UPDATE dswt.friend_rooms SET closed=true")
+        self.sql("UPDATE dswt.friend_rooms SET closed=false", ok=False)
+        self.tool("verify")
+        self.sql("""ALTER TABLE dswt.friend_rooms DISABLE TRIGGER USER;
+            UPDATE dswt.friend_rooms SET expires_at=now();
+            ALTER TABLE dswt.friend_rooms ENABLE TRIGGER USER""")
+        self.assertIn("23514", self.tool("verify", ok=False))
+
+    def test_friend_swap_and_restart(self):
+        from friend_scenario import FriendScenario
+        FriendScenario(self).swap()
+        self.tool("verify")
+
+    def test_friend_confirm_and_cancel(self):
+        from friend_scenario import FriendScenario
+        FriendScenario(self).cancel_or_expire(False)
+        self.tool("verify")
+
+    def test_friend_owner_cancel_returns_both_escrows(self):
+        from friend_scenario import FriendScenario
+        FriendScenario(self).cancel_sealed()
+        self.tool("verify")
+
+    def test_friend_expiry_and_return(self):
+        from friend_scenario import FriendScenario
+        FriendScenario(self).cancel_or_expire(True)
+        self.tool("verify")
+
     def test_https_trade_gateway(self):
         from gateway_scenario import exercise
         exercise(self)
@@ -942,6 +1007,7 @@ def main():
     parser.add_argument("server_binary", type=Path)
     parser.add_argument("backend_binary", type=Path)
     parser.add_argument("gateway_fixture", type=Path)
+    parser.add_argument("--suite", choices=("ledger", "friend", "all"), default="all")
     args = parser.parse_args()
     LedgerTests.binary = args.binary.resolve()
     LedgerTests.migrations = args.migrations.resolve()
@@ -951,7 +1017,10 @@ def main():
     LedgerTests.server_binary = args.server_binary.resolve()
     LedgerTests.backend_binary = args.backend_binary.resolve()
     LedgerTests.gateway_fixture = args.gateway_fixture.resolve()
-    result = unittest.TextTestRunner(verbosity=2).run(unittest.defaultTestLoader.loadTestsFromTestCase(LedgerTests))
+    tests = unittest.defaultTestLoader.loadTestsFromTestCase(LedgerTests)
+    if args.suite != "all":
+        tests = unittest.TestSuite(test for test in tests if (".test_friend_" in test.id()) == (args.suite == "friend"))
+    result = unittest.TextTestRunner(verbosity=2).run(tests)
     return 0 if result.wasSuccessful() else 1
 
 

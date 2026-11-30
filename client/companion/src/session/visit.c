@@ -110,3 +110,56 @@ int CpVisit_Run(WtEngine *engine, WtGame *game, uint32_t build, int slot, unsign
     memset(&decoded, 0, sizeof(decoded));
     return visit->result = result;
 }
+
+/* Invitations and previews are recoverable by SaveID and never edit inventory.
+ * Confirming one uses CpVisit_Run with the room bound into the escrow request. */
+int CpVisit_Friend(WtEngine *engine, const CpTransport *transport, WtWireRequest *command,
+    WtFriendView *room, CpFriendSession *session)
+{
+    unsigned char frame[WT_WIRE_REQUEST_MAX], reply[WT_WIRE_REPLY_MAX];
+    size_t size = 0, replySize = 0;
+    WtWireReply decoded;
+    if (!engine->synchronized || engine->entry.phase != WT_JOURNAL_IDLE) return CP_VISIT_ERROR_JOURNAL;
+    if (transport->prepare && transport->prepare(transport->arg) != 0) return CP_VISIT_ERROR_CRYPTO;
+    command->operation = WT_OP_FRIEND;
+    memcpy(command->saveID, engine->entry.saveID, sizeof(command->saveID));
+    memcpy(command->credential, engine->entry.credential, sizeof(command->credential));
+    int writes = command->body.room.action != WT_FRIEND_RECOVER && command->body.room.action != WT_FRIEND_INSPECT;
+    command->counter = writes ? session->nextCounter : 0;
+    int replay = 0;
+    if (writes && session->pendingSize) {
+        memcpy(command->requestID, session->pending + WT_WIRE_REQUEST_ID, sizeof(command->requestID));
+        if (WtWire_Encode(command, engine->journal.io.hash, frame, sizeof(frame), &size) != 0) return CP_VISIT_ERROR_REPLY;
+        replay = size == session->pendingSize && !memcmp(frame, session->pending, size);
+    }
+    if (!replay) {
+        if (engine->io.random(engine->io.arg, command->requestID, sizeof(command->requestID)) != 0)
+            return CP_VISIT_ERROR_CRYPTO;
+        if (WtWire_Encode(command, engine->journal.io.hash, frame, sizeof(frame), &size) != 0) return CP_VISIT_ERROR_REPLY;
+        if (writes) {
+            memcpy(session->pending, frame, size);
+            session->pendingSize = size;
+        }
+    }
+    for (unsigned attempt = 0; ; ++attempt) {
+        if (Cancelled(transport)) return CP_VISIT_ERROR_CANCELLED;
+        replySize = 0;
+        if (transport->post(transport->arg, frame, size, reply, &replySize) != 0) {
+            if (attempt == WT_ENGINE_PROCESSING_RETRIES) return CP_VISIT_ERROR_TRANSPORT;
+        } else {
+            if (WtWire_Decode(frame, size, reply, replySize, engine->journal.io.hash, &decoded) != 0) return CP_VISIT_ERROR_REPLY;
+            if (decoded.result != WT_RESULT_PROCESSING || attempt == WT_ENGINE_PROCESSING_RETRIES) break;
+        }
+        if (transport->wait) transport->wait(transport->arg, WT_ENGINE_PROCESSING_WAIT_MS);
+        if (transport->prepare && transport->prepare(transport->arg) != 0) return CP_VISIT_ERROR_CRYPTO;
+    }
+    if (decoded.result == WT_RESULT_PROCESSING) return -100 - decoded.result;
+    if (decoded.nextCounter) session->nextCounter = decoded.nextCounter;
+    if (writes || decoded.result == WT_RESULT_OK) {
+        memset(session->pending, 0, sizeof(session->pending));
+        session->pendingSize = 0;
+    }
+    if (decoded.result != WT_RESULT_OK) return -100 - decoded.result;
+    *room = decoded.body.room;
+    return 0;
+}

@@ -21,6 +21,7 @@ namespace {
 constexpr int kSelectedGameColumn = 3;
 constexpr int kSelectedAllowsCustomColumn = 4;
 constexpr int kSelectedRequiresCustomColumn = 5;
+constexpr int kSelectedRoomColumn = 6;
 constexpr std::size_t kRememberedPairLimit = 4096;
 constexpr int kMatchAttempts = 3;
 
@@ -32,7 +33,7 @@ struct Offer {
   std::string owner, trade, asset;
   std::uint64_t highwater;
   // Decimal destination set and owner's game bit, as the selection read them.
-  std::string destinations, game, allows_custom, requires_custom;
+  std::string destinations, game, allows_custom, requires_custom, room;
 };
 
 class SelectionChanged : public std::runtime_error {
@@ -53,7 +54,8 @@ const std::string kQueued =
     "dswt.offers o JOIN dswt.save_identities i USING(save_id) "
     "JOIN dswt.identity_variants v USING(save_id) JOIN dswt.offer_destinations d USING(trade_id) "
     "JOIN dswt.offer_preferences c USING(trade_id) "
-    "WHERE o.state=1 AND i.event_highwater<18446744073709551615 "
+    "LEFT JOIN dswt.friend_offers f USING(trade_id) LEFT JOIN dswt.friend_rooms r ON r.code=f.code "
+    "WHERE (f.code IS NULL OR (r.sealed AND NOT r.closed)) AND o.state=1 AND i.event_highwater<18446744073709551615 "
     "AND EXISTS (SELECT 1 FROM dswt.offer_screenings s WHERE s.trade_id=o.trade_id AND s.rule=" +
     std::to_string(kNameRule) + " AND NOT s.refused) "
     "AND NOT EXISTS (SELECT 1 FROM dswt.offer_screenings s WHERE s.trade_id=o.trade_id AND s.refused) ";
@@ -62,26 +64,26 @@ const std::string kQueued =
 // An offer's set lies within its owner's generation, so Gen IV and Gen V never pair.
 const std::string kGame = "(1<<((CASE WHEN v.variant=1 THEN 2 ELSE v.variant>>24 END)::integer-1))";
 const std::string kCandidates =
-    "(SELECT o.trade_id,o.save_id,d.destinations,c.allow_custom,c.requires_custom," + kGame + " AS game FROM " + kQueued + ")";
+    "(SELECT o.trade_id,o.save_id,d.destinations,c.allow_custom,c.requires_custom,f.code," + kGame + " AS game FROM " + kQueued + ")";
 const std::string kSelected =
-    "SELECT replace(i.save_id::text,'-',''),replace(o.trade_id::text,'-',''),d.destinations::text," + kGame + "::text,c.allow_custom::text,c.requires_custom::text ";
+    "SELECT replace(i.save_id::text,'-',''),replace(o.trade_id::text,'-',''),d.destinations::text," + kGame + "::text,c.allow_custom::text,c.requires_custom::text,coalesce(f.code,'') ";
 // Two offers are compatible when each owner's game can hold the other's Pokémon.
 const std::string kAnchor = kSelected +
     "FROM " + kQueued + "AND NOT o.trade_id=ANY($1::uuid[]) AND NOT i.save_id=ANY($2::uuid[]) "
-    "AND EXISTS (SELECT 1 FROM " + kCandidates + " p WHERE p.save_id<>o.save_id "
+    "AND EXISTS (SELECT 1 FROM " + kCandidates + " p WHERE p.save_id<>o.save_id AND p.code IS NOT DISTINCT FROM f.code "
     "AND d.destinations&p.game<>0 AND p.destinations&" + kGame + "<>0 "
     "AND dswt.custom_match(c.allow_custom,c.requires_custom,p.allow_custom,p.requires_custom)) "
     "ORDER BY (SELECT a.sequence FROM dswt.audit_journal a WHERE a.table_name='offers' "
     "AND a.before_image IS NULL AND a.row_key->>'trade_id'=o.trade_id::text) "
     "LIMIT 1 FOR UPDATE OF i SKIP LOCKED";
 const std::string kPeer = kSelected +
-    "FROM " + kQueued + "AND i.save_id<>$1::uuid AND d.destinations&$2::integer<>0 "
+    "FROM " + kQueued + "AND f.code IS NOT DISTINCT FROM nullif($7,'') AND i.save_id<>$1::uuid AND d.destinations&$2::integer<>0 "
     "AND $3::integer&" + kGame + "<>0 AND NOT i.save_id=ANY($4::uuid[]) "
     "AND dswt.custom_match($5::boolean,$6::boolean,c.allow_custom,c.requires_custom) ORDER BY random() LIMIT 1 FOR UPDATE OF i SKIP LOCKED";
 // One offer of a pair this worker chose earlier, if it is still queued and its owner unlocked.
 const std::string kChosen = kSelected + "FROM " + kQueued + "AND o.trade_id=$1::uuid FOR UPDATE OF i SKIP LOCKED";
 const std::string kPairAvailable =
-    "SELECT EXISTS (SELECT 1 FROM " + kCandidates + " a JOIN " + kCandidates + " b ON a.save_id<b.save_id "
+    "SELECT EXISTS (SELECT 1 FROM " + kCandidates + " a JOIN " + kCandidates + " b ON a.save_id<b.save_id AND a.code IS NOT DISTINCT FROM b.code "
     "AND a.destinations&b.game<>0 AND b.destinations&a.game<>0 "
     "AND dswt.custom_match(a.allow_custom,a.requires_custom,b.allow_custom,b.requires_custom))";
 
@@ -98,7 +100,7 @@ Offer Locked(Database &database, const detail::Result &selected) {
       UnhexBytes(PQgetvalue(row.get(), 0, 0)), detail::Unsigned(PQgetvalue(row.get(), 0, 1)),
       PQgetvalue(selected.get(), 0, 2), PQgetvalue(selected.get(), 0, kSelectedGameColumn),
       PQgetvalue(selected.get(), 0, kSelectedAllowsCustomColumn),
-      PQgetvalue(selected.get(), 0, kSelectedRequiresCustomColumn)};
+      PQgetvalue(selected.get(), 0, kSelectedRequiresCustomColumn), PQgetvalue(selected.get(), 0, kSelectedRoomColumn)};
 }
 
 // The oldest unlocked offer with a compatible counterpart anchors each pair; a
@@ -113,7 +115,7 @@ std::optional<std::pair<Offer, Offer>> Select(Database &database, const std::str
     if (PQntuples(anchor.get()) == 0) return std::nullopt;
     auto first = Locked(database, anchor);
     auto peer = database.Parameters(kPeer.c_str(), {HexBytes(first.owner), first.game, first.destinations, "{" + owners + "}",
-                                      first.allows_custom, first.requires_custom});
+                                      first.allows_custom, first.requires_custom, first.room});
     if (PQntuples(peer.get()) == 1) {
       auto second = Locked(database, peer);
       return std::pair{std::move(first), std::move(second)};

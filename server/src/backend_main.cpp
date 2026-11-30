@@ -44,11 +44,14 @@ int main() {
     const SubmissionValidator validate = [&](const auto &data, auto format) {
       return legality.CheckNewSubmission(LegalitySource::WonderTrade, data, format);
     };
-    TradeService trades(config.connection_info, validate, recovery.Barrier(), admission);
+    const SubmissionValidator validate_friend = [&](const auto &data, auto format) {
+      return legality.CheckNewSubmission(LegalitySource::CompanionFriendTrade, data, format);
+    };
+    TradeService trades(config.connection_info, validate, recovery.Barrier(), admission, validate_friend);
     gts::Service gts(config.connection_info, recovery.Barrier(), [&](const auto &data, auto format) {
       return legality.CheckNewSubmission(LegalitySource::Gts, data, format);
     });
-    OfferScreener screener(config.connection_info, validate);
+    OfferScreener screener(config.connection_info, validate, kNameRule, validate_friend);
     grpc::ServerBuilder builder;
     int port = 0;
     builder.AddListeningPort(config.address, grpc::InsecureServerCredentials(), &port);

@@ -6,12 +6,13 @@ add_executable(dswt-unit-tests
     unit/gts_record_test.cpp
     unit/config_test.cpp
     unit/connectivity_service_test.cpp
+    unit/friend_room_test.cpp
     unit/game_variant_test.cpp
     unit/http_request_handler_test.cpp
     unit/wal_archive_barrier_test.cpp)
 target_sources(dswt-unit-tests PRIVATE unit/telemetry_test.cpp)
 target_include_directories(dswt-unit-tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/../src")
-target_link_libraries(dswt-unit-tests PRIVATE dswt_ledger dswt_server dswt_admission dswt_telemetry GTest::gtest_main)
+target_link_libraries(dswt-unit-tests PRIVATE PostgreSQL::PostgreSQL dswt_trading dswt_ledger dswt_server dswt_admission dswt_telemetry GTest::gtest_main)
 target_compile_options(dswt-unit-tests PRIVATE -Wall -Wextra -Wpedantic)
 gtest_discover_tests(dswt-unit-tests TEST_PREFIX "unit." PROPERTIES LABELS "unit")
 
@@ -56,8 +57,7 @@ add_test(NAME integration.gts
         $<TARGET_FILE:dswt-ledger> "${CMAKE_CURRENT_SOURCE_DIR}/../migrations" $<TARGET_FILE:dswt-gts-tests>)
 set_tests_properties(integration.gts PROPERTIES TIMEOUT 60 LABELS "integration")
 
-add_test(NAME integration.ledger
-    COMMAND Python3::Interpreter "${CMAKE_CURRENT_SOURCE_DIR}/integration/test_ledger.py"
+set(ledger_test_command Python3::Interpreter "${CMAKE_CURRENT_SOURCE_DIR}/integration/test_ledger.py"
         $<TARGET_FILE:dswt-ledger> "${CMAKE_CURRENT_SOURCE_DIR}/../migrations"
         $<TARGET_FILE:dswt-identity-tests>
         $<TARGET_FILE:dswt-trade-tests>
@@ -65,6 +65,9 @@ add_test(NAME integration.ledger
         $<TARGET_FILE:dswt-server>
         $<TARGET_FILE:dswt-backend>
         $<TARGET_FILE:dswt-gateway-fixture>)
+add_test(NAME integration.friend_trade COMMAND ${ledger_test_command} --suite friend)
+add_test(NAME integration.ledger COMMAND ${ledger_test_command} --suite ledger)
+set_tests_properties(integration.friend_trade PROPERTIES TIMEOUT 60 LABELS "integration")
 set_tests_properties(integration.ledger PROPERTIES TIMEOUT 180 LABELS "integration")
 
 add_executable(dswt-barrier-probe integration/barrier_probe.cpp)
