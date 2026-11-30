@@ -3,6 +3,8 @@ import json
 import re
 import unittest
 
+from dockerfile_pins import additions
+
 
 TOOLS = Path(__file__).resolve().parents[2]
 BUILDERS = {
@@ -39,11 +41,6 @@ def sources(stage):
     return [cmd for cmd in commands(stage) if "/etc/apt/sources.list" in cmd]
 
 
-def installs(stage):
-    return [cmd.replace(" -o Acquire::Retries=8", "") for cmd in commands(stage)
-            if cmd.startswith("apt-get ") and " install " in cmd]
-
-
 class BuilderBaseTests(unittest.TestCase):
     def setUp(self):
         self.bases = stages("builder-bases")
@@ -52,29 +49,25 @@ class BuilderBaseTests(unittest.TestCase):
         repos = json.loads((TOOLS / "image-audit/pins.json").read_text())["builder_bases"]
         self.assertEqual(repos, {target: f"ghcr.io/sayarinu/dswt-{target}-base" for target in BUILDERS})
 
-    def test_parent_image_architectures_and_install_transactions_match_each_builder(self):
+    def test_builders_pin_their_published_base(self):
+        repos = json.loads((TOOLS / "image-audit/pins.json").read_text())["builder_bases"]
         for target, (directory, stage) in BUILDERS.items():
             with self.subTest(target=target):
-                base = self.bases[target]
-                builder = stages(directory)[stage]
-                self.assertEqual(base[0], builder[0])
-                self.assertRegex(base[0], r"@sha256:[0-9a-f]{64}$")
-                self.assertEqual([cmd for cmd in commands(base) if cmd.startswith("dpkg --add-architecture")],
-                                 [cmd for cmd in commands(builder) if cmd.startswith("dpkg --add-architecture")])
-                self.assertTrue(installs(base))
-                self.assertEqual(installs(base), installs(builder))
+                recipe = stages(directory)
+                target_stage = recipe[stage] if stage else next(reversed(recipe.values()))
+                self.assertRegex(target_stage[0],
+                                 rf"^FROM {re.escape(repos[target])}@sha256:[0-9a-f]{{64}}$")
 
-    def test_fixed_sources_match_builders(self):
-        for target, (directory, stage) in BUILDERS.items():
-            if target in ("rom-gen4", "companion"):
-                continue
+    def test_published_bases_pin_their_upstream_image(self):
+        for target in BUILDERS:
             with self.subTest(target=target):
-                base = self.bases[target]
-                builder = stages(directory)[stage]
-                self.assertTrue(sources(base))
-                self.assertEqual(sources(base), sources(builder))
-                self.assertEqual([line for line in base if line.startswith("ADD ")],
-                                 [line for line in builder if line.startswith("ADD ") and line.endswith(" /tmp/ca.deb")])
+                self.assertRegex(self.bases[target][0], r"@sha256:[0-9a-f]{64}$")
+
+    def test_builders_leave_package_installation_to_the_base(self):
+        for directory in {directory for directory, _ in BUILDERS.values()}:
+            with self.subTest(directory=directory):
+                dockerfile = (TOOLS / directory / "Dockerfile").read_text()
+                self.assertNotRegex(dockerfile, r"\bapt(-get)?\b|\bdpkg(-deb)? +(-i|--install|--add-architecture|--extract)\b|sources\.list|snapshot\.(ubuntu|debian)")
 
     def test_live_archives_are_replaced_with_signed_noble_snapshots(self):
         self.assertEqual(sources(self.bases["rom-gen4"]), sources(self.bases["rom-dp"]))
@@ -87,11 +80,12 @@ class BuilderBaseTests(unittest.TestCase):
                 self.assertTrue(source.endswith("> /etc/apt/sources.list.d/ubuntu.sources"))
 
     def test_only_the_snapshot_ca_package_is_added_to_any_base(self):
-        ca = next(line for line in stages("bps-patch")["build"] if line.startswith("ADD "))
-        for target in BUILDERS:
+        ca, = additions(self.bases["ubuntu-snapshot"])
+        self.assertRegex(ca, r"^ADD --checksum=sha256:[0-9a-f]{64} https://snapshot\.ubuntu\.com/ubuntu/"
+                             r"\d{8}T\d{6}Z/pool/main/c/ca-certificates/ca-certificates_[^/ ]+_all\.deb /tmp/ca\.deb$")
+        for target, stage in self.bases.items():
             with self.subTest(target=target):
-                additions = [line for line in self.bases[target] if line.startswith(("COPY ", "ADD "))]
-                self.assertEqual(additions, [] if target in ("companion", "dsd") else [ca])
+                self.assertEqual(additions(stage), [] if target in ("companion", "dsd") else [ca])
 
     def test_base_labels_identify_source_and_snapshot_and_apt_retries_downloads(self):
         for target in BUILDERS:
@@ -118,4 +112,4 @@ class BuilderBaseTests(unittest.TestCase):
                     if cmd.startswith("printf "):
                         self.assertRegex(cmd, r"> /etc/apt/sources\.list(\.d/[a-z]+\.sources)?$")
                     self.assertNotRegex(cmd, r"[|;`$()<&]")
-                self.assertFalse([line for line in stage if line.split()[0] not in ("FROM", "RUN", "ADD", "ENV", "LABEL")])
+                self.assertFalse([line for line in stage if line.split()[0] not in ("FROM", "RUN", "ADD", "ARG", "ENV", "LABEL")])

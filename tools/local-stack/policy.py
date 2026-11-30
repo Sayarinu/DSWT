@@ -20,7 +20,13 @@ RELEASE_INPUTS = {"inputs": {"version": {"description": "Release version, such a
                                          "required": "true"},
                              "companion": {"description": "Attach the DS Companion (requires hardware testing and translation review)",
                                            "type": "boolean", "default": "false"}}}
-RELEASE_WRITERS = ("fetch", "publish")
+RELEASE_WRITERS = {
+    "fetch": ('python3 tools/patcher-app/release.py --repo "$GITHUB_REPOSITORY" fetch '
+              '--version "$VERSION" --output game/release'),
+    "publish": ('python3 tools/patcher-app/release.py --repo "$GITHUB_REPOSITORY" publish '
+                '--version "$VERSION" --directory game/release --companion "$COMPANION"'),
+}
+VALIDATION_BUILDERS = ("connectivity-server", "patcher-tools", "ds-companion")
 RELEASE_BUILDERS = ("patcher", "companion")
 PATCHER_RUNNERS = {"linux": "ubuntu-22.04", "macos": "macos-15", "windows": "windows-2025"}
 MAIN_ONLY = "github.repository == 'Sayarinu/DSWT' && github.ref == 'refs/heads/main'"
@@ -141,19 +147,22 @@ def publisher(data):
     review_publish_jobs(data, PUBLISHED_DIGESTS)
 
 
-def review_server_login(data):
-    """Allow the workflow token only in the server build's read-only GHCR login."""
-    require(data.get("permissions") == {"contents": "read"}, "Validation defaults to source read access")
-    for name, job in data["jobs"].items():
-        if name != "connectivity-server":
-            require("packages" not in job.get("permissions", {}), "Only the server build needs package access")
-    server = data["jobs"]["connectivity-server"]
-    require(server.get("permissions") == {"contents": "read", "packages": "read"}, "Server builds may only read source and packages")
-    login = {"env": {"GH_TOKEN": "${{ github.token }}"},
-             "run": 'echo "$GH_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin'}
-    matches = [step for step in server["steps"] if {k: v for k, v in step.items() if k != "name"} == login]
-    require(len(matches) == 1, "Server builds need one reviewed GHCR login")
-    del matches[0]["env"]["GH_TOKEN"]  # Review all remaining expressions under the contribution rules.
+def review_build_logins(data, builders):
+    require(data.get("permissions") == {"contents": "read"}, "Default to source read access")
+    jobs = data["jobs"]
+    require(set(builders) <= jobs.keys(), "Missing base image build job")
+    for name, job in jobs.items():
+        if name not in builders:
+            require("packages" not in job.get("permissions", {}), "Only base image builds need package access")
+            continue
+        require(job.get("permissions") == {"contents": "read", "packages": "read"}, "Builds may only read source and packages")
+        require(all("shell" not in scope.get("defaults", {}).get("run", {}) for scope in (data, job)),
+                "Use the runner shell for the reviewed login")
+        login = {"env": {"GH_TOKEN": "${{ github.token }}"},
+                 "run": 'echo "$GH_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin'}
+        matches = [step for step in job["steps"] if {k: v for k, v in step.items() if k != "name"} == login]
+        require(len(matches) == 1, f"{name} needs one reviewed GHCR login")
+        del matches[0]["env"]["GH_TOKEN"]  # Review all remaining expressions under the contribution rules.
 
 
 def base_publisher(data):
@@ -208,8 +217,9 @@ def releaser(data):
         require(isinstance(job, dict) and job.get("if") == "github.ref == 'refs/heads/main'", "Releases must only run from main")
         require(job.get("permissions") == {"contents": "write"}, "Release writers may only write contents")
     for name in RELEASE_BUILDERS:
-        require(isinstance(jobs[name], dict) and "permissions" not in jobs[name] and jobs[name].get("needs") == "fetch",
-                "Builds read source only and start from the verified archive")
+        require(isinstance(jobs[name], dict) and jobs[name].get("needs") == "fetch",
+                "Builds must start from the verified archive")
+    require("permissions" not in jobs["patcher"], "The patcher build reads source only")
     require(jobs["publish"].get("needs") == list(RELEASE_BUILDERS), "Publish only after every build")
     companion = jobs["companion"]
     require("if" not in companion, "Every release must build and check the companion")
@@ -229,6 +239,7 @@ def releaser(data):
     # What remains must satisfy every contribution rule, without the exceptions granted here.
     reviewed = copy.deepcopy(data)
     reviewed["on"] = "workflow_dispatch"
+    review_build_logins(reviewed, ("companion",))
     patcher = reviewed["jobs"]["patcher"]
     matrix = [{"platform": platform, "runner": runner} for platform, runner in PATCHER_RUNNERS.items()]
     require(patcher.get("strategy") == {"matrix": {"include": matrix}}
@@ -239,7 +250,8 @@ def releaser(data):
         del job["permissions"]
         for step in job.get("steps", []):
             if isinstance(step, dict) and isinstance(step.get("env"), dict) and step["env"].get("GH_TOKEN") == "${{ github.token }}":
-                require("run" in step, "Only commands may use the release token")
+                require(step.get("run") == RELEASE_WRITERS[name] and "uses" not in step,
+                        "Only the reviewed release command may use the release token")
                 del step["env"]["GH_TOKEN"]
     for runner in PATCHER_RUNNERS.values():
         patcher["runs-on"] = runner
@@ -308,7 +320,7 @@ def audit(root):
         require(len(data) <= 256 * 1024, "Workflow too large to review")
         loaded = yaml.load(data, Loader=WorkflowLoader)
         if path.name == "validate.yml":
-            review_server_login(loaded)
+            review_build_logins(loaded, VALIDATION_BUILDERS)
             # Review the composite's actions under the same restrictions as the caller.
             action = ".github/actions/build-image/action.yml"
             content = (root / action).read_bytes()

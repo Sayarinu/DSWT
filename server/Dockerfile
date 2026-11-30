@@ -4,11 +4,12 @@ COPY server .
 COPY client/core/src/wonder_trade/pokemon_codec.c /client/core/src/wonder_trade/pokemon_codec.c
 COPY client/core/include/wonder_trade/pokemon_codec.h /client/core/include/wonder_trade/pokemon_codec.h
 COPY client/core/include/wonder_trade/wire_layout.h /client/core/include/wonder_trade/wire_layout.h
-RUN --network=none cmake -S . -B /build -G Ninja -DCMAKE_BUILD_TYPE=Release -DDSWT_LINT=ON \
-    && cmake --build /build --parallel 2 \
-    && ctest --test-dir /build --output-on-failure
+RUN --network=none cmake -S . -B /build -G Ninja -DCMAKE_BUILD_TYPE=Release -DDSWT_LINT=ON
+RUN --network=none cmake --build /build --parallel 2
+RUN --network=none ctest --test-dir /build --output-on-failure
 
 FROM ghcr.io/sayarinu/dswt-server-runtime-base@sha256:26726743e7d32096c771e15aaf57be7701ab9f05cee8c2f05947ec4a3c4462b4 AS production
+LABEL org.opencontainers.image.licenses="MIT"
 COPY --from=build /build/dswt-server /usr/local/bin/dswt-server
 COPY --from=build /build/dswt-gts /usr/local/bin/dswt-gts
 COPY --from=build /build/dswt-backend /usr/local/bin/dswt-backend
@@ -18,7 +19,6 @@ COPY --from=build /build/dswt-wfc /usr/local/bin/dswt-wfc
 COPY --from=build /build/dswt-ledger /usr/local/bin/dswt-ledger
 COPY server/migrations /usr/local/share/dswt/migrations
 COPY LICENSE NOTICE /usr/share/dswt/
-LABEL org.opencontainers.image.licenses="MIT"
 USER 65532:65532
 EXPOSE 8080
 ENTRYPOINT ["/usr/local/bin/dswt-server"]
