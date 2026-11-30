@@ -23,12 +23,21 @@ LABELS = {
     **{key + "ForceGoodDamagingSlider": "Good damaging moves (%)" for key in ("pms", "mt", "tm")},
 }
 RELATIVES_BIT = 7
-TOOLS = ("Presets & seeds", "Custom names", "Batch export")
+TOOLS = ("Presets & Seeds", "Custom Names", "Batch Export")
+PAGE_LABELS = {"Pokemon Traits": "Traits", "Starters, Statics & Trades": "Starters & Trades",
+               "Moves & Movesets": "Moves", "Foe Pokemon": "Trainers", "Wild Pokemon": "Wild Encounters",
+               "TM/HMs & Tutors": "TMs & Tutors", "Misc. Tweaks": "Misc. Tweaks"}
+PAGE_COLUMNS = 4
 NAME_GROUPS = ("Trainer names", "Trainer classes", "Doubles names", "Doubles classes", "Pokémon nicknames")
 
 
 def plain(text):
     return html.unescape(re.sub(r"<[^>]*>", "", re.sub(r"<br\s*/?>", " ", text, flags=re.I))).replace("Pokemon", "Pokémon").replace("&&", "&")
+
+
+def button_label(text):
+    # Keep game abbreviations such as TMs, EXP, and ROM exactly as upstream spells them.
+    return re.sub(r"(?<![\w’'])[^\W\d_][\w’']*", lambda m: m[0][0].upper() + m[0][1:], plain(text))
 
 
 class RandomizerTab:
@@ -48,19 +57,27 @@ class RandomizerTab:
         self.name_fields = []
         self.names_dirty = False
         self.top.columnconfigure(1, weight=1)
-        self.top.rowconfigure(1, weight=1)
+        self.top.rowconfigure(2, weight=1)
 
-        heading = tk.Frame(top, bg=PALETTE["title"], padx=16, pady=10)
+        heading = tk.Frame(top, bg=PALETTE["title"], padx=10, pady=4)
         heading.grid(row=0, column=0, columnspan=2, sticky="ew")
         pixel_title(heading, "RANDOMIZER").pack(side="left")
         tk.Label(heading, text=plain(session.name), fg=PALETTE["title_text"], bg=PALETTE["title"]).pack(side="right")
         self.tabs = list(dict.fromkeys(c.tab for c in session.controls.values())) + list(TOOLS)
-        self.nav = ttk.Notebook(top, style="Sections.TNotebook")
-        self.nav.grid(row=1, column=0, columnspan=2, sticky="nsew", padx=8, pady=8)
-        for title in self.tabs:
-            self.nav.add(ttk.Frame(self.nav), text=plain(title))
-        self.panel = panel = tk.Frame(self.nav, highlightthickness=2, highlightbackground=PALETTE["border"])
-        self.nav.bind("<<NotebookTabChanged>>", lambda _: self.show_tab())
+        rail = tk.Frame(top, background=PALETTE["stripe_a"])
+        rail.grid(row=1, column=0, columnspan=2, sticky="ew", padx=4, pady=(2, 0))
+        self.page = tk.IntVar(value=0)
+        self.page_buttons = []
+        for column in range(PAGE_COLUMNS):
+            rail.columnconfigure(column, weight=1, uniform="pages")
+        for index, title in enumerate(self.tabs):
+            label = PAGE_LABELS.get(title, title)
+            button = ttk.Radiobutton(rail, text=plain(label), variable=self.page, value=index,
+                                     style="Page.Toolbutton", command=self.show_tab)
+            button.grid(row=index // PAGE_COLUMNS, column=index % PAGE_COLUMNS, sticky="ew")
+            self.page_buttons.append(button)
+        panel = tk.Frame(top, highlightthickness=2, highlightbackground=PALETTE["border"])
+        panel.grid(row=2, column=0, columnspan=2, sticky="nsew", padx=5, pady=3)
         self.canvas = tk.Canvas(panel, bg=PALETTE["fill"], highlightthickness=0, borderwidth=0)
         scroll = ttk.Scrollbar(panel, command=self.canvas.yview)
         self.canvas.configure(yscrollcommand=scroll.set)
@@ -76,16 +93,19 @@ class RandomizerTab:
                 if not self.patcher.on_patcher() and str(event.widget).startswith(str(self.form)):
                     self.canvas.yview_scroll(step or (-1 if event.delta > 0 else 1), "units")
             self.wheel_bindings.append((sequence, patcher.root.bind(sequence, wheel, add="+")))
-        footer = ttk.Frame(top, padding=(12, 6), borderwidth=2, relief="solid")
-        footer.grid(row=2, column=0, columnspan=2, sticky="ew", padx=8, pady=(0, 8))
-        footer.columnconfigure(3, weight=1)
-        ttk.Label(footer, text="Seed (optional)").grid(row=0, column=0, padx=(0, 5))
-        ttk.Entry(footer, textvariable=self.seed, width=22).grid(row=0, column=1)
-        self.log_button = ttk.Checkbutton(footer, text="Save spoiler log", variable=self.log)
-        self.log_button.grid(row=0, column=2, padx=8)
-        self.save_button = ttk.Button(footer, text="Save randomized ROM…", style="Primary.TButton", command=lambda: self.run(self.save))
-        self.save_button.grid(row=0, column=4)
-        ttk.Label(footer, textvariable=self.status, wraplength=760).grid(row=1, column=0, columnspan=5, sticky="w", pady=4)
+        footer = ttk.Frame(top, padding=(6, 3), borderwidth=2, relief="solid")
+        footer.grid(row=3, column=0, columnspan=2, sticky="ew", padx=5, pady=(0, 4))
+        footer.columnconfigure(1, weight=1)
+        ttk.Label(footer, text="Seed").grid(row=0, column=0, padx=(0, 4))
+        ttk.Entry(footer, textvariable=self.seed, width=12).grid(row=0, column=1, sticky="ew")
+        self.log_button = ttk.Checkbutton(footer, text="Save Spoiler Log", variable=self.log)
+        self.log_button.grid(row=0, column=2, padx=4)
+        self.save_button = ttk.Button(footer, text="Save Randomized ROM", style="Primary.TButton", command=lambda: self.run(self.save))
+        self.save_button.grid(row=0, column=3)
+        status = tk.Label(footer, textvariable=self.status, height=2, anchor="w", justify="left",
+                          bg=PALETTE["fill"], fg=PALETTE["text"])
+        status.grid(row=1, column=0, columnspan=4, sticky="ew")
+        status.bind("<Configure>", lambda e: status.configure(wraplength=max(1, e.width-4)))
         self.show_tab()
 
     def run(self, action):
@@ -106,21 +126,19 @@ class RandomizerTab:
         self.patcher.editor = None
 
     def show_tab(self):
-        selection = self.nav.index("current")
+        selection = self.page.get()
         if self.names_dirty:
             self.run(self.save_names)
             if self.names_dirty:
-                self.nav.select(self.tabs.index("Custom names"))
+                self.page.set(self.tabs.index("Custom Names"))
                 return
         self.name_fields.clear()
         self.widgets.clear()
         for child in self.form.winfo_children():
             child.destroy()
-        self.panel.place(in_=self.nav.nametowidget(self.nav.select()), relwidth=1, relheight=1)
-        self.panel.lift()
         tab = self.tabs[selection]
         if tab in TOOLS:
-            {"Presets & seeds": self.presets, "Custom names": self.custom_names, "Batch export": self.batch_options}[tab]()
+            {"Presets & Seeds": self.presets, "Custom Names": self.custom_names, "Batch Export": self.batch_options}[tab]()
             self.canvas.yview_moveto(0)
             return
         sections, groups = {}, {}
@@ -132,7 +150,7 @@ class RandomizerTab:
                 box.pack(fill="x", pady=(0, 8))
                 sections[c.section] = box
             box = sections[c.section]
-            label = plain(c.label or LABELS.get(c.key, c.key))
+            label = button_label(c.label or LABELS.get(c.key, c.key))
             var = tk.StringVar()
             if c.kind == "radio":
                 if c.group not in groups:
@@ -148,7 +166,7 @@ class RandomizerTab:
                 row.pack(fill="x", pady=2)
                 ttk.Label(row, text=label).pack(side="left", padx=(2, 10))
                 if c.kind == "choice":
-                    widget = ttk.Combobox(row, textvariable=var, state="readonly", values=c.choices.splitlines(), width=25)
+                    widget = ttk.Combobox(row, textvariable=var, state="readonly", values=c.choices.splitlines(), width=15)
                     widget.bind("<<ComboboxSelected>>", lambda _, key=c.key, w=widget: self.change(key, w.current()))
                 else:
                     widget = ttk.Spinbox(row, textvariable=var, from_=int(c.minimum), to=int(c.maximum), width=6,
@@ -198,9 +216,9 @@ class RandomizerTab:
         row.pack(anchor="w")
         for index in [*range(self.session.generation), RELATIVES_BIT]:
             var = tk.BooleanVar()
-            name = "Evolutionary relatives" if index == RELATIVES_BIT else f"Gen {index + 1}"
+            name = "Evolutionary Relatives" if index == RELATIVES_BIT else f"Gen {index + 1}"
             button = ttk.Checkbutton(row, text=name, variable=var, command=lambda: self.run(self.set_generations))
-            button.pack(side="left")
+            button.grid(row=index // PAGE_COLUMNS, column=index % PAGE_COLUMNS, sticky="w")
             self.limits[index] = button, var
 
     def set_generations(self):
@@ -216,21 +234,29 @@ class RandomizerTab:
         return box
 
     def custom_names(self):
-        box = self.tool_section("Custom names")
-        tabs = ttk.Notebook(box)
-        tabs.pack(fill="both", expand=True)
-        for label, names in zip(NAME_GROUPS, self.session.request("names")["names"]):
-            field = tk.Text(tabs, width=30, height=14, wrap="none", relief="flat", background=PALETTE["fill"])
-            field.insert("1.0", names)
+        box = self.tool_section("Custom Names")
+        names = self.session.request("names")["names"]
+        kind = ttk.Combobox(box, state="readonly", values=[button_label(label) for label in NAME_GROUPS])
+        kind.pack(anchor="w")
+        kind.current(0)
+        for items in names:
+            field = tk.Text(box, width=20, height=5, wrap="word", relief="solid", borderwidth=1, background=PALETTE["fill"])
+            field.insert("1.0", items)
             field.edit_modified(False)
             def changed(_event, field=field):
                 if field.edit_modified():
                     self.names_dirty = True
                     field.edit_modified(False)
             field.bind("<<Modified>>", changed)
-            tabs.add(field, text=label)
             self.name_fields.append(field)
-        ttk.Button(box, text="Save names", command=lambda: self.run(self.save_names)).pack(anchor="w", pady=4)
+        save = ttk.Button(box, text="Save Names", command=lambda: self.run(self.save_names))
+        save.pack(anchor="w", pady=4)
+        def list_changed(_event=None):
+            for field in self.name_fields:
+                field.pack_forget()
+            self.name_fields[kind.current()].pack(fill="x", before=save, pady=3)
+        kind.bind("<<ComboboxSelected>>", list_changed)
+        list_changed()
 
     def save_names(self):
         self.session.request("setNames", *(field.get("1.0", "end-1c") for field in self.name_fields))
@@ -238,11 +264,11 @@ class RandomizerTab:
         self.status.set("Custom names saved.")
 
     def presets(self):
-        box = self.tool_section("Settings files")
-        for label, load, preset in (("Load settings or seed preset…", True, False),
-                                    ("Save settings…", False, False), ("Save seed preset…", False, True)):
+        box = self.tool_section("Settings Files")
+        for label, load, preset in (("Load Settings or Seed Preset", True, False),
+                                    ("Save Settings", False, False), ("Save Seed Preset", False, True)):
             ttk.Button(box, text=label, command=lambda l=load, p=preset: self.run(lambda: self.file(l, p))).pack(anchor="w", pady=2)
-        box = self.tool_section("Settings string")
+        box = self.tool_section("Settings String")
         field = tk.Text(box, height=4, width=35, wrap="char", background=PALETTE["fill"])
         field.pack(fill="x")
         field.insert("1.0", self.session.request("string")["string"][0])
@@ -251,16 +277,16 @@ class RandomizerTab:
             self.status.set("Settings string applied.")
             self.show_tab()
             self.refresh()
-        ttk.Button(box, text="Apply string", command=lambda: self.run(apply)).pack(anchor="w", pady=4)
+        ttk.Button(box, text="Apply String", command=lambda: self.run(apply)).pack(anchor="w", pady=4)
 
     def batch_options(self):
-        box = self.tool_section("Batch export")
+        box = self.tool_section("Batch Export")
         for label, variable in (("Number of ROMs", self.batch_count), ("First file number", self.batch_start)):
             row = ttk.Frame(box)
             row.pack(anchor="w", pady=3)
             ttk.Label(row, text=label, width=18).pack(side="left")
             ttk.Entry(row, textvariable=variable, width=9).pack(side="left")
-        ttk.Button(box, text="Choose filename and export…", command=lambda: self.run(lambda: self.save(batch=True))).pack(anchor="w", pady=6)
+        ttk.Button(box, text="Choose Filename and Export", command=lambda: self.run(lambda: self.save(batch=True))).pack(anchor="w", pady=6)
 
     def get_seed(self):
         value = self.seed.get().strip()
@@ -298,7 +324,7 @@ class RandomizerTab:
             count, start = int(self.batch_count.get()), int(self.batch_start.get())
             if count < 1 or start < 0:
                 raise ValueError("Enter a positive ROM count and a nonnegative first file number.")
-        path = filedialog.asksaveasfilename(parent=self.top, title="Choose batch filename prefix" if batch else "Save randomized ROM",
+        path = filedialog.asksaveasfilename(parent=self.top, title="Choose batch filename prefix" if batch else "Save Randomized ROM",
                                             initialdir=str(Path(self.patcher.rom).parent), initialfile=Path(self.patcher.rom).stem + "-randomized.nds",
                                             defaultextension=".nds", confirmoverwrite=False, filetypes=[("Nintendo DS ROM", "*.nds")])
         if not path:
@@ -307,9 +333,8 @@ class RandomizerTab:
         log = self.log.get()
         self.busy = True
         self.top.configure(cursor="watch")
-        for index in range(len(self.tabs)):
-            if index != self.nav.index("current"):
-                self.nav.tab(index, state="disabled")
+        for button in self.page_buttons:
+            button.state(["disabled"])
         self.save_button.state(["disabled"])
         self.status.set(f"Saving {count} ROMs…" if batch else "Saving randomized ROM…")
         def export():
@@ -326,8 +351,8 @@ class RandomizerTab:
             return output, check
         def finished(result, error):
             self.top.configure(cursor="")
-            for index in range(len(self.tabs)):
-                self.nav.tab(index, state="normal")
+            for button in self.page_buttons:
+                button.state(["!disabled"])
             self.save_button.state(["!disabled"])
             self.busy = False
             self.refresh()

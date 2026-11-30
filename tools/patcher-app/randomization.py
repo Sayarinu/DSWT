@@ -9,8 +9,8 @@ import zipfile
 import bps
 import bundle
 
-OPTIONS = {"Starters": "starters", "Trainers": "trainers", "Wild encounters": "wild",
-           "Static encounters": "static", "Trade evolutions": "evolutions"}
+OPTIONS = {"Starters": "starters", "Trainers": "trainers", "Wild Encounters": "wild",
+           "Static Encounters": "static", "Trade Evolutions": "evolutions"}
 
 
 def supported(jar, entry):

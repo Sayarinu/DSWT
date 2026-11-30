@@ -91,22 +91,22 @@ class WindowTests(unittest.TestCase):
             def runTest(inner):
                 window = dswt_patcher.Window(inner.bundle)
                 window.root.update()
-                self.assertLessEqual(window.scale, 2)
+                self.assertEqual((window.root.winfo_width(), window.root.winfo_height()), (1000, 800))
                 self.assertEqual(len(window.pages), 1, "the opening message fits one box")
                 window.move(1)
-                self.assertEqual(window.ITEMS[window.selected], "SAVE PATCHED ROM")
+                self.assertEqual(window.ITEMS[window.selected], "Save Patched ROM")
                 window.press_a()
                 self.assertIn("Choose a ROM first", window.message)
                 window.press_b()
-                self.assertEqual(window.ITEMS[window.selected], "EXIT")
+                self.assertEqual(window.ITEMS[window.selected], "Exit")
                 window.entry = window.manifest["entries"][0]
                 from unittest.mock import patch
                 with patch("randomization.supported", return_value=True):
-                    window.selected = window.ITEMS.index("QUICK SETTINGS")
+                    window.selected = window.ITEMS.index("Quick Settings")
                     window.press_a()
-                x = (window.MENU[0] + 18) * window.scale
+                x = round(window.origin[0] + (window.MENU[0] + 18) * window.scale)
                 for index, item in enumerate(window.items[:-1]):
-                    y = (window.MENU[1] + 10 + index * window.ROW_HEIGHT) * window.scale
+                    y = round(window.origin[1] + (window.MENU[1] + 10 + index * window.ROW_HEIGHT) * window.scale)
                     self.assertEqual(window.item_at(x, y), index)
                     window.canvas.event_generate("<Button-1>", x=x, y=y)
                     self.assertIn(dswt_patcher.randomization.OPTIONS[item], window.options)
@@ -115,9 +115,10 @@ class WindowTests(unittest.TestCase):
                 window.root.update()
                 window.root.event_generate("<Escape>")
                 self.assertFalse(window.settings_open)
-                self.assertEqual(window.items[window.selected], "SAVE PATCHED ROM")
+                self.assertEqual(window.items[window.selected], "Save Patched ROM")
                 window.root.destroy()
-        result = unittest.TextTestRunner(stream=open(os.devnull, "w")).run(Case())
+        with open(os.devnull, "w") as stream:
+            result = unittest.TextTestRunner(stream=stream).run(Case())
         self.assertTrue(result.wasSuccessful(), result.errors + result.failures)
 
 

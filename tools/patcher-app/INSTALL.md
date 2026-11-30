@@ -28,10 +28,10 @@ https://github.com/Sayarinu/DSWT/wiki.
 2. Choose your cartridge dump or an unrandomized Wonder Trade ROM from the matching release.
 3. For a randomized game, install Java 11 or later and choose **Randomizer**. The
    launcher opens the **Randomizer** tab for your verified Wonder Trade game. Choose a category,
-   pick your settings, then select **Save randomized ROM**. Use **Presets & seeds** to share settings.
+   pick your settings, then select **Save Randomized ROM**. Use **Presets & Seeds** to share settings.
    Custom names and batch exports have their own pages. Switching to **Patcher** keeps your settings.
-4. For a patch-only copy, choose **Save patched ROM** in the patcher. **Quick
-   settings** lets you add randomized starters, trainers, wild encounters,
+4. For a patch-only copy, choose **Save Patched ROM** in the patcher. **Quick
+   Settings** lets you add randomized starters, trainers, wild encounters,
    static encounters or trade evolutions to this save. A plus marks each selection.
 5. Check the saved filename. A used name gets a number, such as
    `Platinum (1).nds`. Give the save file the matching name before opening
