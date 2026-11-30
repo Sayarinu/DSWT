@@ -106,14 +106,20 @@ def r2_credentials(account, token):
 
 def terraform(arguments):
     """Run Terraform in deploy/terraform with credentials from the ignored .env, never on a command line."""
-    account, token, hetzner = local_secret("R2_ACCOUNT_ID"), local_secret("DSWT_TERRAFORM_KEY"), local_secret("HETZNER_API_TOKEN")
-    cidrs = local_secret("DSWT_ADMIN_CIDRS")
-    if not (account and token and hetzner and cidrs):
-        raise ValueError("Set R2_ACCOUNT_ID, DSWT_TERRAFORM_KEY, HETZNER_API_TOKEN and DSWT_ADMIN_CIDRS in the ignored .env")
-    key_id, secret = r2_credentials(account, token)
-    environment = dict(os.environ, HCLOUD_TOKEN=hetzner, AWS_ACCESS_KEY_ID=key_id, AWS_SECRET_ACCESS_KEY=secret,
-                       AWS_ENDPOINT_URL_S3=f"https://{account}.r2.cloudflarestorage.com",
-                       TF_VAR_admin_cidrs=json.dumps(cidrs.split(",")))
+    def required(name):
+        value = local_secret(name)
+        if not value:
+            raise ValueError(f"Set {name} in the ignored .env")
+        return value
+
+    account = required("R2_ACCOUNT_ID")
+    token = required("DSWT_TERRAFORM_KEY")
+    environment = dict(os.environ, HCLOUD_TOKEN=required("HETZNER_API_TOKEN"),
+                       TF_VAR_server_type=required("DSWT_SERVER_TYPE"),
+                       TF_VAR_location=required("DSWT_SERVER_LOCATION"),
+                       TF_VAR_image=required("DSWT_SERVER_IMAGE"),
+                       AWS_ENDPOINT_URL_S3=f"https://{account}.r2.cloudflarestorage.com")
+    environment["AWS_ACCESS_KEY_ID"], environment["AWS_SECRET_ACCESS_KEY"] = r2_credentials(account, token)
     return subprocess.run(["terraform", f"-chdir={ROOT}/deploy/terraform", *arguments], env=environment, check=False).returncode
 
 

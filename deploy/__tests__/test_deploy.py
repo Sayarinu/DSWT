@@ -73,6 +73,40 @@ class DeployTests(unittest.TestCase):
         target.run = mock.Mock(side_effect=run)
         return target
 
+    def write_terraform_env(self, omit=None):
+        settings = {
+            "R2_ACCOUNT_ID": "test-account",
+            "DSWT_TERRAFORM_KEY": "test-key",
+            "HETZNER_API_TOKEN": "test-token",
+            "DSWT_SERVER_TYPE": "test-size",
+            "DSWT_SERVER_LOCATION": "test-location",
+            "DSWT_SERVER_IMAGE": "test-image",
+        }
+        (self.local.parents[1] / ".env").write_text("".join(
+            f"{key}={value}\n" for key, value in settings.items() if key != omit))
+
+    def test_terraform_passes_server_settings_in_the_environment(self):
+        self.write_terraform_env()
+        with mock.patch.dict(os.environ, {}, clear=True), \
+                mock.patch.object(dswt, "r2_credentials", return_value=("key", "secret")), \
+                mock.patch.object(dswt.subprocess, "run") as run:
+            dswt.terraform(["plan"])
+        self.assertEqual(run.call_args.args[0], ["terraform", f"-chdir={ROOT}/deploy/terraform", "plan"])
+        environment = run.call_args.kwargs["env"]
+        self.assertEqual(environment["TF_VAR_server_type"], "test-size")
+        self.assertEqual(environment["TF_VAR_location"], "test-location")
+        self.assertEqual(environment["TF_VAR_image"], "test-image")
+
+    def test_terraform_names_each_missing_server_setting_before_requesting_credentials(self):
+        for key in ("DSWT_SERVER_TYPE", "DSWT_SERVER_LOCATION", "DSWT_SERVER_IMAGE"):
+            with self.subTest(key=key), mock.patch.object(dswt, "r2_credentials") as credentials, \
+                    mock.patch.object(dswt.subprocess, "run") as run:
+                self.write_terraform_env(omit=key)
+                with self.assertRaisesRegex(ValueError, rf"Set {key} in the ignored \.env"):
+                    dswt.terraform(["plan"])
+                credentials.assert_not_called()
+                run.assert_not_called()
+
     def test_gts_key_survives_deploy_and_is_private(self):
         remote = self.local / "remote"
         (remote / "secrets").mkdir(parents=True)

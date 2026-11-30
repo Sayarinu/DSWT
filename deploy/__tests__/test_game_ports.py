@@ -62,7 +62,6 @@ class GamePortDeploymentTests(unittest.TestCase):
                           json.loads(fields["port"]), fields["source_ips"]))
         ipv4 = '["0.0.0.0/0"]'
         self.assertCountEqual(rules, [
-            ("in", "tcp", "22", "var.admin_cidrs"),
             ("in", "tcp", "443", '["0.0.0.0/0", "::/0"]'),
             ("in", "tcp", "80", ipv4),
             ("in", "tcp", "29900", ipv4),
@@ -71,3 +70,19 @@ class GamePortDeploymentTests(unittest.TestCase):
             ("in", "tcp", "28910", ipv4),
             ("in", "udp", "27901", ipv4),
         ])
+
+    def test_public_terraform_omits_private_settings_resource_ids_and_ssh(self):
+        source = "\n".join(path.read_text() for path in (COMPOSE.parent / "terraform").glob("*.tf"))
+        for setting in ("server_type", "location", "image"):
+            with self.subTest(setting=setting):
+                variable = re.search(rf'\bvariable\s+"{setting}"\s*\{{([^}}]*)\}}', source)
+                self.assertIsNotNone(variable)
+                self.assertNotRegex(variable[1], r"\bdefault\s*=")
+                self.assertRegex(variable[1], r"\bsensitive\s*=\s*true\b")
+                values = re.findall(rf"\b{setting}\s*=\s*(\S+)", source)
+                self.assertCountEqual(values, [f"var.{setting}"] * (3 if setting == "location" else 1))
+        self.assertNotRegex(source, r"\bimport\s*\{")
+        self.assertNotRegex(source, r"\bprimary_ip-\d+|\b\d{6,}\b")
+        for value in re.findall(r"\b(?:id|\w+_ids?|ipv4|ipv6|ssh_keys)\s*=\s*(\[[^\]]*\]|\S+)", source):
+            self.assertNotRegex(value, r"\b\d+\b")
+        self.assertNotRegex(source, r'\bport\s*=\s*"?22\b')
