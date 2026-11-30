@@ -25,7 +25,7 @@ ROOT = Path(__file__).resolve().parent.parent
 LOCAL = Path(subprocess.check_output(["git", "-C", str(ROOT), "rev-parse", "--path-format=absolute", "--git-common-dir"],
                                      text=True).strip()).parent / "game/dswt-production"  # Survives worktree removal.
 REGISTRY = "ghcr.io/sayarinu"
-IMAGES = {"dswt-server": ("server/Dockerfile", "--target", "production"), "dswt-validator": ("validator/Dockerfile",)}
+IMAGES = {"dswt-server": ("server/Dockerfile", "--platform", "linux/amd64", "--target", "production"), "dswt-validator": ("validator/Dockerfile",)}
 REMOTE = "/opt/dswt"
 REMOTE_USER = "dswt"
 ADMIN = "dswt_admin"

@@ -72,8 +72,8 @@ DSWT_FLIPS_PROVENANCE="$(ls "$PWD"/game/tools/flips-v198-*/provenance.json)" \
   python3 -m unittest discover -s tools/bps-patch/__tests__
 python3 -m unittest discover -s tools/patcher-app/__tests__
 
-# Build and test connectivity server
-docker build -f server/Dockerfile -t dswt-server .
+# Build and test connectivity server (first run docker login ghcr.io with a read:packages token)
+docker build --platform linux/amd64 -f server/Dockerfile -t dswt-server .
 
 # Test bounded TLS transport (client host/native tests)
 tls_source="$(python3 scripts/prepare/prepare-tls.py)"
