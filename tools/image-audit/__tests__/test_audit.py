@@ -21,6 +21,7 @@ class ContextTests(unittest.TestCase):
         self.addCleanup(self.temp.cleanup)
         self.root = Path(self.temp.name).resolve()
         self.tracked = {"LICENSE", "NOTICE", "server/Dockerfile", "server/Dockerfile.dockerignore", "server/src/main.cpp"}
+        self.tracked.update(audit.SERVER_CODEC_INPUTS)
         for name in self.tracked:
             path = self.root / name
             path.parent.mkdir(parents=True, exist_ok=True)

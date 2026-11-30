@@ -12,6 +12,7 @@
 
 namespace dswt::server::detail {
 namespace {
+constexpr unsigned kPartySize = 6, kMaxLevel = 100;
 constexpr int kRandomIdentifierAttempts = 8;
 } // namespace
 
@@ -30,6 +31,42 @@ bool CanonicalShape(std::string_view bytes) {
   unsigned sum = 0;
   for (std::size_t offset = wire::kPk4Blocks; offset < bytes.size(); offset += 2) sum += word(offset);
   return (sum & UINT16_MAX) == static_cast<unsigned>(word(wire::kPk4Checksum));
+}
+
+bool FriendCode(std::string_view code) {
+  return code.size() == wire::kFriendCodeSize && code.find_first_not_of("0123456789abcdef") == code.npos;
+}
+
+bool FriendWrites(v1::FriendAction action) {
+  return action != v1::FRIEND_INSPECT && action != v1::FRIEND_RECOVER;
+}
+
+bool FriendShape(const v1::FriendRequest &r) {
+  const auto action = r.action();
+  const bool no_code = action == v1::FRIEND_CREATE || action == v1::FRIEND_RECOVER;
+  if (action < v1::FRIEND_CREATE || action > v1::FRIEND_RECOVER ||
+      (no_code ? !r.code().empty() : !FriendCode(r.code())) ||
+      FriendWrites(action) != (r.context().counter() != 0) || r.context().counter() == UINT64_MAX) return false;
+  if (r.trainer().size() != ((action == v1::FRIEND_CREATE || action == v1::FRIEND_JOIN) ? wire::kFriendTrainerSize : 0)) return false;
+  if (action == v1::FRIEND_OFFER)
+    return !r.allow_custom() && r.slot() < kPartySize && r.level() && r.level() <= kMaxLevel && CanonicalShape(r.preview());
+  return r.preview().empty() && !r.slot() && !r.level() &&
+      (!r.allow_custom() || action == v1::FRIEND_CREATE || action == v1::FRIEND_JOIN);
+}
+
+bool FriendViewShape(std::string_view view, const v1::FriendRequest &request) {
+  if (view.size() != wire::kFriendViewSize) return false;
+  if (view.find_first_not_of('\0') == view.npos)
+    return request.action() == v1::FRIEND_CANCEL || request.action() == v1::FRIEND_RECOVER;
+  const auto code = view.substr(0, wire::kFriendCodeSize);
+  enum Field { Paired = wire::kFriendCodeSize, Slot, Level, Mode, Pokemon };
+  const auto slot = static_cast<unsigned char>(view[Slot]), level = static_cast<unsigned char>(view[Level]);
+  const auto peer = view.substr(Pokemon, wire::kPk4Size);
+  return request.action() != v1::FRIEND_CANCEL && FriendCode(code) && (request.code().empty() || request.code() == code)
+      && static_cast<unsigned char>(view[Paired]) <= 1 && static_cast<unsigned char>(view[Mode]) <= 1
+      && (view[Paired] || view.substr(Pokemon + wire::kPk4Size).find_first_not_of('\0') == view.npos)
+      && slot <= kPartySize && level <= kMaxLevel && (!slot || view[Paired])
+      && (level ? view[Paired] && CanonicalShape(peer) : peer.find_first_not_of('\0') == peer.npos);
 }
 
 std::string HexBytes(std::string_view bytes) {

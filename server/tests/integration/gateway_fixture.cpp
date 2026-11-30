@@ -28,7 +28,7 @@ void Mark(const char *message) {
 class TestTrades final : public v1::WonderTrade::Service {
 public:
   explicit TestTrades(std::shared_ptr<detail::ServiceAdmission> admission, std::string release)
-      : trades("", [release = std::move(release)](const auto &data, auto) {
+      : trades("", [release](const auto &data, auto) {
           if (data[8] == 2) {
             Mark("TEST_VALIDATION_STARTED");
             std::this_thread::sleep_for(std::chrono::milliseconds(350));
@@ -45,9 +45,18 @@ public:
           if (data[8] == kCustomFixtureSpecies)
             return LegalityDecision{LegalityVerdict::Custom, {"ILLEGAL_ENCOUNTER"}, kGenIVDestinations};
           return LegalityDecision{LegalityVerdict::Legal, {}, kGenIVDestinations};
-        }, [](auto) { return true; }, std::move(admission)) {}
+        }, [](auto) { return true; }, std::move(admission), [release](const auto &data, auto) {
+          if (std::filesystem::exists(release + ".busy")) return LegalityDecision{LegalityVerdict::Busy, {}};
+          if (data[8] == 3) return LegalityDecision{LegalityVerdict::Illegal, {"EGG_NOT_ALLOWED"}};
+          if (data[8] == kCustomFixtureSpecies) return LegalityDecision{LegalityVerdict::Custom, {}, kGenIVDestinations};
+          if (data[8] == 8) return LegalityDecision{LegalityVerdict::Legal, {}, kDestinationDP};
+          return LegalityDecision{LegalityVerdict::Legal, {}, kGenIVDestinations};
+        }) {}
   TradeService trades;
 
+  grpc::Status Friend(grpc::ServerContext *context, const v1::FriendRequest *request, v1::FriendReply *reply) override {
+    return trades.Friend(context, request, reply);
+  }
   grpc::Status Submit(grpc::ServerContext *context, const v1::SubmitRequest *request, v1::MutationReply *reply) override {
     return trades.Submit(context, request, reply);
   }

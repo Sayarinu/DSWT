@@ -70,8 +70,9 @@ void RunServer(const ServerConfig &config) {
   auto trade_channel = config.trade_target ? Channel(*config.trade_target) : nullptr;
   asio::thread_pool submissions(config.submission_workers), recovery(kRecoveryWorkers);
   asio::io_context io;
+  auto handler = std::make_shared<HttpRequestHandler>(std::move(channel), std::move(trade_channel));
   auto services = std::make_shared<HttpServices>(
-      std::make_shared<HttpRequestHandler>(std::move(channel), std::move(trade_channel)), submissions, recovery, std::move(tls),
+      [handler](const auto &request, auto &context, bool secure, const auto &) { return handler->Handle(request, context, secure); }, submissions, recovery, std::move(tls),
       config.submission_workers, config.enrollments_per_hour, config.enrollments_per_network);
   asio::signal_set signals(io, SIGINT, SIGTERM);
   signals.async_wait([&](boost::system::error_code, int) { io.stop(); });

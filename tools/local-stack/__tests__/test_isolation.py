@@ -415,6 +415,8 @@ class RuntimeTests(unittest.TestCase):
         config = self.compose()
         self.assertEqual(isolation.compose_evidence(self.local, config)["status"], "pass")
         for change in (lambda d: d["services"]["gateway"]["ports"][0].update(host_ip="0.0.0.0"),
+                       lambda d: d["services"]["gateway"]["ports"].append(
+                           {"host_ip": "0.0.0.0", "published": "80", "target": 8081}),
                        lambda d: d["services"]["database"].update(network_mode="host"),
                        lambda d: d["services"]["backend"].update(network_mode="bridge"),
                        lambda d: d["services"]["gateway"]["volumes"][0].update(source="/var/run/docker.sock"),
@@ -510,7 +512,7 @@ class ProductionTests(unittest.TestCase):
         stream = io.BytesIO()
         with tarfile.open(fileobj=stream, mode="w") as archive:
             for name in ("usr/local/bin/dswt-server", "usr/local/bin/dswt-backend", "usr/local/bin/dswt-matcher",
-                         "usr/local/bin/dswt-ledger",
+                         "usr/local/bin/dswt-ledger", "usr/local/bin/dswt-gts", "usr/local/bin/dswt-wfc", "usr/local/bin/dswt-match",
                          "usr/share/dswt/LICENSE", "usr/share/dswt/NOTICE", extra):
                 if name and name != omit:
                     info = tarfile.TarInfo(name)

@@ -559,7 +559,14 @@ static void WriteSave(const char *relative, unsigned count)
     for (i = 0; i < count; ++i) specs[i] = FxDefault(i);
     FxBuild(&saveBytes, specs, count);
     for (i = 0; i < 2; ++i) {
-        FreshGeneral(FxGeneral(&saveBytes, i));
+        unsigned char *general = FxGeneral(&saveBytes, i);
+        FreshGeneral(general);
+        /* Distinct names and public IDs in the two retail copies. Fill the
+         * terminator and secret ID as sentinels for the wire privacy bound. */
+        for (unsigned j = 0; j < 7; ++j) FxPut16(general + 0x68 + 2*j, 0x012b + j + i);
+        FxPut16(general + 0x76, 0x7890);
+        FxPut16(general + 0x78, 1000 + i);
+        FxPut16(general + 0x7a, 0xabcd);
         FxSeal(&saveBytes, i, 0, 10 + i, 20 + i);
     }
     WriteFile(relative, saveBytes.bytes, sizeof(saveBytes.bytes));
@@ -676,6 +683,13 @@ static void Visit(int slot, int collect, int cancel)
     Pump();
 }
 
+static void StageFriend(unsigned action, int slot)
+{
+    model->friendTrade(model->context, action, model->room.code, slot);
+    Pump();
+    assert(model->net == CP_UI_NET_RESPONSE && !model->error);
+}
+
 static void CloseSession(void)
 {
     model->ops->close(model->context);
@@ -783,6 +797,12 @@ static void OfferStatusCancelCollect(void)
     ReadFile("roms/nds/saves/Platinum.sav", live, sizeof(live));
     assert(memcmp(backup, live, sizeof(live)) == 0);
     puts("PASS model: first visit provisions, enrolls and backs up before any edit; retail unchanged");
+
+    StageFriend(WT_FRIEND_RECOVER, -1);
+    StageFriend(WT_FRIEND_CREATE, -1);
+    for (unsigned i = 0; i < 7; ++i) assert(FsGet(server.offeredTrainer + 2*i, 2) == 0x012c + i);
+    assert(FsGet(server.offeredTrainer + 14, 2) == 1001);
+    StageFriend(WT_FRIEND_CANCEL, -1);
 
     /* Offer slot 1: deposited, submitted, queued; the party shows it gone. */
     Visit(1, 0, 0);
@@ -1825,6 +1845,13 @@ static void WhiteMovesBetweenConsoles(void)
     free(rom.data);
     Path(cardRomPath, sizeof(cardRomPath), "physical-white.rom");
     WriteBlackSave("slot1.bin", 3, 0);
+    unsigned char *trainer = Fx5Block(&gen5Save, 0, FX5_TRAINER);
+    const unsigned char name[] = {'H',0,'I',0,255,255,'x',0};
+    memcpy(trainer + 4, name, sizeof(name));
+    trainer[0x14] = 0x34;
+    trainer[0x15] = 0x12;
+    trainer[0x16] = 0xff; /* Adjacent secret ID stays in the save. */
+    Fx5SealBoth(&gen5Save, 40);
     SimInsert(SIM_MX25L4005, true);
     memcpy(sim.memory, gen5Save.bytes, CP_SAVE_SIZE);
     memset(&server, 0, sizeof(server));
@@ -1836,7 +1863,14 @@ static void WhiteMovesBetweenConsoles(void)
     assert(model->saves[0].writableCard && model->partyCount == 3 && model->gameVersion == CP_VERSION_WHITE);
     Connect();
     Visit(-1, 0, 0);
-    Visit(1, 0, 0);
+    StageFriend(WT_FRIEND_RECOVER, -1);
+    StageFriend(WT_FRIEND_CREATE, -1);
+    const unsigned char expected[WT_WIRE_FRIEND_TRAINER_SIZE] = {'H',0,'I',0,[14]=0x34,[15]=0x12};
+    assert(!memcmp(server.offeredTrainer, expected, sizeof(expected)));
+    StageFriend(WT_FRIEND_OFFER, 1);
+    assert(model->tradePhase == WT_JOURNAL_IDLE && model->partyCount == 3 && model->room.slot == 2);
+    assert(model->room.level && model->received.species == model->party[1].species);
+    StageFriend(CP_FRIEND_CONFIRM, 1);
     assert(model->tradePhase == WT_JOURNAL_QUEUED && model->partyCount == 2 && model->canLeave);
     unsigned enroll = server.requests[WT_OP_ENROLL], submit = server.requests[WT_OP_SUBMIT];
     assert(enroll && submit == 1 && sim.modifies);

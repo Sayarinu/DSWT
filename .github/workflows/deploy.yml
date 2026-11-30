@@ -11,6 +11,9 @@ on:
     # What the images, the synced server files or the deploy itself are made of.
     paths:
       - server/**
+      - client/core/src/wonder_trade/pokemon_codec.c
+      - client/core/include/wonder_trade/pokemon_codec.h
+      - client/core/include/wonder_trade/wire_layout.h
       - validator/**
       - LICENSE
       - NOTICE

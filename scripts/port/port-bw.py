@@ -19,7 +19,7 @@ import sys
 import tempfile
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from retail_port import bw  # noqa: E402
+from retail_port import bw, wfc, wfc_profile  # noqa: E402
 
 ROOT = bw.ROOT
 
@@ -54,8 +54,15 @@ def main(argv=None):
     try:
         work = args.work or ROOT / "game/retail-port" / args.game
         target = bw.Target(args.game, args.rom, args.workspace, args.tls, args.profile, args.msl, work)
+        profile = wfc_profile.configuration(connection_header=args.profile)
         rom = target.build()
-        write_new(args.output, rom)
+        # The linker's aliases supply the addresses for this exact Black or White build.
+        suffix = "_white" if args.game == "white" else ""
+        arm9 = bw.elf.Elf((args.workspace / f"build/gamelink_data/arm9_main{suffix}/ov.elf").read_bytes())
+        symbols = {s["name"]: s["value"] for s in arm9.symbols if s["name"] in wfc.DIGEST_SYMBOLS}
+        if set(symbols) != set(wfc.DIGEST_SYMBOLS):
+            raise ValueError("Missing overlay digest symbols in the aletheia link")
+        write_new(args.output, wfc.configure(rom, profile, symbols))
     except (OSError, ValueError, RuntimeError) as error:
         parser.exit(1, f"Port failed; no ROM was written: {error}\n")
     print(f"Wrote {args.output} ({target.variant['game']} {target.variant['name']})")

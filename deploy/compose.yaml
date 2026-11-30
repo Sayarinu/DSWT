@@ -1,5 +1,5 @@
-# DSWT production stack. Only HTTPS is public; Grafana is on loopback for an SSH
-# tunnel. Run through deploy/dswt.py, which prepares the database and archive.
+# DSWT production stack. WFC serves HTTP and Wonder Trade serves HTTPS.
+# Grafana uses a loopback SSH tunnel. Run through deploy/dswt.py, which prepares the database and archive.
 x-logging: &logging
   driver: json-file
   options: {max-size: 10m, max-file: "3"}
@@ -34,8 +34,15 @@ services:
     <<: *hardened
     image: registry.k8s.io/pause:3.10@sha256:ee6521f290b2168b6e0935a181d4cff9be1ac3f505666ef0e3c98fae8199917a
     ports:
-      # IPv4 only, like the ROM. docker-proxy would hide IPv6 clients' addresses behind one budget.
+      # With Docker's default settings, iptables DNAT preserves external IPv4 clients' source IP and port.
+      # Bind IPv4 only because docker-proxy would hide IPv6 clients' addresses from the game services.
+      - 0.0.0.0:80:8081
       - 0.0.0.0:443:8443
+      - 0.0.0.0:29900:29900/tcp
+      - 0.0.0.0:29901:29901/tcp
+      - 0.0.0.0:27900:27900/udp
+      - 0.0.0.0:28910:28910/tcp
+      - 0.0.0.0:27901:27901/udp
       - 127.0.0.1:3000:3000
 
   database:
@@ -136,11 +143,49 @@ services:
     volumes:
       - {type: bind, source: ./tls, target: /tls, read_only: true}
 
+  # Only trusted services share this loopback interface. WFC sets X-DSWT-Peer
+  # from its socket or trusted PROXY listener; this GTS port is never published.
+  gts:
+    <<: [*server, *private-network]
+    entrypoint: [/usr/local/bin/dswt-gts]
+    environment:
+      WT_GTS_PORT: &gts-port "8082"
+      WT_WFC_DOMAIN: ${WT_WFC_DOMAIN:-dswt.sayarin.xyz}
+      WT_GTS_CHALLENGE_KEY: ${WT_GTS_CHALLENGE_KEY:-}
+      WT_TRADE_TARGET: 127.0.0.1:50053
+      WT_METRICS_PORT: "9097"
+
+  wfc:
+    <<: [*server, *private-network]
+    depends_on:
+      netns: {condition: service_started}
+      database: {condition: service_healthy}
+    entrypoint: [/usr/local/bin/dswt-wfc]
+    environment:
+      <<: *database-client
+      DSWT_DATABASE_URL: host=/run/dswt-database port=5432 dbname=dswt user=dswt_service
+      WT_WFC_ADDRESS: 0.0.0.0
+      WT_WFC_HTTP_ADDRESS: 0.0.0.0
+      WT_WFC_DOMAIN: ${WT_WFC_DOMAIN:-dswt.sayarin.xyz}
+      WT_WFC_NAS_PORT: "8081"
+      WT_WFC_GP_PORT: "29900"
+      WT_WFC_GPSP_PORT: "29901"
+      WT_GTS_PORT: *gts-port
+      WT_METRICS_PORT: "9094"
+    volumes: [socket:/run/dswt-database]
+
+  match:
+    <<: [*server, *private-network]
+    entrypoint: [/usr/local/bin/dswt-match]
+    environment:
+      WT_MATCH_ADDRESS: 0.0.0.0
+      WT_METRICS_PORT: "9149"
+
   validator:
     <<: [*hardened, *private-network]
     image: dswt-validator:${DSWT_VERSION}
     environment:
-      WT_VALIDATOR_WORKERS: "2"
+      WT_VALIDATOR_WORKERS: &validator-workers "2"
     tmpfs: ["/tmp:rw,noexec,nosuid,nodev,size=64m"]
     mem_limit: 512m
     pids_limit: 128
@@ -158,6 +203,7 @@ services:
       DSWT_DATABASE_URL: host=/run/dswt-database port=5432 dbname=dswt user=dswt_service
       WT_LEGALITY_POLICY: pkhex-26.08.26-74b88906-dswt6
       WT_METRICS_PORT: "9092"
+      WT_VALIDATOR_WORKERS: *validator-workers
       WT_SUBMISSION_WORKERS: "4"
     volumes: [socket:/run/dswt-database]
 

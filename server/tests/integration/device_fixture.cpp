@@ -54,9 +54,10 @@ int Check() {
   using namespace dswt::server;
   detail::Database database(kDatabase);
   database.Execute("SELECT save_id FROM dswt.save_identities LIMIT 1");
-  LegalityClient legality("127.0.0.1:50052", "pkhex-26.08.26-74b88906-dswt6");
+  LegalityClient legality("127.0.0.1:50052", "pkhex-26.08.26-74b88906-dswt6",
+                          kMaximumLegalityTimeout, LoadValidatorWorkers());
   // A real worker must reject this invalid species with the pinned policy/hash.
-  if (legality.CheckNewSubmission({}).verdict != LegalityVerdict::Illegal) return 1;
+  if (legality.CheckNewSubmission(LegalitySource::WonderTrade, {}).verdict != LegalityVerdict::Illegal) return 1;
   auto matcher = dswt::v1::TradeMatcher::NewStub(
       grpc::CreateChannel("127.0.0.1:50054", grpc::InsecureChannelCredentials()));
   grpc::ClientContext context;
@@ -78,12 +79,17 @@ int main(int argc, char **argv) try {
   using namespace dswt::server;
   Telemetry::Global().Initialize(TelemetryRole::Backend);
   MetricsServer metrics(LoadMetricsPort(), kDatabase);
-  LegalityClient legality("127.0.0.1:50052", "pkhex-26.08.26-74b88906-dswt6");
+  LegalityClient legality("127.0.0.1:50052", "pkhex-26.08.26-74b88906-dswt6",
+                          kMaximumLegalityTimeout, LoadValidatorWorkers());
   // Same-host test data proves local flows only, never off-site recovery.
   RecoveryBarrier localTest = [](auto) { return true; };
   auto admission = std::make_shared<detail::ServiceAdmission>(LoadSubmissionWorkers());
   IdentityService identities(kDatabase, localTest, admission);
-  TradeService trades(kDatabase, [&](const auto &bytes, auto format) { return legality.CheckNewSubmission(bytes, format); }, localTest, admission);
+  TradeService trades(kDatabase, [&](const auto &bytes, auto format) {
+    return legality.CheckNewSubmission(LegalitySource::WonderTrade, bytes, format);
+  }, localTest, admission, [&](const auto &bytes, auto format) {
+    return legality.CheckNewSubmission(LegalitySource::CompanionFriendTrade, bytes, format);
+  });
   MatcherService matcher(kDatabase, localTest);
 
   grpc::ServerBuilder builder;
