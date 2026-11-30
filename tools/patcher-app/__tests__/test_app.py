@@ -124,30 +124,18 @@ class RandomizationTests(AppFixture):
             self.assertIs(randomization.open_editor(self.bundle, source, jar), session.return_value)
             java, actual_jar, entry, staged = session.call_args.args
             self.assertEqual((java, actual_jar, entry["variant"], staged), ("java", jar, "us-rev1", source.read_bytes()))
-        entry, output = randomization.save(self.bundle, source, source, set(), self.root / "no-java")
+        entry, output = dswt_patcher.bundle.patch_file(self.bundle, source, source, numbered=True, allow_patched=True)
         self.assertEqual((entry["variant"], output.read_bytes()), ("us-rev1", source.read_bytes()))
         self.assertNotEqual(source, output)
 
-    def test_failed_export_discards_partial_output(self):
+    def test_unverified_release_cannot_open_editor(self):
         import randomization
         source = self.write("source.nds", BASES["us-rev1"])
-        output = self.root / "output.nds"
         jar = self.root / "randomizer.jar"
         with zipfile.ZipFile(jar, "w") as archive:
-            archive.writestr("cartridges.txt", f"CPUE 1 {hashlib.sha256(TARGETS['us-rev1']).hexdigest()}\n")
-
-        def fail(command, **kwargs):
-            patched, partial = map(Path, command[-4:-2])
-            self.assertEqual(patched.read_bytes(), TARGETS["us-rev1"])
-            self.assertEqual(command[-1], "wild")
-            partial.write_bytes(b"partial")
-            return randomization.subprocess.CompletedProcess(command, 1, stderr=b"")
-
-        with patch.object(randomization.shutil, "which", return_value="java"), \
-                patch.object(randomization.subprocess, "run", side_effect=fail), \
-                self.assertRaisesRegex(ValueError, "Randomization failed"):
-            randomization.save(self.bundle, source, output, {"wild"}, jar)
-        self.assertFalse(output.exists())
+            archive.writestr("cartridges.txt", "CPUE 1 " + "0" * 64)
+        with patch.object(randomization.shutil, "which", return_value="java"), self.assertRaisesRegex(ValueError, "verified"):
+            randomization.open_editor(self.bundle, source, jar)
         self.assertEqual(source.read_bytes(), BASES["us-rev1"])
 
 

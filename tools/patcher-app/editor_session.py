@@ -1,9 +1,10 @@
-"""Private, headless ZX settings session owned by the patcher's Tk editor."""
+"""Private, headless FVX settings session owned by the patcher's Tk editor."""
 import base64
 from dataclasses import dataclass
 from pathlib import Path
 import subprocess
 import tempfile
+import zipfile
 
 import bps
 import bundle
@@ -24,6 +25,8 @@ class Control:
     choices: str
     hint: str
     step: str
+    path: str
+    tick_interval: str
 
 
 class EditorSession:
@@ -36,10 +39,14 @@ class EditorSession:
         try:
             config = Path.home() / ".dswt" / "randomizer"
             config.mkdir(parents=True, exist_ok=True)
+            with zipfile.ZipFile(jar) as engine:
+                for resource in engine.namelist():
+                    if resource.startswith("data/") and resource.endswith(".txt"):
+                        engine.extract(resource, self.work)
             self.rom = self.work / "source.nds"
             self.rom.write_bytes(data)
             self.command = [java, "-Djava.awt.headless=true", "-Xmx850m", f"-Ddswt.config={config}",
-                            "-cp", str(jar.resolve()), "com.dabomstew.pkrandom.newgui.DswtSettings", str(self.rom)]
+                            "-cp", str(jar.resolve()), "com.uprfvx.random.gui.DswtSettings", str(self.rom)]
             self.flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
             with (self.work / "engine.log").open("wb") as diagnostics:
                 self.process = subprocess.Popen(self.command[:1] + [f"-Djava.io.tmpdir={self.work}"] + self.command[1:],
@@ -67,6 +74,7 @@ class EditorSession:
         self.process.stdin.flush()
         rows = {}
         controls = {}
+        layout = {}
         for line in self.process.stdout:
             kind, *fields = line.rstrip("\r\n").split("\t")
             values = [base64.b64decode(field, validate=True).decode() for field in fields]
@@ -75,15 +83,19 @@ class EditorSession:
                     self.name, generation, mask = rows["game"]
                     self.generation, self.mask = int(generation), int(mask)
                     self.controls = controls
+                    self.layout = layout
                 return rows
             if kind == "error":
                 raise ValueError(values[0])
-            if kind == "control":
+            if kind in ("panel", "caption"):
+                tab, path, label = values
+                layout.setdefault(tab, []).append((kind, path, label))
+            elif kind == "control":
                 control = Control(*values)
                 controls[control.key] = control
             else:
                 rows[kind] = values
-        raise ValueError("The randomizer stopped. Check that Java 11 or later is installed and reopen Randomizer.")
+        raise ValueError("The randomizer stopped. Check that Java 21 or later is installed and reopen Randomizer.")
 
     def settings_file(self, path, *, load, seed=None):
         preset = Path(path).suffix.lower() == ".rndp"

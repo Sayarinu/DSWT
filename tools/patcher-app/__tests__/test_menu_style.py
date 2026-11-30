@@ -92,6 +92,12 @@ class WindowTests(unittest.TestCase):
                 window = dswt_patcher.Window(inner.bundle)
                 window.root.update()
                 self.assertEqual((window.root.winfo_width(), window.root.winfo_height()), (1000, 800))
+                from tkinter import ttk
+                for name in ("Launcher.Toolbutton", "Page.Toolbutton"):
+                    theme = ttk.Style(window.root)
+                    for state in ((), ("active",), ("disabled",)):
+                        self.assertEqual(theme.lookup(name, "foreground", state), "#000000")
+                    self.assertEqual(theme.lookup(name, "foreground", ("selected",)), style.PALETTE["title_text"])
                 self.assertEqual(len(window.pages), 1, "the opening message fits one box")
                 window.move(1)
                 self.assertEqual(window.ITEMS[window.selected], "Save Patched ROM")
@@ -100,22 +106,13 @@ class WindowTests(unittest.TestCase):
                 window.press_b()
                 self.assertEqual(window.ITEMS[window.selected], "Exit")
                 window.entry = window.manifest["entries"][0]
-                from unittest.mock import patch
-                with patch("randomization.supported", return_value=True):
-                    window.selected = window.ITEMS.index("Quick Settings")
-                    window.press_a()
-                x = round(window.origin[0] + (window.MENU[0] + 18) * window.scale)
-                for index, item in enumerate(window.items[:-1]):
+                for index, item in enumerate(window.ITEMS):
+                    x = round(window.origin[0] + (window.MENU[0] + 18) * window.scale)
                     y = round(window.origin[1] + (window.MENU[1] + 10 + index * window.ROW_HEIGHT) * window.scale)
-                    self.assertEqual(window.item_at(x, y), index)
-                    window.canvas.event_generate("<Button-1>", x=x, y=y)
-                    self.assertIn(dswt_patcher.randomization.OPTIONS[item], window.options)
-                    self.assertLessEqual(style.measure("+" + item) + 18, window.MENU[2] - 6)
-                window.root.focus_force()
-                window.root.update()
-                window.root.event_generate("<Escape>")
-                self.assertFalse(window.settings_open)
-                self.assertEqual(window.items[window.selected], "Save Patched ROM")
+                    self.assertEqual(window.item_at(x, y), index, item)
+                window.selected = window.ITEMS.index("Help")
+                window.press_a()
+                self.assertIn("Back up your save", window.message)
                 window.root.destroy()
         with open(os.devnull, "w") as stream:
             result = unittest.TextTestRunner(stream=stream).run(Case())

@@ -1,7 +1,6 @@
-import com.dabomstew.pkrandom.RandomSource;
-import com.dabomstew.pkrandom.romhandlers.Gen4RomHandler;
-import com.dabomstew.pkrandom.romhandlers.Gen5RomHandler;
-import com.dabomstew.pkrandom.romhandlers.RomHandler;
+import com.uprfvx.romio.romhandlers.Gen4RomHandler;
+import com.uprfvx.romio.romhandlers.Gen5RomHandler;
+import com.uprfvx.romio.romhandlers.RomHandler;
 
 import java.util.stream.Collectors;
 
@@ -10,9 +9,9 @@ class ReadStarters {
     public static void main(String[] args) {
         for (RomHandler.Factory factory : new RomHandler.Factory[]{new Gen4RomHandler.Factory(), new Gen5RomHandler.Factory()}) {
             if (!factory.isLoadable(args[0])) continue;
-            RomHandler game = factory.create(RandomSource.instance());
+            RomHandler game = factory.create();
             if (!game.loadRom(args[0])) throw new IllegalArgumentException("Cannot open randomized cartridge");
-            System.out.println(game.getStarters().stream().map(p -> Integer.toString(p.number))
+            System.out.println(game.getStarters().stream().map(p -> Integer.toString(p.getNumber()))
                     .collect(Collectors.joining(",")));
             return;
         }

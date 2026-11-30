@@ -28,10 +28,10 @@ def configure(root):
             ("Button.label", {"sticky": "nsew"})]})]})]})])
     style.layout("Page.Toolbutton", style.layout("TButton"))
     style.configure("Page.Toolbutton", anchor="center", padding=(2, 1))
-    style.map("Page.Toolbutton", foreground=[("selected", P["title_text"]), ("disabled", P["dim"])])
     style.layout("Launcher.Toolbutton", style.layout("Page.Toolbutton"))
     style.configure("Launcher.Toolbutton", anchor="center", padding=(4, 3), font="TkHeadingFont")
-    style.map("Launcher.Toolbutton", foreground=[("disabled", P["dim"]), ("selected", P["title_text"])])
+    for tab_style in ("Page.Toolbutton", "Launcher.Toolbutton"):
+        style.map(tab_style, foreground=[("selected", P["title_text"]), ("!selected", "#000000")])
     style.configure("TLabelframe", borderwidth=2, relief="solid")
     style.configure("TLabelframe.Label", foreground=P["label"], font="TkHeadingFont")
     style.configure("TButton", background=P["inner"], padding=(8, 4))

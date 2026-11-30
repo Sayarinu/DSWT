@@ -9,7 +9,7 @@ https://github.com/Sayarinu/DSWT/wiki.
 - A dump of your own cartridge. Trimmed dumps work.
   - English, US or European, and French, German, Italian or Spanish: Pokémon
     Platinum, Diamond or Pearl (Rev 5), HeartGold or SoulSilver.
-  - Japanese: Pokémon Platinum, HeartGold or SoulSilver.
+  - Japanese: Pokémon Diamond, Pearl, Platinum, HeartGold or SoulSilver.
   - Korean: Pokémon Platinum, Diamond, Pearl, HeartGold or SoulSilver.
   - Pokémon Black, White, Black 2 or White 2, the English cartridge sold in the
     US and Europe.
@@ -26,19 +26,19 @@ https://github.com/Sayarinu/DSWT/wiki.
 
 1. Back up your save file.
 2. Choose your cartridge dump or an unrandomized Wonder Trade ROM from the matching release.
-3. For a randomized game, install Java 11 or later and choose **Randomizer**. The
+3. For a randomized game, install Java 21 or later and choose **Randomizer**. The
    launcher opens the **Randomizer** tab for your verified Wonder Trade game. Choose a category,
    pick your settings, then select **Save Randomized ROM**. Use **Presets & Seeds** to share settings.
    Custom names and batch exports have their own pages. Switching to **Patcher** keeps your settings.
-4. For a patch-only copy, choose **Save Patched ROM** in the patcher. **Quick
-   Settings** lets you add randomized starters, trainers, wild encounters,
-   static encounters or trade evolutions to this save. A plus marks each selection.
+4. For a patch-only copy, choose **Save Patched ROM** in the patcher.
 5. Check the saved filename. A used name gets a number, such as
    `Platinum (1).nds`. Give the save file the matching name before opening
    the game in melonDS.
 
 The editor supports the 45 verified Wonder Trade ROMs from DSWT 0.6.0.
-Options follow each game's mechanics. Black 2 and White 2, for example, have a
+Settings use UPR FVX 1.6.3. Drag a slider or use its adjacent number control
+where available. Choose **Misc. Tweaks** → **Forgettable HMs** to let Pokémon
+forget HM moves when learning a new move. Options follow each game's mechanics. Black 2 and White 2, for example, have a
 move tutor selection. Japanese Diamond and Pearl use trainer scripts that UPR's
 Double Battle Mode cannot patch.
 

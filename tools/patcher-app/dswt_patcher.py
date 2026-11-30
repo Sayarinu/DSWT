@@ -49,10 +49,11 @@ def self_test(bundle_dir):
     manifest = load(bundle_dir)
     if FROZEN:
         try:
-            with zipfile.ZipFile(HERE / "dswt-randomizer.jar") as jar:
-                if not all(jar.read(name) for name in ("DswtRandomizer.class", "cartridges.txt",
-                        "com/dabomstew/pkrandom/newgui/DswtSettings.class")):
-                    raise ValueError("Incomplete randomizer")
+            with zipfile.ZipFile(HERE / "dswt-fvx.jar") as engine:
+                for name in ("com/uprfvx/random/gui/DswtSettings.class", "cartridges.txt",
+                             "com/uprfvx/romio/romentries/gen4_offsets.ini", "com/uprfvx/romio/romentries/gen5_offsets.ini"):
+                    if not engine.read(name):
+                        raise ValueError("Incomplete randomizer")
         except (OSError, KeyError, zipfile.BadZipFile) as error:
             raise ValueError("Randomizer missing or damaged") from error
     for entry in manifest["entries"]:
@@ -79,7 +80,7 @@ class Window:
     or Space is A; Escape, X or Backspace is B; the mouse works too.
     """
 
-    ITEMS = ("Choose ROM", "Save Patched ROM", "Randomizer", "Quick Settings", "Help", "Exit")
+    ITEMS = ("Choose ROM", "Save Patched ROM", "Randomizer", "Help", "Exit")
     DEFAULT_SIZE = (1000, 800)
     ROW_HEIGHT = 14
     MENU = (128, 22, 124, 114)       # x, y, width, height of the menu panel
@@ -97,9 +98,7 @@ class Window:
         self.manifest = load(bundle_dir)
         self.results = queue.Queue()
         self.editor = None
-        self.options = set()
-        self.settings_open = False
-        self.jar = HERE / "dswt-randomizer.jar"
+        self.editor_jar = HERE / "dswt-fvx.jar"
         self.rom = self.entry = self.shown = None
         self.outcome = "Waiting"
         self.selected, self.busy, self.pages, self.page, self.kind = 0, False, [[""]], 0, "text"
@@ -147,12 +146,8 @@ class Window:
         self.say("Choose your ROM.")
 
     # State --------------------------------------------------------------------------------
-    @property
-    def items(self):
-        return (*randomization.OPTIONS, "Back") if self.settings_open else self.ITEMS
-
     def enabled(self, index):
-        return not (self.items[index] in ("Save Patched ROM", "Randomizer", "Quick Settings") and self.entry is None)
+        return not (self.ITEMS[index] in ("Save Patched ROM", "Randomizer") and self.entry is None)
 
     def say(self, text, kind="text"):
         self.pages, self.page, self.kind = style.pages(text, self.TEXT_WIDTH), 0, kind
@@ -165,7 +160,7 @@ class Window:
     def move(self, step):
         if self.busy:
             return
-        self.selected = (self.selected + step) % len(self.items)
+        self.selected = (self.selected + step) % len(self.ITEMS)
         self.draw()
 
     def press_a(self):
@@ -178,28 +173,16 @@ class Window:
         if not self.enabled(self.selected):
             self.say("Choose a ROM first.")
             return
-        item = self.items[self.selected]
-        if self.settings_open:
-            if item == "Back":
-                self.press_b()
-                return
-            value = randomization.OPTIONS[item]
-            self.options.symmetric_difference_update({value})
-            self.say(f"{item} {'on' if value in self.options else 'off'}.")
-            return
-        actions = {"Choose ROM": self.pick, "Save Patched ROM": self.save, "Randomizer": self.settings,
-                   "Quick Settings": self.settings, "Help": self.help, "Exit": self.close}
+        item = self.ITEMS[self.selected]
+        actions = {"Choose ROM": self.pick, "Save Patched ROM": self.save, "Randomizer": self.open_randomizer,
+                   "Help": self.help, "Exit": self.close}
         actions[item]()
 
-    def settings(self):
-        if not randomization.supported(self.jar, self.entry):
+    def open_randomizer(self):
+        if self.random_button.instate(["disabled"]):
             self.say("Randomization unavailable. Save a patch-only ROM.")
-            return
-        if self.items[self.selected] == "Randomizer":
-            self.random_button.invoke()
         else:
-            self.settings_open, self.selected = True, 0
-            self.say("Select settings. Choose Back to finish.")
+            self.random_button.invoke()
 
     def on_patcher(self):
         return self.active_tab.get() == "Patcher"
@@ -220,7 +203,7 @@ class Window:
                 return
             self.waiting.pack(expand=True)
             self.work("Opening randomizer...", lambda: randomization.open_editor(
-                self.bundle_dir, self.rom, self.jar), self.editor_ready)
+                self.bundle_dir, self.rom, self.editor_jar), self.editor_ready)
 
     def editor_ready(self, session, error):
         self.waiting.pack_forget()
@@ -244,10 +227,7 @@ class Window:
         self.root.destroy()
 
     def press_b(self):
-        if self.settings_open:
-            self.settings_open, self.selected = False, self.ITEMS.index("Save Patched ROM")
-            self.say("Ready to randomize." if self.options else "Ready to patch.")
-        elif self.page + 1 < len(self.pages):
+        if self.page + 1 < len(self.pages):
             self.press_a()
         elif not self.busy:
             self.selected = len(self.ITEMS) - 1
@@ -264,7 +244,7 @@ class Window:
         y = int((y - self.origin[1]) // self.scale)
         left, top, width, _ = self.MENU
         index = (y - top - 6) // self.ROW_HEIGHT
-        if left <= x < left + width and 0 <= index < len(self.items) and y >= top + 6:
+        if left <= x < left + width and 0 <= index < len(self.ITEMS) and y >= top + 6:
             return index
         return None
 
@@ -305,7 +285,7 @@ class Window:
             return
         self.busy = False
         self.patch_button.state(["!disabled"])
-        if self.entry and randomization.supported(self.jar, self.entry):
+        if self.entry and randomization.supported(self.editor_jar, self.entry):
             self.random_button.state(["!disabled"])
         finish(result, error)
 
@@ -317,7 +297,6 @@ class Window:
         if self.editor:
             self.editor.close()
         self.random_button.state(["disabled"])
-        self.options.clear()
         self.rom = self.entry = None
         self.shown, self.outcome = path, "Checking..."
         self.work("Checking your ROM...", lambda: identify(self.manifest, path),
@@ -329,7 +308,7 @@ class Window:
             self.say(str(error), "error")
             return
         self.rom, self.entry, self.selected, self.outcome = path, entry, 1, "Ready"
-        self.random_button.state(["!disabled" if randomization.supported(self.jar, entry) else "disabled"])
+        self.random_button.state(["!disabled" if randomization.supported(self.editor_jar, entry) else "disabled"])
         self.say("Save your ROM or choose randomizer settings.")
 
     def save(self):
@@ -340,7 +319,7 @@ class Window:
         if not output:
             return
         self.work("Saving ROM...",
-                  lambda: randomization.save(self.bundle_dir, self.rom, output, self.options, self.jar), self.saved)
+                  lambda: bundle.patch_file(self.bundle_dir, self.rom, output, numbered=True, allow_patched=True), self.saved)
 
     def saved(self, result, error):
         if error:
@@ -412,11 +391,9 @@ class Window:
 
         self.panel(self.MENU)
         left, top = self.MENU[0], self.MENU[1]
-        for index, item in enumerate(self.items):
+        for index, item in enumerate(self.ITEMS):
             item_y = top + 9 + self.ROW_HEIGHT * index
             colours = ("text", "shadow") if self.enabled(index) else ("dim", "dim_shadow")
-            if self.settings_open and randomization.OPTIONS.get(item) in self.options:
-                item = "+" + item
             self.text(item, left + 18, item_y, *colours)
             if index == self.selected and not self.busy:
                 for run_x, run_y, length in style.cursor(left + 9, item_y):

@@ -1,4 +1,4 @@
-"""The DSWT settings editor. Every visible control uses the selected cartridge's ZX model."""
+"""The DSWT settings editor. Every visible control uses the selected cartridge's FVX model."""
 import html
 from pathlib import Path
 import re
@@ -7,22 +7,11 @@ import tkinter as tk
 from tkinter import filedialog, messagebox, ttk
 
 from launcher_style import pixel_title, stripes
+from randomizer_layout import slider_ticks, wild_layout
 
 from menu_style import PALETTE
 
-LABELS = {
-    "limitPokemonCheckBox": "Limit Pokémon by generation",
-    "pbsUpdateComboBox": "Use base stats from", "pbsEXPCurveComboBox": "Experience curve",
-    "mdUpdateComboBox": "Use moves from", "tpComboBox": "Trainer Pokémon",
-    "tpForceFullyEvolvedAtSlider": "Minimum level", "tpEliteFourUniquePokemonSpinner": "Unique Pokémon per team",
-    "tpBossTrainersSpinner": "Additional boss Pokémon", "tpImportantTrainersSpinner": "Additional important Pokémon",
-    "tpRegularTrainersSpinner": "Additional regular Pokémon", "wpSetMinimumCatchRateSlider": "Catch rate tier",
-    "pmsGuaranteedLevel1MovesSlider": "Moves at level 1",
-    **{f"spComboBox{i}": f"Starter {i}" for i in (1, 2, 3)},
-    **{key + "PercentageLevelModifierSlider": "Level adjustment (%)" for key in ("tp", "wp", "stp")},
-    **{key + "ForceGoodDamagingSlider": "Good damaging moves (%)" for key in ("pms", "mt", "tm")},
-}
-RELATIVES_BIT = 7
+RELATIVES_BIT = 0
 TOOLS = ("Presets & Seeds", "Custom Names", "Batch Export")
 PAGE_LABELS = {"Pokemon Traits": "Traits", "Starters, Statics & Trades": "Starters & Trades",
                "Moves & Movesets": "Moves", "Foe Pokemon": "Trainers", "Wild Pokemon": "Wild Encounters",
@@ -47,6 +36,7 @@ class RandomizerTab:
         top.pack(fill="both", expand=True)
         top.bind("<Configure>", lambda event: stripes(top, event))
         self.busy = False
+        self.reflow = None
         self.widgets = {}
         self.seed = tk.StringVar()
         self.log = tk.BooleanVar()
@@ -81,12 +71,28 @@ class RandomizerTab:
         self.canvas = tk.Canvas(panel, bg=PALETTE["fill"], highlightthickness=0, borderwidth=0)
         scroll = ttk.Scrollbar(panel, command=self.canvas.yview)
         self.canvas.configure(yscrollcommand=scroll.set)
-        scroll.pack(side="right", fill="y")
-        self.canvas.pack(side="left", fill="both", expand=True)
+        horizontal = ttk.Scrollbar(panel, orient="horizontal", command=self.canvas.xview)
+        def horizontal_range(first, last):
+            horizontal.set(first, last)
+            if float(first) <= 0 and float(last) >= 1:
+                horizontal.grid_remove()
+            else:
+                horizontal.grid()
+        self.canvas.configure(xscrollcommand=horizontal_range)
+        panel.rowconfigure(0, weight=1)
+        panel.columnconfigure(0, weight=1)
+        scroll.grid(row=0, column=1, sticky="ns")
+        horizontal.grid(row=1, column=0, sticky="ew")
+        self.canvas.grid(row=0, column=0, sticky="nsew")
         self.form = ttk.Frame(self.canvas, padding=6)
         frame = self.canvas.create_window((0, 0), anchor="nw", window=self.form)
-        self.form.bind("<Configure>", lambda _: self.canvas.configure(scrollregion=self.canvas.bbox("all")))
-        self.canvas.bind("<Configure>", lambda e: self.canvas.itemconfigure(frame, width=e.width))
+        def fit(_event=None):
+            if self.reflow:
+                self.reflow(self.canvas.winfo_width())
+            self.canvas.itemconfigure(frame, width=max(self.canvas.winfo_width(), self.form.winfo_reqwidth()))
+            self.canvas.configure(scrollregion=self.canvas.bbox("all"))
+        self.form.bind("<Configure>", fit)
+        self.canvas.bind("<Configure>", fit)
         self.wheel_bindings = []
         for sequence, step in (("<MouseWheel>", 0), ("<Button-4>", -1), ("<Button-5>", 1)):
             def wheel(event, step=step):
@@ -132,8 +138,12 @@ class RandomizerTab:
             if self.names_dirty:
                 self.page.set(self.tabs.index("Custom Names"))
                 return
+        self.reflow = None
+        for col in range(self.form.grid_size()[0]):
+            self.form.columnconfigure(col, weight=0)
         self.name_fields.clear()
         self.widgets.clear()
+        self.captions = {}
         for child in self.form.winfo_children():
             child.destroy()
         tab = self.tabs[selection]
@@ -141,16 +151,46 @@ class RandomizerTab:
             {"Presets & Seeds": self.presets, "Custom Names": self.custom_names, "Batch Export": self.batch_options}[tab]()
             self.canvas.yview_moveto(0)
             return
-        sections, groups = {}, {}
-        for c in self.session.controls.values():
-            if c.tab != tab:
+        groups = {}
+        self.numeric_entries = {}
+        controls = [c for c in self.session.controls.values() if c.tab == tab]
+        paths = {c.path for c in controls}
+        layout = self.session.layout.get(tab, [])
+        paths.update(path for kind, path, _ in layout if kind == "caption")
+        parents = {"": self.form}
+        placements = {}
+        if tab == "Wild Pokemon":
+            placements, self.reflow = wild_layout(self.form, controls)
+            layout = []
+        elif layout:
+            # Give each top-level section the available width, including paired panels.
+            for c in controls:
+                cell = c.path.split("/")[1]
+                _, column, _, _ = map(int, cell.split(","))
+                self.form.columnconfigure(column, weight=1)
+
+        def grid_at(widget, path, sticky):
+            cell = path.rsplit("/", 1)[-1]
+            row, col, height, width = map(int, cell.split(","))
+            widget.grid(row=max(0, row), column=max(0, col), rowspan=max(1, height),
+                        columnspan=max(1, width), sticky=sticky, padx=3, pady=2)
+
+        for kind, path, title in layout:
+            if not path or not any(p == path or p.startswith(path + "/") for p in paths):
                 continue
-            if c.section not in sections:
-                box = ttk.LabelFrame(self.form, text=plain(c.section or tab), padding=(12, 6))
-                box.pack(fill="x", pady=(0, 8))
-                sections[c.section] = box
-            box = sections[c.section]
-            label = button_label(c.label or LABELS.get(c.key, c.key))
+            parent = parents[path.rpartition("/")[0]]
+            if kind == "caption":
+                caption = ttk.Label(parent, text=plain(title), wraplength=290)
+                self.captions[path] = caption
+                grid_at(caption, path, "w")
+            else:
+                box = ttk.LabelFrame(parent, text=plain(title), padding=5) if title else ttk.Frame(parent)
+                grid_at(box, path, "new")
+                parents[path] = box
+        for index, c in enumerate(controls):
+            path = c.path if layout else f"/{index * 2},0,1,1"
+            box, path = placements[c.key] if placements else (parents[path.rpartition("/")[0]], path)
+            label = button_label(c.label or ("Limit Pokémon by Generation" if c.key == "limitPokemonCheckBox" else c.key))
             var = tk.StringVar()
             if c.kind == "radio":
                 if c.group not in groups:
@@ -161,27 +201,59 @@ class RandomizerTab:
             elif c.kind == "check":
                 widget = ttk.Checkbutton(box, text=label, variable=var, onvalue="1", offvalue="0",
                                          command=lambda key=c.key, v=var: self.change(key, v.get()))
-            else:
+            elif c.kind == "choice":
+                widget = ttk.Combobox(box, textvariable=var, state="readonly", values=c.choices.splitlines(), width=18)
+                widget.bind("<<ComboboxSelected>>", lambda _, key=c.key, w=widget: self.change(key, w.current()))
+            elif c.kind in ("slider", "spin-slider"):
                 row = ttk.Frame(box)
-                row.pack(fill="x", pady=2)
-                ttk.Label(row, text=label).pack(side="left", padx=(2, 10))
-                if c.kind == "choice":
-                    widget = ttk.Combobox(row, textvariable=var, state="readonly", values=c.choices.splitlines(), width=15)
-                    widget.bind("<<ComboboxSelected>>", lambda _, key=c.key, w=widget: self.change(key, w.current()))
-                else:
-                    widget = ttk.Spinbox(row, textvariable=var, from_=int(c.minimum), to=int(c.maximum), width=6,
-                                         increment=int(c.step), state="readonly",
-                                         command=lambda key=c.key, v=var: self.change(key, v.get()))
-            widget.pack(anchor="w", pady=1)
+                grid_at(row, path, "new")
+                track = ttk.Frame(row)
+                track.pack(side="left", fill="x", expand=True)
+                var = tk.IntVar(value=int(c.value))
+                widget = tk.Scale(track, from_=int(c.minimum), to=int(c.maximum), resolution=int(c.step),
+                                  orient="horizontal", length=160, variable=var,
+                                  showvalue=c.kind == "slider",
+                                  highlightthickness=0, background=PALETTE["fill"], troughcolor=PALETTE["stripe_a"],
+                                  command=lambda value, key=c.key: self.slider_changed(key, value))
+                widget.pack(fill="x")
+                slider_ticks(track, widget, c)
+                if c.kind == "spin-slider":
+                    field = ttk.Spinbox(row, from_=int(c.minimum), to=int(c.maximum), increment=int(c.step),
+                                        textvariable=var, width=5, state="readonly",
+                                        command=lambda key=c.key, v=var: self.change(key, v.get()))
+                    field.pack(side="left")
+                    ttk.Label(row, text="%").pack(side="left")
+                    self.numeric_entries[c.key] = field
+            else:
+                widget = ttk.Spinbox(box, textvariable=var, from_=int(c.minimum), to=int(c.maximum),
+                                     increment=int(c.step), width=6, state="readonly",
+                                     command=lambda key=c.key, v=var: self.change(key, v.get()))
+            if c.kind not in ("slider", "spin-slider"):
+                grid_at(widget, path, "w")
             self.widgets[c.key] = (widget, var)
             widget.bind("<FocusIn>", lambda _, text=c.hint: self.status.set(plain(text).split(". ")[0].rstrip(".") + "." if text else ""))
             widget.bind("<Enter>", lambda _, text=c.hint: self.status.set(plain(text).split(". ")[0].rstrip(".") + "." if text else ""))
             if c.key == "limitPokemonCheckBox":
-                self.generation_controls(box)
+                self.generation_controls(box, index * 2 + 1)
+        if self.reflow:
+            self.reflow(self.canvas.winfo_width())
         self.refresh()
         self.canvas.yview_moveto(0)
+        self.canvas.xview_moveto(0)
+
+    def slider_changed(self, key, value):
+        c = self.session.controls[key]
+        if c.enabled == "1" and int(float(value)) != int(c.value):
+            self.change(key, int(float(value)))
 
     def refresh(self):
+        tab = self.tabs[self.page.get()]
+        if tab not in TOOLS and self.widgets.keys() != {c.key for c in self.session.controls.values() if c.tab == tab}:
+            self.show_tab()
+            return
+        for kind, path, title in self.session.layout.get(tab, ()):
+            if kind == "caption" and path in self.captions:
+                self.captions[path].configure(text=plain(title))
         for key, (widget, var) in self.widgets.items():
             c = self.session.controls[key]
             if c.kind == "radio":
@@ -195,7 +267,12 @@ class RandomizerTab:
                     var.set("")
             else:
                 var.set(c.value)
-            widget.state(["!disabled" if c.enabled == "1" else "disabled"])
+            if c.kind in ("slider", "spin-slider"):
+                widget.configure(state="normal" if c.enabled == "1" else "disabled")
+                if key in self.numeric_entries:
+                    self.numeric_entries[key].state(["!disabled" if c.enabled == "1" else "disabled"])
+            else:
+                widget.state(["!disabled" if c.enabled == "1" else "disabled"])
             if key == "limitPokemonCheckBox":
                 for index, (button, choice) in self.limits.items():
                     choice.set(bool(self.session.mask & 1 << index))
@@ -211,15 +288,16 @@ class RandomizerTab:
             self.refresh()
         self.run(update)
 
-    def generation_controls(self, parent):
+    def generation_controls(self, parent, grid_row):
         self.limits = {}
         row = ttk.Frame(parent, padding=(22, 1))
-        row.pack(anchor="w")
-        for index in [*range(self.session.generation), RELATIVES_BIT]:
+        row.grid(row=grid_row, column=0, sticky="w")
+        bits = [*range(1, self.session.generation + 1), RELATIVES_BIT]
+        for position, index in enumerate(bits):
             var = tk.BooleanVar()
-            name = "Evolutionary Relatives" if index == RELATIVES_BIT else f"Gen {index + 1}"
+            name = "Evolutionary Relatives" if index == RELATIVES_BIT else f"Gen {index}"
             button = ttk.Checkbutton(row, text=name, variable=var, command=lambda: self.run(self.set_generations))
-            button.grid(row=index // PAGE_COLUMNS, column=index % PAGE_COLUMNS, sticky="w")
+            button.grid(row=position // PAGE_COLUMNS, column=position % PAGE_COLUMNS, sticky="w")
             self.limits[index] = button, var
 
     def set_generations(self):

@@ -7,7 +7,7 @@ ANCHORS = {0: "CENTER", 1: "NORTH", 2: "SOUTH", 4: "EAST", 8: "WEST", 5: "NORTHE
            6: "SOUTHEAST", 9: "NORTHWEST", 10: "SOUTHWEST"}
 
 
-def compile_form(form, dest):
+def compile_form(form, dest, bundle="com/uprfvx/random/gui/Bundle"):
     root = ET.parse(form).getroot()
     for node in root.iter():
         node.tag = node.tag.split("}")[-1]
@@ -23,8 +23,12 @@ def compile_form(form, dest):
     def build(node):
         var = "c" + node.attrib["id"]
         names[node.attrib["id"]] = var
+        if node.tag == "nested-form":
+            kind = Path(node.attrib["form-file"]).stem
+            emit(f'this.{node.attrib["binding"]} = new {kind}();')
+            return "this." + node.attrib["binding"] + ".form"
         kind = node.get("class") or {"grid": "javax.swing.JPanel", "tabbedpane": "javax.swing.JTabbedPane",
-                                     "hspacer": "javax.swing.JPanel", "vspacer": "javax.swing.JPanel"}[node.tag]
+                                     "hspacer": "javax.swing.JPanel", "vspacer": "javax.swing.JPanel", "scrollpane": "javax.swing.JScrollPane"}[node.tag]
         emit(f'{kind} {var} = new {kind}();')
         if node.get("binding"):
             emit(f'{var}.setName({json.dumps(node.get("binding"))});')
@@ -36,12 +40,14 @@ def compile_form(form, dest):
         for prop in node.findall("properties/*"):
             name = prop.tag
             argument = prop.get("value")
-            if name in ("text", "toolTipText", "label"):
+            if name in ("text", "toolTipText", "label", "name"):
                 argument = string(prop)
             elif name in ("preferredSize", "maximumSize", "minimumSize"):
                 argument = f'new java.awt.Dimension({prop.get("width")}, {prop.get("height")})'
+            elif name == "background":
+                argument = f'new java.awt.Color({prop.attrib.get("color", "0")})'
             elif name == "font":
-                argument = f'{var}.getFont().deriveFont({prop.get("style")})'
+                argument = f'{var}.getFont().deriveFont({prop.get("style","0")})'
             elif name == "icon":
                 argument = f'new javax.swing.ImageIcon(getClass().getResource({json.dumps("/" + argument)}))'
             elif name == "model":
@@ -55,21 +61,28 @@ def compile_form(form, dest):
                 argument += "f"
             emit(f'{var}.set{name[0].upper() + name[1:]}({argument});')
         border = node.find("border")
-        if border is not None and border.get("title-key"):
-            emit(f'{var}.setBorder(javax.swing.BorderFactory.createTitledBorder({string(border, "title-key")}));')
+        if border is not None and (border.get("title-key") or border.get("title")):
+            emit(f'{var}.setBorder(javax.swing.BorderFactory.createTitledBorder({string(border, "title-key", "title")}));')
         for child in node.findall("children/*"):
             item = build(child)
             tab = child.find("constraints/tabbedpane")
             if tab is not None:
                 emit(f'{var}.addTab({string(tab, "title-key", "title")}, {item});')
                 continue
+            if node.tag == "scrollpane":
+                emit(f'{var}.setViewportView({item});')
+                continue
+            if child.find("constraints/grid") is None:
+                emit(f'{var}.add({item});')
+                continue
             grid = child.find("constraints/grid").attrib
-            bag = child.find("constraints/gridbag").attrib
+            bag_node = child.find("constraints/gridbag")
+            bag = bag_node.attrib if bag_node is not None else {}
             anchor = ANCHORS[int(grid["anchor"])]
             fill = ("NONE", "HORIZONTAL", "VERTICAL", "BOTH")[int(grid["fill"])]
             insets = ", ".join(bag.get(k, "0") for k in ("top","left","bottom","right"))
             emit(f'{var}.add({item}, new java.awt.GridBagConstraints({grid["column"]}, {grid["row"]}, '
-                 f'{grid["col-span"]}, {grid["row-span"]}, {bag["weightx"]}, {bag["weighty"]}, '
+                 f'{grid["col-span"]}, {grid["row-span"]}, {bag.get("weightx",0)}, {bag.get("weighty",0)}, '
                  f'java.awt.GridBagConstraints.{anchor}, java.awt.GridBagConstraints.{fill}, '
                  f'new java.awt.Insets({insets}), {bag.get("ipadx",0)}, {bag.get("ipady",0)}));')
         return var
@@ -81,8 +94,8 @@ def compile_form(form, dest):
         for member in group:
             if member.attrib["id"] in names:  # The upstream designer file retains deleted member IDs.
                 emit(f'{var}.add({names[member.attrib["id"]]});')
-    source = form.with_suffix(".java").read_text()
+    source = form.with_suffix(".java").read_text(encoding="utf-8")
     setup = ('\n{\njava.util.ResourceBundle resources = java.util.ResourceBundle.getBundle('
-             '"com/dabomstew/pkrandom/newgui/Bundle");\n' + "\n".join(statements) + '\n}\n')
+             f'"{bundle}");\n' + "\n".join(statements) + '\n}\n')
     dest.parent.mkdir(parents=True, exist_ok=True)
-    dest.write_text(source[:source.rindex("}")] + setup + "}\n")
+    dest.write_text(source[:source.rindex("}")] + setup + "}\n", encoding="utf-8")

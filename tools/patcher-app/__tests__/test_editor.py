@@ -30,7 +30,7 @@ class EditorTests(unittest.TestCase):
         bundle, rom, jar = (Path(os.environ[key]) for key in FIXTURES)
         window = dswt_patcher.Window(bundle)
         self.addCleanup(lambda: window.root.destroy() if window.root.tk.call("info", "commands", ".") else None)
-        window.jar = jar
+        window.editor_jar = jar
         window.root.update()
         size = lambda: (window.root.winfo_width(), window.root.winfo_height())
         opening_size = size()
@@ -39,7 +39,7 @@ class EditorTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temporary, patch("editor_session.Path.home", return_value=Path(temporary)):
             work = Path(temporary)
             def menu(label):
-                index = window.items.index(label)
+                index = window.ITEMS.index(label)
                 x = window.origin[0] + (window.MENU[0] + 25) * window.scale
                 y = window.origin[1] + (window.MENU[1] + 10 + window.ROW_HEIGHT*index) * window.scale
                 window.canvas.event_generate("<Button-1>", x=round(x), y=round(y))
@@ -50,11 +50,6 @@ class EditorTests(unittest.TestCase):
             with patch.object(window.filedialog, "askopenfilename", return_value=str(rom)):
                 menu("Choose ROM")
             self.wait_for(window, lambda: not window.busy)
-            menu("Quick Settings")
-            for option in dswt_patcher.randomization.OPTIONS:
-                menu(option)
-                menu(option)
-            menu("Back")
             with patch.object(window.filedialog, "asksaveasfilename", return_value=str(work / "plain.nds")):
                 menu("Save Patched ROM")
                 self.wait_for(window, lambda: not window.busy)
@@ -96,6 +91,28 @@ class EditorTests(unittest.TestCase):
                 page(name)
                 self.assertEqual(size(), opening_size)
                 self.assertEqual([(w.winfo_x(), w.winfo_y(), w.winfo_width()) for w in editor.page_buttons], positions)
+            page("Wild Pokemon")
+            catch = editor.widgets["wpSetMinimumCatchRateCheckBox"][0]
+            catch_slider = editor.widgets["wpSetMinimumCatchRateSlider"][0]
+            self.assertIs(catch.master, catch_slider.master.master.master)
+            click(catch)
+            catch_slider.set(4)
+            window.root.update()
+            self.assertEqual(editor.session.controls["wpSetMinimumCatchRateSlider"].value, "4")
+            ticks = next(w for w in catch_slider.master.winfo_children() if w.winfo_class() == "Canvas")
+            tick_text = [ticks.itemcget(i, "text") for i in ticks.find_all() if ticks.type(i) == "text"]
+            self.assertEqual(tick_text, ["1", "2", "3", "4", "5"])
+            self.assertLessEqual(catch.winfo_rooty() + catch.winfo_height(), catch_slider.winfo_rooty())
+            window.root.geometry("480x600")
+            window.root.update()
+            left = editor.widgets["wpZoneGameRadioButton"][0]
+            right = editor.widgets["wpRandomizeHeldItemsCheckBox"][0]
+            self.assertLess(left.winfo_rooty(), right.winfo_rooty())
+            self.assertLessEqual(editor.form.winfo_reqwidth(), editor.canvas.winfo_width())
+            window.root.geometry("1000x800")
+            window.root.update()
+            self.assertLess(left.winfo_rootx(), right.winfo_rootx())
+            click(catch)
             for prefix, mode in (("pms", "pmsRandomCompletelyRadioButton"), ("tm", "tmRandomRadioButton"),
                                  ("mt", "mtRandomRadioButton")):
                 if mode not in editor.session.controls:
@@ -103,14 +120,16 @@ class EditorTests(unittest.TestCase):
                 page(editor.session.controls[mode].tab)
                 click(editor.widgets[mode][0])
                 click(editor.widgets[prefix + "ForceGoodDamagingCheckBox"][0])
-                slider = prefix + "ForceGoodDamagingSlider"
+                slider = prefix + "ForceGoodDamagingSpinSlider"
                 widget = editor.widgets[slider][0]
                 start = int(widget.get())
-                for event, expected in (("<<Increment>>", start + 5), ("<<Decrement>>", start)):
-                    widget.event_generate(event)
-                    window.root.update()
-                    self.assertEqual(int(widget.get()), expected)
-                    self.assertEqual(int(editor.session.controls[slider].value), expected)
+                self.assertEqual(widget.winfo_class(), "Scale")
+                widget.set(start + 10)
+                window.root.update()
+                self.assertEqual(int(editor.session.controls[slider].value), start + 10)
+                editor.numeric_entries[slider].event_generate("<<Decrement>>")
+                window.root.update()
+                self.assertEqual(int(widget.get()), start + 9)
                 click(editor.widgets[prefix + "UnchangedRadioButton"][0])
             page(editor.session.controls[key].tab)
             self.assertTrue(editor.widgets["spComboBox1"][0].instate(["disabled"]))
@@ -134,6 +153,10 @@ class EditorTests(unittest.TestCase):
             window.root.update()
             self.assertIs(window.editor, editor)
             self.assertEqual(editor.widgets["spComboBox1"][0].get(), "Bulbasaur")
+            hm = next(c for c in editor.session.controls.values() if c.label == "Forgettable HMs")
+            page(hm.tab)
+            self.assertEqual(hm.value, "0")
+            click(editor.widgets[hm.key][0])
             editor.seed.set("16180339")
             click(editor.log_button)
             for suffix in (".rnqs", ".rndp"):
@@ -167,14 +190,20 @@ class EditorTests(unittest.TestCase):
                                        "-cp", str(jar.resolve()), str(reader), str(output)], cwd=work,
                                       check=True, capture_output=True, text=True)
             self.assertEqual(readback.stdout.strip().splitlines()[-1], "1,4,7")
+            hm_reader = reader.with_name("ReadForgettableHMs.java")
+            for cartridge, enabled in ((work / "plain.nds", "false"), (output, "true")):
+                subprocess.run(["java", "-Djava.awt.headless=true", f"-Djava.io.tmpdir={work}",
+                                "-cp", str(jar.resolve()), str(hm_reader), str(cartridge), enabled],
+                               cwd=work, check=True, capture_output=True, text=True)
             log = Path(str(output) + ".log").read_text(encoding="utf-8")
             for name in ("Bulbasaur", "Charmander", "Squirtle"):
                 self.assertIn(name, log)
             self.assertIn("16180339", log)
             page("General")
             click(editor.widgets["limitPokemonCheckBox"][0])
-            click(editor.limits[0][0])
-            self.assertEqual(editor.session.mask, 1)
+            original_mask = editor.session.mask
+            click(editor.limits[1][0])
+            self.assertEqual(editor.session.mask, original_mask ^ 2)
             click(editor.widgets["limitPokemonCheckBox"][0])
             page("Custom Names")
             editor.name_fields[0].insert("end", "\nDSWT Trainer")
@@ -195,11 +224,11 @@ class EditorTests(unittest.TestCase):
                 action("Choose Filename and Export")
                 self.wait_for(window, lambda: not editor.busy)
             self.assertIn("Saved 2 ROMs", editor.status.get())
-            self.assertIn("Random Seed: 16180339", (work / "batch3.nds.log").read_text())
-            self.assertIn("Random Seed: 16180340", (work / "batch4.nds.log").read_text())
+            self.assertIn("Random seed: 16180339", (work / "batch3.nds.log").read_text())
+            self.assertIn("Random seed: 16180340", (work / "batch4.nds.log").read_text())
 
-            page(editor.session.controls["wpRandomRadioButton"].tab)
-            click(editor.widgets["wpRandomRadioButton"][0])
+            page(editor.session.controls["wpRandomizeWildPokemonCheckBox"].tab)
+            click(editor.widgets["wpRandomizeWildPokemonCheckBox"][0])
             page("General")
             click(editor.widgets["raceModeCheckBox"][0])
             self.assertTrue(editor.log_button.instate(["disabled"]))

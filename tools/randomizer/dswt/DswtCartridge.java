@@ -1,6 +1,6 @@
-package com.dabomstew.pkrandom;
+package com.uprfvx.romio;
 
-import com.dabomstew.pkrandom.romhandlers.*;
+import com.uprfvx.romio.romhandlers.*;
 import java.io.*;
 import java.nio.file.*;
 import java.util.Scanner;
@@ -24,7 +24,7 @@ public final class DswtCartridge {
         }
         for (RomHandler.Factory factory : new RomHandler.Factory[]{new Gen4RomHandler.Factory(), new Gen5RomHandler.Factory()}) {
             if (!factory.isLoadable(input)) continue;
-            RomHandler handler = factory.create(RandomSource.instance());
+            RomHandler handler = factory.create();
             if (!handler.loadRom(input)) throw new IOException("Cannot load patched ROM");
             return handler;
         }

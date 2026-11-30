@@ -1,17 +1,21 @@
-"""Compare a seeded export against UPR ZX using local cartridge dumps and a saved .rnqs preset."""
+"""Compare a seeded FVX export against retail cartridge layouts using local cartridge dumps and a saved .rnqs preset."""
 import argparse
 from contextlib import ExitStack
+import hashlib
 import mmap
 import os
-import shutil
 from pathlib import Path
 import subprocess
 import sys
 import tempfile
+import zipfile
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parents[2] / "scripts/port"))
 from retail_port.nds import file_ids, file_span, narc_split
+
+sys.path.insert(0, str(HERE.parents[1] / "patcher-app"))
+from build_randomizer import SOURCE_SHA256
 
 
 def compare_archives(reference, reference_output, dswt, dswt_output):
@@ -64,11 +68,12 @@ def compare_archives(reference, reference_output, dswt, dswt_output):
     return changed, overlaps, differences
 
 
-def replay(classes, jar, source, target, settings, seed):
+def replay(classes, jar, source, target, settings, seed, resources=None):
     # UPR iterates a HashMap keyed by Type enums when picking weakness berries. Give both
     # HotSpot processes the same identity hash behavior for a byte-for-byte seeded comparison.
+    classpath = [classes, jar] if resources is None else [resources, classes, jar]
     result = subprocess.run(["java", "-XX:+UnlockExperimentalVMOptions", "-XX:hashCode=2", "-Xmx850m", "-Djava.awt.headless=true", f"-Djava.io.tmpdir={classes}",
-                    "-cp", os.pathsep.join((str(classes), str(jar))), "ReplaySettings",
+                    "-cp", os.pathsep.join(map(str, classpath)), "ReplayFvxSettings",
                     str(source), str(target), str(settings), str(seed)], cwd=classes, check=True,
                    capture_output=True, text=True)
     return next(line for line in result.stdout.splitlines() if line.startswith("Check value "))
@@ -76,19 +81,34 @@ def replay(classes, jar, source, target, settings, seed):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    for arg in ("upstream-jar", "dswt-jar", "reference", "patched", "settings"):
+    for arg in ("fvx-source", "dswt-jar", "reference", "patched", "settings"):
         parser.add_argument("--" + arg, type=lambda value: Path(value).resolve(strict=True), required=True)
     parser.add_argument("--seed", type=int, default=16180339)
     args = parser.parse_args()
     with tempfile.TemporaryDirectory() as temporary:
         work = Path(temporary)
-        subprocess.run(["javac", "--release", "11", "-cp", str(args.upstream_jar), "-d", str(work),
-                        str(HERE / "ReplaySettings.java")], check=True)
+        if hashlib.sha256(args.fvx_source.read_bytes()).hexdigest() != SOURCE_SHA256:
+            parser.error("FVX source checksum mismatch")
+        resources = work / "retail"
+        # Use the same mechanics on both ROMs, with the original offsets and IPS
+        # on the retail side. FVX reads move names and type colors from disk.
+        with zipfile.ZipFile(args.fvx_source) as source:
+            prefix = source.namelist()[0].split("/")[0] + "/romio/src/main/resources/"
+            for name in source.namelist():
+                if name.startswith(prefix + "com/uprfvx/romio/") and not name.endswith("/"):
+                    dest = resources / name.removeprefix(prefix)
+                    dest.parent.mkdir(parents=True, exist_ok=True)
+                    dest.write_bytes(source.read(name))
+        if not (resources / "com/uprfvx/romio/romentries/gen4_offsets.ini").is_file():
+            parser.error("FVX archive is missing the retail cartridge layouts")
+        with zipfile.ZipFile(args.dswt_jar) as jar:
+            for name in jar.namelist():
+                if name.startswith("data/") and name.endswith(".txt"):
+                    jar.extract(name, work)
+        subprocess.run(["javac", "--release", "21", "-cp", str(args.dswt_jar), "-d", str(work),
+                        str(HERE / "ReplayFvxSettings.java")], check=True)
         reference_out, dswt_out = work / "reference.nds", work / "dswt.nds"
-        # Upstream keeps its extracted files beside its jar. Isolate concurrent test runs.
-        upstream = work / "upstream.jar"
-        shutil.copyfile(args.upstream_jar, upstream)
-        reference_check = replay(work, upstream, args.reference, reference_out, args.settings, args.seed)
+        reference_check = replay(work, args.dswt_jar, args.reference, reference_out, args.settings, args.seed, resources)
         actual_check = replay(work, args.dswt_jar, args.patched, dswt_out, args.settings, args.seed)
         if actual_check != reference_check:
             raise AssertionError(f"{actual_check} differs from reference {reference_check}")

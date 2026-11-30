@@ -138,9 +138,11 @@ copyright 2012 fincs, under the WTFPL version 2 (LICENSES/WTFPL.txt).
 Source revision c0f69d6105e8877ca8ff3b929d230e49e05726c7 at
 https://github.com/fincs/FSS. The companion reads music from the player's game.
 
-DSWT Patcher bundles a separate Java program based on Universal Pokémon
-Randomizer ZX 4.6.1 by Ajarmar and contributors, based on Dabomstew's Universal
-Pokémon Randomizer. DSWT's modifications under tools/randomizer/ are distributed
-with that program under the GNU GPL v3. Each desktop app archive includes its
-complete modified source, build script and original license in
-source/dswt-randomizer.zip and licenses/dswt-randomizer.txt.
+DSWT Patcher bundles Universal Pokémon Randomizer FVX 1.6.3 by the FVX
+contributors, derived from UPR ZX by Ajarmar and contributors and the Universal
+Pokémon Randomizer by Dabomstew. The desktop archive includes the modified
+FVX source and build script in source/dswt-fvx.zip and the GNU GPL v3
+license in licenses/dswt-fvx.txt.
+FVX's SpinSlider credits trashgod and community contributors for the
+slider and spinner example at https://stackoverflow.com/a/6067986 under
+CC BY-SA 3.0 (https://creativecommons.org/licenses/by-sa/3.0/).
