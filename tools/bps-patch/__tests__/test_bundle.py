@@ -92,18 +92,30 @@ class BundleTests(Fixture):
         self.assertEqual(output.read_bytes(), TARGETS["us-rev0"])
         self.assertEqual(source.read_bytes(), BASES["us-rev0"])
 
+    def test_concurrent_numbered_saves_fill_first_gap(self):
+        from concurrent.futures import ThreadPoolExecutor
+        name = self.root / "Platinum.nds"
+        name.write_bytes(b"original")
+        name.with_name("Platinum (2).nds").write_bytes(b"existing")
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            saves = list(pool.map(lambda data: bundle.write_new(name, data, numbered=True), [b"a", b"b"]))
+        self.assertEqual({p.name for p in saves}, {"Platinum (1).nds", "Platinum (3).nds"})
+        self.assertEqual([p.read_bytes() for p in saves], [b"a", b"b"])
+        self.assertEqual(name.read_bytes(), b"original")
+        self.assertEqual(name.with_name("Platinum (2).nds").read_bytes(), b"existing")
+
     def test_explains_unsupported_inputs(self):
         cases = {
             "already patched": (TARGETS["us-rev1"], "already has DSWT 0.1.0"),
             "trimmed patched": (TARGETS["us-rev1"][:USED], "already has DSWT"),
-            "other game": (rom(1, "x", code="AMHE"), "not a Pokémon Diamond, Pearl, Platinum, HeartGold, SoulSilver, Black, White, Black 2 or White 2 ROM"),
-            "short file": (b"NDS", "not a Pokémon Diamond, Pearl, Platinum, HeartGold, SoulSilver, Black, White, Black 2 or White 2 ROM"),
+            "other game": (rom(1, "x", code="AMHE"), "Choose a supported Pokémon DS cartridge dump"),
+            "short file": (b"NDS", "Choose a supported Pokémon DS cartridge dump"),
             "diamond": (rom(5, "d", code="ADAE"), r"Pokémon Diamond \(North America, English, Rev 5\) is not supported yet"),
             "pearl": (rom(5, "p", code="APAP"), r"Pokémon Pearl \(Europe, English, Rev 5\) is not supported yet"),
             "heartgold": (rom(0, "h", code="IPKE")[:USED], r"Pokémon HeartGold \(North America, English, Rev 0\) is not"),
             "soulsilver": (rom(0, "s", code="IPGJ"), r"Pokémon SoulSilver \(Japan, Japanese, Rev 0\) is not supported"),
             "french": (rom(0, "fr", code="CPUF"), r"France, French, Rev 0\) is not supported yet. "
-                       "Supported: Pokémon Platinum us-rev0, Pokémon Platinum us-rev1"),
+                       "Choose another dump"),
             "japanese rev 1": (rom(1, "jp", code="CPUJ"), "Japan, Japanese, Rev 1"),
             "modified": (BASES["us-rev1"][:-1] + b"\0", "modified, encrypted or damaged"),
             "trimmed too far": (BASES["us-rev1"][:USED - 1], "modified, encrypted or damaged"),
