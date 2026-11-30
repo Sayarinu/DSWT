@@ -112,6 +112,30 @@ class CommandLineTests(AppFixture):
         self.assertIn("No release bundle", err.getvalue())
 
 
+class RandomizationTests(AppFixture):
+    def test_failed_export_discards_partial_output(self):
+        import randomization
+        source = self.write("source.nds", BASES["us-rev1"])
+        output = self.root / "output.nds"
+        jar = self.root / "randomizer.jar"
+        with zipfile.ZipFile(jar, "w") as archive:
+            archive.writestr("cartridges.txt", "CPUE 1\n")
+
+        def fail(command, **kwargs):
+            patched, partial = map(Path, command[-4:-2])
+            self.assertEqual(patched.read_bytes(), TARGETS["us-rev1"])
+            self.assertEqual(command[-1], "wild")
+            partial.write_bytes(b"partial")
+            return randomization.subprocess.CompletedProcess(command, 1, stderr=b"")
+
+        with patch.object(randomization.shutil, "which", return_value="java"), \
+                patch.object(randomization.subprocess, "run", side_effect=fail), \
+                self.assertRaisesRegex(ValueError, "Randomization failed"):
+            randomization.save(self.bundle, source, output, {"wild"}, jar)
+        self.assertFalse(output.exists())
+        self.assertEqual(source.read_bytes(), BASES["us-rev1"])
+
+
 class ArchiveTests(AppFixture):
     def rewrite(self, change):
         with zipfile.ZipFile(self.archive) as archive:

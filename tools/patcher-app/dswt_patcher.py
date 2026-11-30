@@ -21,6 +21,7 @@ if not FROZEN:
     sys.path.insert(0, str(HERE.parent / "bps-patch"))
 import bps  # noqa: E402
 import bundle  # noqa: E402
+import randomization
 import menu_style as style  # noqa: E402
 
 SAVE_ADVICE = ("Back up your save before your first Wonder Trade. Your emulator finds a save by the ROM's "
@@ -70,8 +71,8 @@ class Window:
     or Space is A; Escape, X or Backspace is B; the mouse works too.
     """
 
-    ITEMS = ("CHOOSE ROM", "SAVE PATCHED ROM", "HELP", "EXIT")
-    MENU = (128, 22, 124, 74)       # x, y, width, height of the menu panel
+    ITEMS = ("CHOOSE ROM", "SAVE PATCHED ROM", "RANDOMIZER", "HELP", "EXIT")
+    MENU = (128, 22, 124, 114)       # x, y, width, height of the menu panel
     INFO = (4, 22, 120, 114)
     MESSAGE = (4, 140, 248, 48)
     TEXT_WIDTH = MESSAGE[2] - 40  # leaves room for the page arrow
@@ -84,6 +85,9 @@ class Window:
         self.bundle_dir = bundle_dir
         self.manifest = load(bundle_dir)
         self.results = queue.Queue()
+        self.options = set()
+        self.settings_open = False
+        self.jar = HERE / "dswt-randomizer.jar"
         self.rom = self.entry = self.shown = None
         self.outcome = "Waiting"
         self.selected, self.busy, self.pages, self.page, self.kind = 0, False, [[""]], 0, "text"
@@ -106,8 +110,12 @@ class Window:
         self.say("Choose a clean dump of your cartridge.\nYour original file is never changed.")
 
     # State --------------------------------------------------------------------------------
+    @property
+    def items(self):
+        return (*randomization.OPTIONS, "BACK") if self.settings_open else self.ITEMS
+
     def enabled(self, index):
-        return not (self.ITEMS[index] == "SAVE PATCHED ROM" and self.entry is None)
+        return not (self.items[index] in ("SAVE PATCHED ROM", "RANDOMIZER") and self.entry is None)
 
     def say(self, text, kind="text"):
         self.pages, self.page, self.kind = style.pages(text, self.TEXT_WIDTH), 0, kind
@@ -120,7 +128,7 @@ class Window:
     def move(self, step):
         if self.busy:
             return
-        self.selected = (self.selected + step) % len(self.ITEMS)
+        self.selected = (self.selected + step) % len(self.items)
         self.draw()
 
     def press_a(self):
@@ -133,11 +141,30 @@ class Window:
         if not self.enabled(self.selected):
             self.say("Choose a ROM first.")
             return
-        {"CHOOSE ROM": self.pick, "SAVE PATCHED ROM": self.save, "HELP": self.help,
+        item = self.items[self.selected]
+        if self.settings_open:
+            if item == "BACK":
+                self.press_b()
+                return
+            value = randomization.OPTIONS[item]
+            self.options.symmetric_difference_update({value})
+            self.say(f"{item} {'on' if value in self.options else 'off'}.")
+            return
+        {"RANDOMIZER": self.settings, "CHOOSE ROM": self.pick, "SAVE PATCHED ROM": self.save, "HELP": self.help,
          "EXIT": self.root.destroy}[self.ITEMS[self.selected]]()
 
+    def settings(self):
+        if not randomization.supported(self.jar, self.entry):
+            self.say("Randomization unavailable. Save a patch-only ROM.")
+            return
+        self.settings_open, self.selected = True, 0
+        self.say("Select settings. BACK to finish.")
+
     def press_b(self):
-        if self.page + 1 < len(self.pages):
+        if self.settings_open:
+            self.settings_open, self.selected = False, self.ITEMS.index("SAVE PATCHED ROM")
+            self.say("Ready to randomize." if self.options else "Ready to patch.")
+        elif self.page + 1 < len(self.pages):
             self.press_a()
         elif not self.busy:
             self.selected = len(self.ITEMS) - 1
@@ -147,7 +174,7 @@ class Window:
         x, y = x // self.scale, y // self.scale
         left, top, width, _ = self.MENU
         index = (y - top - 6) // 16
-        if left <= x < left + width and 0 <= index < len(self.ITEMS) and y >= top + 6:
+        if left <= x < left + width and 0 <= index < len(self.items) and y >= top + 6:
             return index
         return None
 
@@ -193,6 +220,7 @@ class Window:
                                                filetypes=[("Nintendo DS ROM", "*.nds"), ("All files", "*")])
         if not path:
             return
+        self.options.clear()
         self.rom = self.entry = None
         self.shown, self.outcome = path, "Checking..."
         self.work("Checking your ROM...", lambda: identify(self.manifest, path),
@@ -214,7 +242,7 @@ class Window:
         if not output:
             return
         self.work("Patching... Your original file is not changed.",
-                  lambda: bundle.patch_file(self.bundle_dir, self.rom, output), self.saved)
+                  lambda: randomization.save(self.bundle_dir, self.rom, output, self.options, self.jar), self.saved)
 
     def saved(self, result, error):
         if error:
@@ -286,9 +314,11 @@ class Window:
 
         self.panel(self.MENU)
         left, top = self.MENU[0], self.MENU[1]
-        for index, item in enumerate(self.ITEMS):
+        for index, item in enumerate(self.items):
             item_y = top + 9 + 16 * index
             colours = ("text", "shadow") if self.enabled(index) else ("dim", "dim_shadow")
+            if self.settings_open and randomization.OPTIONS.get(item) in self.options:
+                item = "+" + item
             self.text(item, left + 18, item_y, *colours)
             if index == self.selected and not self.busy:
                 for run_x, run_y, length in style.cursor(left + 9, item_y):
