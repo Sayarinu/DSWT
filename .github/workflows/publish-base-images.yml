@@ -7,7 +7,7 @@ on:
     paths:
       - tools/server-base/**
       - tools/builder-bases/**
-      - server/ubuntu.sources
+      - src/server/ubuntu.sources
       - tools/image-audit/pins.json
       - .github/workflows/publish-base-images.yml
 
@@ -58,7 +58,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          snapshot=$(sed -nE 's|^URIs: https://snapshot\.ubuntu\.com/ubuntu/([0-9]{8})T[0-9]{6}Z/$|\1|p' server/ubuntu.sources)
+          snapshot=$(sed -nE 's|^URIs: https://snapshot\.ubuntu\.com/ubuntu/([0-9]{8})T[0-9]{6}Z/$|\1|p' src/server/ubuntu.sources)
           [[ "$snapshot" =~ ^[0-9]{8}$ ]]
           tag="$snapshot-${GITHUB_SHA::12}"
           echo "$GH_TOKEN" | skopeo login ghcr.io --username "$GITHUB_ACTOR" --password-stdin

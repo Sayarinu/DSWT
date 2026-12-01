@@ -8,10 +8,10 @@ updates:
   - package-ecosystem: docker
     directories:
       - /emulator
-      - /server
+      - /src/server
       - /tools/server-base
       - /tools/builder-bases
-      - /validator
+      - /src/validator
     schedule:
       interval: weekly
   - package-ecosystem: docker-compose
@@ -26,8 +26,8 @@ updates:
       interval: weekly
   - package-ecosystem: nuget
     directories:
-      - /validator
-      - /validator/tests
+      - /src/validator
+      - /src/validator/tests
     schedule:
       interval: weekly
   - package-ecosystem: pip

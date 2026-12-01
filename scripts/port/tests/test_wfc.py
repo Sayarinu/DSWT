@@ -132,7 +132,7 @@ class WfcTests(unittest.TestCase):
     def test_build_cli_selects_domain_from_the_compiled_connection_profile(self):
         root = Path(__file__).resolve().parents[3]
         scripts = root / "scripts/build"
-        production = json.loads((root / "client/companion/production-connection-profile.json").read_text())
+        production = json.loads((root / "src/client/companion/production-connection-profile.json").read_text())
         private = dict(production, ipv4="192.168.1.3")
         reserved = dict(production, hostname="wt.Example.TEST")
         with tempfile.TemporaryDirectory() as directory:

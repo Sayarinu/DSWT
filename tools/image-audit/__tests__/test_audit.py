@@ -20,40 +20,40 @@ class ContextTests(unittest.TestCase):
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
         self.root = Path(self.temp.name).resolve()
-        self.tracked = {"LICENSE", "NOTICE", "server/Dockerfile", "server/Dockerfile.dockerignore", "server/src/main.cpp"}
+        self.tracked = {"LICENSE", "NOTICE", "src/server/Dockerfile", "src/server/Dockerfile.dockerignore", "src/server/src/main.cpp"}
         self.tracked.update(audit.SERVER_CODEC_INPUTS)
         for name in self.tracked:
             path = self.root / name
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text("reviewed source " + name)
-        self.rules = self.root / "server/Dockerfile.dockerignore"
+        self.rules = self.root / "src/server/Dockerfile.dockerignore"
         self.rules.write_text("**\n" + "".join("!" + p + "\n" for p in sorted(self.tracked)))
 
     def test_nested_private_files_are_not_staged_even_with_source_extensions(self):
-        for name in ("game/private.nds", "server/src/unexpected.cpp", "server/.env", "server/private.txt"):
+        for name in ("game/private.nds", "src/server/src/unexpected.cpp", "src/server/.env", "src/server/private.txt"):
             path = self.root / name
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_bytes(oci.PRIVATE_SENTINEL)
         result = audit.stage_context(self.root, self.root / "output", "server", self.tracked)
         self.assertEqual(set(result), self.tracked)
         self.assertEqual({p.relative_to(self.root / "output").as_posix() for p in (self.root / "output").rglob("*") if p.is_file()}, self.tracked)
-        self.assertEqual((self.root / "output/server/src").stat().st_mode & 0o777, 0o755)
-        self.assertEqual((self.root / "output/server/src/main.cpp").stat().st_mode & 0o777, 0o644)
+        self.assertEqual((self.root / "output/src/server/src").stat().st_mode & 0o777, 0o755)
+        self.assertEqual((self.root / "output/src/server/src/main.cpp").stat().st_mode & 0o777, 0o644)
 
     def test_new_tracked_source_requires_an_explicit_allowlist_update(self):
-        (self.root / "server/src/new.cpp").write_text("new code")
-        with self.assertRaisesRegex(ValueError, "Update server/Dockerfile.dockerignore"):
-            audit.context_files(self.root, "server", self.tracked | {"server/src/new.cpp"})
+        (self.root / "src/server/src/new.cpp").write_text("new code")
+        with self.assertRaisesRegex(ValueError, "Update src/server/Dockerfile.dockerignore"):
+            audit.context_files(self.root, "server", self.tracked | {"src/server/src/new.cpp"})
 
     def test_parent_or_wildcard_allowance_cannot_mask_private_descendants(self):
-        for rule in ("!server/", "!server/**", "!server/src/*.cpp"):
+        for rule in ("!src/server/", "!src/server/**", "!src/server/src/*.cpp"):
             with self.subTest(rule=rule):
                 self.rules.write_text("**\n" + rule + "\n")
                 with self.assertRaisesRegex(ValueError, "literal"):
                     audit.context_files(self.root, "server", self.tracked)
 
     def test_symlinks_and_private_marker_in_approved_source_are_rejected(self):
-        source = self.root / "server/src/main.cpp"
+        source = self.root / "src/server/src/main.cpp"
         source.write_bytes(oci.PRIVATE_SENTINEL)
         with self.assertRaisesRegex(ValueError, "Private sentinel"):
             audit.stage_context(self.root, self.root / "output", "server", self.tracked)
@@ -102,7 +102,7 @@ class EvidenceTests(unittest.TestCase):
                 self.fail("Missing credentials")
 
     def test_server_report_is_bound_to_staged_pins_and_oci_provenance(self):
-        dockerfile = self.context / "contexts/server/server/Dockerfile"
+        dockerfile = self.context / "contexts/server/src/server/Dockerfile"
         dockerfile.parent.mkdir(parents=True)
         repos = json.loads(audit.PINS.read_text())["server_bases"]
         pins = {stage: repo + "@sha256:" + digit * 64 for (stage, repo), digit in zip(repos.items(), "ab", strict=True)}
@@ -195,7 +195,7 @@ class EvidenceTests(unittest.TestCase):
         for name in ("LICENSE", "NOTICE"):
             (self.context / name).write_bytes(name.encode())
             image.files["usr/share/dswt/" + name] = {"type": "file", "data": name.encode()}
-        (self.context / "server/migrations").mkdir(parents=True)
+        (self.context / "src/server/migrations").mkdir(parents=True)
         for i in range(20):
             image.files[f"usr/share/doc/package{i}/copyright"] = {"type": "file", "sha256": "1" * 64}
         image.files["var/lib/dpkg/status"] = {"type": "file", "data": b"Package: libc6\nStatus: install ok installed\nVersion: 1\n\n"}
@@ -210,7 +210,7 @@ class EvidenceTests(unittest.TestCase):
 
     def test_pinned_core_and_runtime_archives_are_bound_to_packaged_source(self):
         context = self.context / "context"
-        (context / "validator").mkdir(parents=True)
+        (context / "src/validator").mkdir(parents=True)
         output = io.BytesIO()
         core = {"LICENSE": b"upstream license", "Directory.Build.props": b"props", "PKHeX.Core/Example.cs": b"core source"}
         with tarfile.open(fileobj=output, mode="w:gz") as archive:
@@ -222,22 +222,22 @@ class EvidenceTests(unittest.TestCase):
         reference.write_bytes(output.getvalue())
         runtime = gzip.compress(b"complete pinned runtime source")
         inputs = {"LICENSE": b"root license", "NOTICE": b"root notice",
-                  "validator/upstream.env": f"PKHEX_REVISION=revision\nPKHEX_ARCHIVE_SHA256={oci.sha256(output.getvalue())}\n".encode(),
-                  "validator/runtime-sources.tsv": f"grpc-dotnet grpc/grpc-dotnet revision {oci.sha256(runtime)} 1.0\n".encode()}
+                  "src/validator/upstream.env": f"PKHEX_REVISION=revision\nPKHEX_ARCHIVE_SHA256={oci.sha256(output.getvalue())}\n".encode(),
+                  "src/validator/runtime-sources.tsv": f"grpc-dotnet grpc/grpc-dotnet revision {oci.sha256(runtime)} 1.0\n".encode()}
         image = oci.Image()
         for name, data in inputs.items():
             (context / name).write_bytes(data)
             image.files[oci.SOURCE + name] = {"type": "file", "data": data}
         for name, data in core.items():
-            image.files[oci.SOURCE + "validator/.deps/pkhex/" + name] = {"type": "file", "data": data}
-        runtime_path = oci.SOURCE + "validator/.deps/runtime-source/grpc-dotnet-revision.tar.gz"
+            image.files[oci.SOURCE + "src/validator/.deps/pkhex/" + name] = {"type": "file", "data": data}
+        runtime_path = oci.SOURCE + "src/validator/.deps/runtime-source/grpc-dotnet-revision.tar.gz"
         image.files[runtime_path] = {"type": "file", "data": runtime}
         for name in [f"usr/share/doc/package{i}/copyright" for i in range(20)] + ["usr/share/dotnet/LICENSE.txt", "usr/share/dotnet/ThirdPartyNotices.txt"]:
             image.files[name] = {"type": "file", "sha256": "1" * 64}
         image.files["var/lib/dpkg/status"] = {"type": "file", "data": b"Package: libc6\nStatus: install ok installed\nVersion: 1\n\n"}
         image.files["usr/share/doc/libc6/copyright"] = {"type": "file", "sha256": "2" * 64}
         self.assertEqual(audit.audit_sources(image, context, "validator", reference)["verified_source_files"], 8)
-        core_path = oci.SOURCE + "validator/.deps/pkhex/PKHeX.Core/Example.cs"
+        core_path = oci.SOURCE + "src/validator/.deps/pkhex/PKHeX.Core/Example.cs"
         image.files[core_path]["data"] = b"changed core"
         with self.assertRaisesRegex(ValueError, "changed packaged"):
             audit.audit_sources(image, context, "validator", reference)
@@ -254,7 +254,7 @@ class EvidenceTests(unittest.TestCase):
         for name in ("LICENSE", "NOTICE"):
             (self.context / name).write_bytes(name.encode())
             image.files["usr/share/dswt/" + name] = {"type": "file", "data": name.encode()}
-        (self.context / "server/migrations").mkdir(parents=True)
+        (self.context / "src/server/migrations").mkdir(parents=True)
         image.files["var/lib/dpkg/status"] = {"type": "file", "data": b"Package: libc6\nStatus: install ok installed\nVersion: 1\n\nPackage: libpq5\nStatus: install ok installed\nVersion: 16\n\n"}
         for name in ["libc6", "postgresql-16"] + ["unrelated" + str(i) for i in range(25)]:
             image.files[f"usr/share/doc/{name}/copyright"] = {"type": "file", "sha256": "1" * 64}
@@ -330,7 +330,7 @@ class EvidenceTests(unittest.TestCase):
         (database / "trivy.db").write_bytes(b"fixed advisory bytes")
         (database / "metadata.json").write_text('{"UpdatedAt":"2026-10-28"}')
         image = oci.Image()
-        prefix = oci.SOURCE + "validator/.deps/pkhex/PKHeX.Core/Resources/"
+        prefix = oci.SOURCE + "src/validator/.deps/pkhex/PKHeX.Core/Resources/"
         resources = {}
         for i in range(1731):
             value = {"size": 1, "sha256": oci.sha256(bytes([i % 256]))}
@@ -357,11 +357,11 @@ class EvidenceTests(unittest.TestCase):
                 audit.evidence_bindings(self.context, altered, "validator", image, metadata)
 
     def test_dotnet_runtime_coverage_cannot_be_replaced_by_source_lockfile_results(self):
-        (self.context / "validator").mkdir()
-        (self.context / "validator/packages.lock.json").write_text(json.dumps({"dependencies": {"net10.0": {
+        (self.context / "src/validator").mkdir(parents=True)
+        (self.context / "src/validator/packages.lock.json").write_text(json.dumps({"dependencies": {"net10.0": {
             "Google.Protobuf": {"type": "Direct", "resolved": "3.36.2"}}}}))
         report, sbom = self.scan()
-        report["Results"].append({"Target": "source/validator/packages.lock.json", "Packages": [{"Name": "Google.Protobuf", "Version": "3.36.2"}]})
+        report["Results"].append({"Target": "source/src/validator/packages.lock.json", "Packages": [{"Name": "Google.Protobuf", "Version": "3.36.2"}]})
         sbom["components"].append({"name": "Google.Protobuf", "version": "3.36.2"})
         with self.assertRaisesRegex(ValueError, "runtime packages"):
             audit.scanner_coverage(report, sbom, "validator", self.context, "sha256:config", self.expected_os)

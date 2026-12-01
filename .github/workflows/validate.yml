@@ -31,12 +31,12 @@ jobs:
         with:
           version: "0.17.6"
           args: check
-          src: scripts tools deploy validator
+          src: scripts tools deploy src/validator
 
       - name: Check build inputs
         run: |
           bash -n scripts/build/build-rom.sh
-          python3 -m json.tool licensing/redistribution.json >/dev/null
+          python3 -m json.tool LICENSES/redistribution.json >/dev/null
 
   client-tools:
     name: Test client build and port tools
@@ -50,7 +50,7 @@ jobs:
 
       - name: Test client build and port tools
         run: |
-          for suite in scripts/build/tests scripts/prepare/tests scripts/port/tests client/core/tests/contracts client/games/tests; do
+          for suite in scripts/build/tests scripts/prepare/tests scripts/port/tests src/client/core/tests/contracts src/client/games/tests; do
             python3 -m unittest discover -s "$suite"
           done
 
@@ -71,7 +71,7 @@ jobs:
           "$RUNNER_TEMP/dswt-policy/bin/python" tools/local-stack/isolation.py policy
           "$RUNNER_TEMP/dswt-policy/bin/python" -m unittest discover -s tools/local-stack/__tests__
           python3 -m unittest discover -s deploy/__tests__
-          python3 -m unittest discover -s validator/__tests__
+          python3 -m unittest discover -s src/validator/__tests__
           python3 -m unittest discover -s tools/image-audit/__tests__
 
   patcher-tools:
@@ -118,7 +118,7 @@ jobs:
       - name: Build server and run integration tests
         uses: ./.github/actions/build-image
         with:
-          file: server/Dockerfile
+          file: src/server/Dockerfile
           tag: dswt-server
           scope: connectivity-server
 
@@ -134,10 +134,10 @@ jobs:
       - name: Build pinned TLS profile and run conformance tests
         run: |
           tls_source="$(python3 scripts/prepare/prepare-tls.py)"
-          cmake -S client/core/tests -B game/tls-tests -DMBEDTLS_SOURCE="$tls_source"
+          cmake -S src/client/core/tests -B game/tls-tests -DMBEDTLS_SOURCE="$tls_source"
           cmake --build game/tls-tests --parallel 2
           ctest --test-dir game/tls-tests --output-on-failure
-          python3 client/core/tests/test_tls.py game/tls-tests/tls_probe
+          python3 src/client/core/tests/test_tls.py game/tls-tests/tls_probe
 
   ds-companion:
     name: Build and test DS companion
@@ -157,7 +157,7 @@ jobs:
         run: echo "$GH_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
       - name: Build and run companion host tests
         run: |
-          cmake -S client/companion/tests -B game/companion-tests
+          cmake -S src/client/companion/tests -B game/companion-tests
           cmake --build game/companion-tests --parallel "$(nproc)"
           ctest --test-dir game/companion-tests --output-on-failure --parallel "$(nproc)"
       - name: Build companion with the dummy connection profile
@@ -186,14 +186,14 @@ jobs:
       - name: Build dswt-validator-tests
         uses: ./.github/actions/build-image
         with:
-          file: validator/Dockerfile
+          file: src/validator/Dockerfile
           tag: dswt-validator-tests
           scope: dswt-validator-tests
           target: validator-tests
       - name: Build dswt-validator
         uses: ./.github/actions/build-image
         with:
-          file: validator/Dockerfile
+          file: src/validator/Dockerfile
           tag: dswt-validator
           scope: dswt-validator
       - name: Run pinned core and run worker and gRPC conformance tests
@@ -202,4 +202,4 @@ jobs:
             --network none --read-only --tmpfs /tmp:rw,noexec,nosuid,nodev,size=64m \
             dswt-validator-tests
           docker run --rm --entrypoint sh dswt-validator -c \
-            'test -s /usr/share/dswt-validator/source/LICENSE && test -s /usr/share/dswt-validator/source/validator/LICENSE'
+            'test -s /usr/share/dswt-validator/source/LICENSE && test -s /usr/share/dswt-validator/source/src/validator/LICENSE'

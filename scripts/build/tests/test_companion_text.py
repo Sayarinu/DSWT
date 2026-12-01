@@ -35,10 +35,10 @@ class CompanionTextTests(unittest.TestCase):
         return path
 
     def test_every_real_message_has_seven_languages(self):
-        messages = self.tool.load_messages([ROOT / 'client/games/res/text/wonder_trade.json',
-                                           ROOT / 'client/companion/res/text/companion.json'])
+        messages = self.tool.load_messages([ROOT / 'src/client/games/res/text/wonder_trade.json',
+                                           ROOT / 'src/client/companion/res/text/companion.json'])
         self.assertGreater(len(messages), 60)
-        companion = json.loads((ROOT / 'client/companion/res/text/companion.json').read_text())
+        companion = json.loads((ROOT / 'src/client/companion/res/text/companion.json').read_text())
         self.assertIn('native review', companion['comment'])
         self.assertTrue(all(set(self.tool.LANGUAGES) <= row.keys() for row in messages))
 
@@ -115,7 +115,7 @@ class CompanionTextTests(unittest.TestCase):
                 download.assert_called_once()
 
     def test_make_explains_missing_text_for_default_and_cleaned_builds(self):
-        shutil.copy2(ROOT / 'client/companion/Makefile', self.directory)
+        shutil.copy2(ROOT / 'src/client/companion/Makefile', self.directory)
         (self.directory / 'src').mkdir()
         for build in ('build', 'custom-build'):
             with self.subTest(build=build):
@@ -126,7 +126,7 @@ class CompanionTextTests(unittest.TestCase):
                         (text / name).touch()
                     subprocess.run(['make', 'clean', f'BUILDDIR={build}'],
                                    cwd=self.directory, capture_output=True, check=True)
-                result = subprocess.run(['make', f'BUILDDIR={build}', f'CLIENT={ROOT / "client/core"}'], cwd=self.directory,
+                result = subprocess.run(['make', f'BUILDDIR={build}', f'CLIENT={ROOT / "src/client/core"}'], cwd=self.directory,
                                         text=True, capture_output=True)
                 self.assertNotEqual(result.returncode, 0)
                 self.assertIn('scripts/build/build-companion.sh', result.stderr)
@@ -135,7 +135,7 @@ class CompanionTextTests(unittest.TestCase):
 
     def test_selected_variant_matches_redistribution_pin(self):
         self.assertTrue(self.tool.FONT_URL.endswith('/src/Galmuri11-Condensed.kbitx'))
-        inventory = json.loads((ROOT / 'licensing/redistribution.json').read_text())
+        inventory = json.loads((ROOT / 'LICENSES/redistribution.json').read_text())
         entry, = [entry for entry in inventory['components'] if 'Galmuri' in entry['name']]
         self.assertIn('Galmuri11 Condensed v2.40.4', entry['name'])
         self.assertIn(self.tool.FONT_URL.replace('raw.githubusercontent.com', 'github.com')

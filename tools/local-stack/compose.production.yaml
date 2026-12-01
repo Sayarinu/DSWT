@@ -33,7 +33,7 @@ services:
     volumes:
       - archive:/archive
       - type: bind
-        source: ../../server/wal-archive.sh
+        source: ../../src/server/wal-archive.sh
         target: /usr/local/bin/wal-archive.sh
         read_only: true
 
@@ -45,7 +45,7 @@ services:
   gateway:
     build:
       context: ../..
-      dockerfile: server/Dockerfile
+      dockerfile: src/server/Dockerfile
       target: production
     entrypoint: [/usr/local/bin/dswt-server]
     command: !reset null

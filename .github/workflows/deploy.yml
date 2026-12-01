@@ -10,16 +10,16 @@ on:
       - main
     # What the images, the synced server files or the deploy itself are made of.
     paths:
-      - server/**
-      - client/core/src/wonder_trade/pokemon_codec.c
-      - client/core/include/wonder_trade/pokemon_codec.h
-      - client/core/include/wonder_trade/wire_layout.h
-      - validator/**
+      - src/server/**
+      - src/client/core/src/wonder_trade/pokemon_codec.c
+      - src/client/core/include/wonder_trade/pokemon_codec.h
+      - src/client/core/include/wonder_trade/wire_layout.h
+      - src/validator/**
       - LICENSE
       - NOTICE
       - deploy/**
       - "!deploy/terraform/**"
-      - protocol/**
+      - src/shared/protocol/**
       - .github/workflows/deploy.yml
       - .github/workflows/publish-images.yml
   workflow_dispatch:

@@ -24,8 +24,8 @@ class BuildCompanionTests(unittest.TestCase):
         # The real profile tool and the production profile.
         for name in ('build-companion.sh', 'configure-connection.py'):
             shutil.copy2(ROOT / 'scripts/build' / name, self.scripts / 'build')
-        (self.root / 'client/companion').mkdir(parents=True)
-        shutil.copy2(ROOT / 'client/companion/production-connection-profile.json', self.root / 'client/companion')
+        (self.root / 'src/client/companion').mkdir(parents=True)
+        shutil.copy2(ROOT / 'src/client/companion/production-connection-profile.json', self.root / 'src/client/companion')
         self.tls = self.root / 'TLS source'
         self.tls.mkdir()
         self.log = self.root / 'calls.jsonl'
@@ -101,7 +101,7 @@ def record(tool, args):
                                  'dswt-companion-builder', str(builder)])
         self.assertEqual(run[run.index('--user') + 1], f'{os.getuid()}:{os.getgid()}')
         mounts = [run[i + 1] for i, arg in enumerate(run) if arg == '-v']
-        self.assertEqual(mounts, [f'{self.root}/client:/dswt/client:ro',
+        self.assertEqual(mounts, [f'{self.root}/src/client:/dswt/client:ro',
                                   f'{self.tls}:/tls:ro', f'{self.output}:/out'])
         self.assertEqual(run[run.index('-w') + 1], '/dswt/client/companion')
         make = run[run.index('dswt-companion-builder'):]
@@ -160,7 +160,7 @@ class CompanionBuilderTests(unittest.TestCase):
             r'^FROM skylyrac/blocksds:slim-v\d+\.\d+\.\d+@sha256:[0-9a-f]{64} AS companion$', re.M))
 
     def test_placeholder_profile_names_no_real_server(self):
-        profile = json.loads((ROOT / 'client/companion/connection-profile.json').read_text())
+        profile = json.loads((ROOT / 'src/client/companion/connection-profile.json').read_text())
         self.assertTrue(profile['hostname'].endswith('.invalid'))
         self.assertTrue(profile['ipv4'].startswith('192.0.2.'))  # TEST-NET-1
 

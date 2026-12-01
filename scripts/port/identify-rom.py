@@ -10,7 +10,7 @@ import sys
 
 
 ROOT = Path(__file__).resolve().parents[2]
-CATALOG = ROOT / "client/games/compatibility.json"
+CATALOG = ROOT / "src/client/games/compatibility.json"
 SCHEMA_VERSION = 2
 CHUNK = 1024 * 1024
 

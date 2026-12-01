@@ -9,7 +9,7 @@ if [[ $# != 0 ]]; then
     exit 2
 fi
 # Local stacks can override the public release profile.
-profile="${CONNECTION_PROFILE:-$repo_root/client/companion/production-connection-profile.json}"
+profile="${CONNECTION_PROFILE:-$repo_root/src/client/companion/production-connection-profile.json}"
 build_jobs="${COMPANION_BUILD_JOBS:-$(getconf _NPROCESSORS_ONLN)}"
 if [[ ! "$build_jobs" =~ ^[1-9][0-9]*$ ]]; then
     echo "COMPANION_BUILD_JOBS must be a positive integer without leading zeros" >&2
@@ -41,7 +41,7 @@ builder="$repo_root/tools/builders/companion-builder"
 docker build -f "$builder/Dockerfile" -t "$image" "$builder"
 # The sources are read-only; everything the build writes goes to /out.
 docker run --rm -e "CP_CARD_SAVE_WRITES=${CP_CARD_SAVE_WRITES:-0}" --user "$(id -u):$(id -g)" \
-    -v "$repo_root/client:/dswt/client:ro" \
+    -v "$repo_root/src/client:/dswt/client:ro" \
     -v "$tls_workspace:/tls:ro" \
     -v "$output:/out" \
     -w /dswt/client/companion "$image" \

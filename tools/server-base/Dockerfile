@@ -10,7 +10,7 @@ FROM ubuntu:24.04@sha256:24737cef17f4e22b1977df7d9a05e77c4e28b7da5b8911f8d8ccda1
 LABEL org.opencontainers.image.source="https://github.com/Sayarinu/DSWT" \
       org.opencontainers.image.description="DSWT server base with Ubuntu 24.04 packages from the 20261027T000000Z snapshot"
 COPY --from=certificates /tmp/ca-certificates.crt /etc/ssl/certs/ca-certificates.crt
-COPY server/ubuntu.sources /etc/apt/sources.list.d/ubuntu.sources
+COPY src/server/ubuntu.sources /etc/apt/sources.list.d/ubuntu.sources
 
 FROM base AS build-base
 RUN apt-get -o Acquire::Retries=8 -o APT::Update::Error-Mode=any update \
