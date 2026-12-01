@@ -31,9 +31,9 @@ PINS = Path(__file__).with_name("pins.json")
 PUBLIC_SELFTESTS = Path(__file__).with_name("public-selftests.json")
 SERVICES = ("server", "validator")
 SERVER_CODEC_INPUTS = (
-    "client/core/src/wonder_trade/pokemon_codec.c",
-    "client/core/include/wonder_trade/pokemon_codec.h",
-    "client/core/include/wonder_trade/wire_layout.h",
+    "src/client/core/src/wonder_trade/pokemon_codec.c",
+    "src/client/core/include/wonder_trade/pokemon_codec.h",
+    "src/client/core/include/wonder_trade/wire_layout.h",
 )
 SOURCE_REPOSITORY = "https://github.com/Sayarinu/DSWT"
 
@@ -85,7 +85,7 @@ def server_base_pins(dockerfile):
 
 
 def verify_server_bases(workspace, report, metadata):
-    pins = server_base_pins(workspace / "contexts/server/server/Dockerfile")
+    pins = server_base_pins(workspace / "contexts/server/src/server/Dockerfile")
     if report["pins"]["server_bases"] != pins:
         raise ValueError("Reported server bases differ from the staged Dockerfile")
     expected = []
@@ -112,7 +112,7 @@ def git(*args):
 
 
 def context_files(root, service, tracked):
-    rules = (root / service / "Dockerfile.dockerignore").read_text().splitlines()
+    rules = (root / "src" / service / "Dockerfile.dockerignore").read_text().splitlines()
     if [r for r in rules if r and not r.startswith("#")][0] != "**":
         raise ValueError("Service context must deny all files first")
     included = set()
@@ -124,14 +124,14 @@ def context_files(root, service, tracked):
         path = oci.safe_path(rule[1:].rstrip("/"))
         if not rule.endswith("/"):
             included.add(path)
-    expected = {p for p in tracked if p.startswith(service + "/") and (root / p).exists()}
+    expected = {p for p in tracked if p.startswith(f"src/{service}/") and (root / p).exists()}
     expected.update(("LICENSE", "NOTICE"))
     if service == "server":
         expected.update(SERVER_CODEC_INPUTS)
     if service == "validator":
-        expected.add("server/proto/trade.proto")
+        expected.add("src/server/proto/trade.proto")
     if included != expected:
-        raise ValueError(f"Update {service}/Dockerfile.dockerignore for reviewed tracked files: "
+        raise ValueError(f"Update src/{service}/Dockerfile.dockerignore for reviewed tracked files: "
                          f"missing={sorted(expected - included)}, unexpected={sorted(included - expected)}")
     for name in included:
         path = root / name
@@ -165,13 +165,13 @@ def audit_sources(image, context, service, pkhex_archive=None):
     if service == "server":
         for name in ("LICENSE", "NOTICE"):
             expected["usr/share/dswt/" + name] = (context / name).read_bytes()
-        for path in (context / "server/migrations").iterdir():
+        for path in (context / "src/server/migrations").iterdir():
             expected["usr/local/share/dswt/migrations/" + path.name] = path.read_bytes()
     else:
         for path in context.rglob("*"):
             if path.is_file():
                 expected[oci.SOURCE + path.relative_to(context).as_posix()] = path.read_bytes()
-        pin = dict(line.split("=", 1) for line in (context / "validator/upstream.env").read_text().splitlines())
+        pin = dict(line.split("=", 1) for line in (context / "src/validator/upstream.env").read_text().splitlines())
         if digest_file(pkhex_archive) != pin["PKHEX_ARCHIVE_SHA256"]:
             raise ValueError("Pinned PKHeX source archive hash mismatch")
         prefix = "PKHeX-" + pin["PKHEX_REVISION"] + "/"
@@ -189,12 +189,12 @@ def audit_sources(image, context, service, pkhex_archive=None):
                     continue
                 if not entry.isfile():
                     raise ValueError("Linked PKHeX source file")
-                expected[oci.SOURCE + "validator/.deps/pkhex/" + relative] = archive.extractfile(entry).read()
-        for line in (context / "validator/runtime-sources.tsv").read_text().splitlines():
+                expected[oci.SOURCE + "src/validator/.deps/pkhex/" + relative] = archive.extractfile(entry).read()
+        for line in (context / "src/validator/runtime-sources.tsv").read_text().splitlines():
             if not line or line.startswith("#"):
                 continue
             name, _, revision, digest, _ = line.split()
-            path = oci.SOURCE + f"validator/.deps/runtime-source/{name}-{revision}.tar.gz"
+            path = oci.SOURCE + f"src/validator/.deps/runtime-source/{name}-{revision}.tar.gz"
             if oci.sha256(image.data(path)) != digest:
                 raise ValueError("Runtime source archive mismatch: " + name)
             expected[path] = image.data(path)
@@ -255,7 +255,7 @@ def public_selftest_bindings(image, policy):
 
 
 def resource_evidence(image, resources):
-    prefix = oci.SOURCE + "validator/.deps/pkhex/PKHeX.Core/Resources/"
+    prefix = oci.SOURCE + "src/validator/.deps/pkhex/PKHeX.Core/Resources/"
     def manifest_name(path):
         folder, name = path[len(prefix):].rsplit("/", 1)
         # Match MSBuild's directory identifiers for this exact pinned source.
@@ -313,7 +313,7 @@ def scanner_coverage(report, sbom, service, context, config_digest, expected_os)
                for p in r.get("Packages", [])]
     if service == "validator":
         actual = {(p["Name"], p["Version"]) for p in runtime}
-        locked = json.loads((context / "validator/packages.lock.json").read_text())["dependencies"]["net10.0"]
+        locked = json.loads((context / "src/validator/packages.lock.json").read_text())["dependencies"]["net10.0"]
         required = {(name, value["resolved"]) for name, value in locked.items()
                     if value["type"] != "Project" and name != "Grpc.Tools"}
         if not required.issubset(actual):
@@ -371,7 +371,7 @@ class Runner:
     def build(self, service, *, test=False):
         target = service + ("-tests" if test else "")
         args = ["buildx", "build", "--builder", self.name, "--platform", self.platform,
-                "--file", str(self.workspace / "contexts" / service / service / "Dockerfile"),
+                "--file", str(self.workspace / "contexts" / service / "src" / service / "Dockerfile"),
                 # The test image only runs here, and Docker's classic image store can't load provenance.
                 "--provenance=" + ("false" if test else "mode=max"), "--sbom=false", "--progress=plain",
                 "--label", "org.opencontainers.image.revision=" + git("rev-parse", "HEAD"),
@@ -388,15 +388,15 @@ class Runner:
     def prove_context(self, service, expected):
         context = self.workspace / "context-probes" / service
         shutil.copytree(self.workspace / "contexts" / service, context)
-        sentinels = ["game/private.nds", service + "/.env", service + "/unlisted.txt",
-                     "server/src/unexpected_private.cpp" if service == "server" else "validator/UnexpectedPrivate.cs",
-                     "server/tests/unit/unexpected_private.cpp" if service == "server" else "validator/tests/UnexpectedPrivate.cs"]
+        sentinels = ["game/private.nds", f"src/{service}/.env", f"src/{service}/unlisted.txt",
+                     "src/server/src/unexpected_private.cpp" if service == "server" else "src/validator/UnexpectedPrivate.cs",
+                     "src/server/tests/unit/unexpected_private.cpp" if service == "server" else "src/validator/tests/UnexpectedPrivate.cs"]
         for name in sentinels:
             path = context / name
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_bytes(oci.PRIVATE_SENTINEL)
         (context / "Dockerfile").write_text("FROM scratch\nCOPY . /context/\n")
-        shutil.copyfile(context / service / "Dockerfile.dockerignore", context / "Dockerfile.dockerignore")
+        shutil.copyfile(context / "src" / service / "Dockerfile.dockerignore", context / "Dockerfile.dockerignore")
         exported = self.workspace / (service + ".context.tar")
         self.run(["buildx", "build", "--builder", self.name, "--platform", self.platform, "--provenance=false",
                   "--output", "type=tar,dest=" + str(exported), str(context)], "prove-context-" + service)
@@ -567,8 +567,8 @@ def main():
         tracked = set(git("ls-files").splitlines())
         for service in SERVICES:
             report["contexts"][service] = stage_context(ROOT, workspace / "contexts" / service, service, tracked)
-        report["pins"]["server_bases"] = server_base_pins(workspace / "contexts/server/server/Dockerfile")
-        pin = dict(line.split("=", 1) for line in (ROOT / "validator/upstream.env").read_text().splitlines())
+        report["pins"]["server_bases"] = server_base_pins(workspace / "contexts/server/src/server/Dockerfile")
+        pin = dict(line.split("=", 1) for line in (ROOT / "src/validator/upstream.env").read_text().splitlines())
         url = "https://codeload.github.com/kwsch/PKHeX/tar.gz/" + pin["PKHEX_REVISION"]
         with urllib.request.urlopen(url, timeout=120) as source, (workspace / "pkhex-source.tar.gz").open("xb") as target:
             shutil.copyfileobj(source, target)

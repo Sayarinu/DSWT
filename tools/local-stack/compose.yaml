@@ -3,7 +3,7 @@ x-server: &server
   platform: linux/amd64
   build:
     context: ../..
-    dockerfile: server/Dockerfile
+    dockerfile: src/server/Dockerfile
     target: build
   user: ${DSWT_LOCAL_UID}:${DSWT_LOCAL_GID}
   read_only: true
@@ -73,7 +73,7 @@ services:
     platform: ${DSWT_LOCAL_PLATFORM}
     build:
       context: ../..
-      dockerfile: validator/Dockerfile
+      dockerfile: src/validator/Dockerfile
     network_mode: service:gateway
     environment:
       WT_VALIDATOR_WORKERS: ${DSWT_LOCAL_VALIDATOR_WORKERS:-2}

@@ -48,7 +48,7 @@ def load_module(name, path):
     return module
 
 
-wire = load_module("local_stack_wire", ROOT / "protocol/wire.py")
+wire = load_module("local_stack_wire", ROOT / "src/shared/protocol/wire.py")
 connection_profile = load_module("local_stack_connection", ROOT / "scripts/build/configure-connection.py")
 
 

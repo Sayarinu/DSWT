@@ -25,7 +25,7 @@ ROOT = Path(__file__).resolve().parent.parent
 LOCAL = Path(subprocess.check_output(["git", "-C", str(ROOT), "rev-parse", "--path-format=absolute", "--git-common-dir"],
                                      text=True).strip()).parent / "game/dswt-production"  # Survives worktree removal.
 REGISTRY = "ghcr.io/sayarinu"
-IMAGES = {"dswt-server": ("server/Dockerfile", "--platform", "linux/amd64", "--target", "production"), "dswt-validator": ("validator/Dockerfile",)}
+IMAGES = {"dswt-server": ("src/server/Dockerfile", "--platform", "linux/amd64", "--target", "production"), "dswt-validator": ("src/validator/Dockerfile",)}
 REMOTE = "/opt/dswt"
 REMOTE_USER = "dswt"
 ADMIN = "dswt_admin"
@@ -259,7 +259,7 @@ mv "$envtmp" .env""")
         subprocess.run([*rsync, f"{ROOT}/deploy/postgres/", f"{self.address}:{REMOTE}/postgres/"], check=True)
         subprocess.run(["rsync", "-t", "--chmod=F644", "-e", transport, f"{ROOT}/deploy/compose.yaml",
                         f"{self.address}:{REMOTE}/compose.yaml"], check=True)
-        subprocess.run(["rsync", "-t", "--chmod=F755", "-e", transport, f"{ROOT}/server/wal-archive.sh",
+        subprocess.run(["rsync", "-t", "--chmod=F755", "-e", transport, f"{ROOT}/src/server/wal-archive.sh",
                         f"{ROOT}/deploy/backup-uploader.sh", f"{ROOT}/deploy/rotate-archive.sh", f"{self.address}:{REMOTE}/"],
                        check=True)
         # Prune the local WAL archive between releases, not only when one deploys.
@@ -365,7 +365,7 @@ mv "$envtmp" .env""")
 
     def ready(self):
         """Ask the public endpoint for status over the only TLS suite the ROM offers."""
-        wire = load_module("deploy_wire", ROOT / "protocol/wire.py")
+        wire = load_module("deploy_wire", ROOT / "src/shared/protocol/wire.py")
         context = ssl.create_default_context(cadata=self.pinned_certificate())
         context.minimum_version = context.maximum_version = ssl.TLSVersion.TLSv1_2
         context.set_ciphers("ECDHE-ECDSA-CHACHA20-POLY1305")

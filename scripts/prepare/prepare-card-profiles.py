@@ -6,7 +6,7 @@ import struct
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-OUT = ROOT / "client/companion/src/platform/nds/card_profiles.inc"
+OUT = ROOT / "src/client/companion/src/platform/nds/card_profiles.inc"
 PAGE = 512
 MAIN_DATA_START = 0x8000
 # Main-program and data pages which distinguish regional builds and revisions.
@@ -47,7 +47,7 @@ def separation_page(paths, limit):
 
 
 def main():
-    variants = json.loads((ROOT / "client/games/compatibility.json").read_text())["variants"]
+    variants = json.loads((ROOT / "src/client/games/compatibility.json").read_text())["variants"]
     groups = {}
     for variant in variants:
         name = variant["id"]

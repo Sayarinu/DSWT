@@ -364,13 +364,13 @@ enum Language {
         self.assertEqual(platinum.text_bank_ids(header), {"TEXT_BANK_START_MENU": 367, "TEXT_BANK_WONDER_TRADE": 724})
 
     def test_every_language_has_a_menu_label_and_build_deltas(self):
-        strings = json.loads((platinum.ROOT / "client/games/res/text/wonder_trade.json").read_text())
+        strings = json.loads((platinum.ROOT / "src/client/games/res/text/wonder_trade.json").read_text())
         label = next(message for message in strings["messages"] if message["id"] == platinum.MENU_LABEL)
         self.assertIs(strings["messages"][48], label)  # keep the original menu label ID
-        patch = (platinum.ROOT / "client/games/pokeplatinum.patch").read_text()
+        patch = (platinum.ROOT / "src/client/games/pokeplatinum.patch").read_text()
         self.assertIn(f'"en_US": "{label["en_US"]}"', patch)
-        catalogue = {row["id"]: row for row in json.loads((platinum.ROOT / "client/games/compatibility.json").read_text())["variants"]}
-        layout = json.loads((platinum.ROOT / "client/core/save-layouts/save-layout.json").read_text())
+        catalogue = {row["id"]: row for row in json.loads((platinum.ROOT / "src/client/games/compatibility.json").read_text())["variants"]}
+        layout = json.loads((platinum.ROOT / "src/client/core/save-layouts/save-layout.json").read_text())
         for language, (variant, _, key, deltas) in platinum.LANGUAGES.items():
             with self.subTest(language=language):
                 self.assertTrue(label[key])

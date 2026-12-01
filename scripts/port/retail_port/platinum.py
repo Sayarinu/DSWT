@@ -30,7 +30,7 @@ ROOT = Path(__file__).resolve().parents[3]
 _spec = importlib.util.spec_from_file_location("prepare_game", ROOT / "scripts/prepare/prepare-game.py")
 prepare_game = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(prepare_game)
-RETAIL = ROOT / "client/games/retail"
+RETAIL = ROOT / "src/client/games/retail"
 # Port-only source changes: keep the retail StartMenu layout that unpatched code reads.
 PORT_PATCH = RETAIL / "platinum-port.patch"
 # id: (catalogue variant, language enumerator, text column, build deltas)
@@ -181,7 +181,7 @@ class Target:
         self.language = language
         self.variant_id, self.language_name, self.text_key, deltas = LANGUAGES[language]
         self.deltas = [RETAIL / name for name in deltas]
-        layout = json.loads((ROOT / "client/core/save-layouts/save-layout.json").read_text())
+        layout = json.loads((ROOT / "src/client/core/save-layouts/save-layout.json").read_text())
         korean = self.variant_id.endswith(layout["korean_target_suffix"])
         self.save_magic = layout["footer_magic"]["korean" if korean else "international"]
         self.workspace, self.pristine, self.work = (Path(p).resolve() for p in (workspace, pristine, work))
@@ -196,7 +196,7 @@ class Target:
         self.us_rom = us_path.read_bytes()
         require(sha256(self.us_rom) == catalogue[US_VARIANT]["sha256"],
                 f"{us_path} is not a pristine {US_VARIANT} build; build it with ROM_REVISION=1 --pristine")
-        pin = json.loads((ROOT / "client/games/upstream.json").read_text())["revision"]
+        pin = json.loads((ROOT / "src/client/games/upstream.json").read_text())["revision"]
         for tree in (self.workspace, self.pristine):
             require(git(tree, "rev-parse", "HEAD").decode().strip() == pin, f"{tree} is not at upstream {pin}")
         self.modules = nds.modules(self.rom)
@@ -211,11 +211,11 @@ class Target:
     def replaced_files(self):
         """Upstream sources and headers the client patch changes, from the workspace's own diff.
 
-        The workspace must hold exactly what prepare-game.py puts there from client/ now."""
+        The workspace must hold exactly what prepare-game.py puts there from src/client/ now."""
         _, desired = prepare_game.overlay_files(ROOT, self.workspace)
         stale = sorted(name for name, content in desired.items()
                        if not (self.workspace / name).is_file() or (self.workspace / name).read_bytes() != content)
-        require(not stale, f"the workspace is older than client/ ({', '.join(stale[:3])}); rebuild it with build-rom.sh")
+        require(not stale, f"the workspace is older than src/client/ ({', '.join(stale[:3])}); rebuild it with build-rom.sh")
         changed = git(self.workspace, "diff", "--name-only", "HEAD", "--", "src", "include").decode().split()
         self.files = sorted(name for name in changed if name.startswith("src/") and name.endswith(".c"))
         self.headers = sorted(name for name in changed if name.startswith("include/") and name.endswith(".h"))

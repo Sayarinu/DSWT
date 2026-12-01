@@ -112,7 +112,7 @@ jobs:
         run: echo "$GH_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
       - name: Build with the public production profile
         env:
-          CONNECTION_PROFILE: client/companion/production-connection-profile.json
+          CONNECTION_PROFILE: src/client/companion/production-connection-profile.json
           CP_CARD_SAVE_WRITES: "1"
         run: scripts/build/build-companion.sh
       - name: Inspect and package the DS and DSi ROM

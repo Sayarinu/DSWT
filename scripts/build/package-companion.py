@@ -25,14 +25,14 @@ LICENSES = (
     "LICENSES/GPL-3.0-or-later.txt",
     "LICENSES/OFL-1.1.txt",
     "LICENSES/WTFPL.txt",
-    "licensing/ds-companion-blocksds.txt",
-    "licensing/ds-companion-dswifi.txt",
-    "licensing/ds-companion-fatfs.txt",
-    "licensing/ds-companion-libnds.txt",
-    "licensing/ds-companion-lwip.txt",
-    "licensing/ds-companion-mbedtls.txt",
-    "licensing/ds-companion-picolibc.txt",
-    "licensing/mbedtls.txt",
+    "LICENSES/notices/ds-companion-blocksds.txt",
+    "LICENSES/notices/ds-companion-dswifi.txt",
+    "LICENSES/notices/ds-companion-fatfs.txt",
+    "LICENSES/notices/ds-companion-libnds.txt",
+    "LICENSES/notices/ds-companion-lwip.txt",
+    "LICENSES/notices/ds-companion-mbedtls.txt",
+    "LICENSES/notices/ds-companion-picolibc.txt",
+    "LICENSES/notices/mbedtls.txt",
 )
 INSTALL = """DSWT
 

@@ -30,8 +30,8 @@ def seed_record(seed, generation):
     return bytes(record)
 
 
-LAYOUTS = ("client/core/save-layouts/save-layout.json", "client/core/save-layouts/save-layout-hgss.json", "client/core/save-layouts/save-layout-dp.json",
-           "client/core/save-layouts/save-layout-bw.json", "client/core/save-layouts/save-layout-b2w2.json")
+LAYOUTS = ("src/client/core/save-layouts/save-layout.json", "src/client/core/save-layouts/save-layout-hgss.json", "src/client/core/save-layouts/save-layout-dp.json",
+           "src/client/core/save-layouts/save-layout-bw.json", "src/client/core/save-layouts/save-layout-b2w2.json")
 TARGETS = ("us-rev0", "us-rev1", "europe", "france", "germany", "italy", "spain", "japan", "platinum-korea", "heartgold-us-rev0", "soulsilver-us-rev0",
            "diamond-us-rev5", "pearl-us-rev5", "heartgold-europe", "soulsilver-europe", "heartgold-france", "heartgold-germany", "heartgold-italy", "heartgold-spain", "soulsilver-france", "soulsilver-germany", "soulsilver-italy", "soulsilver-spain", "heartgold-korea", "soulsilver-korea", "heartgold-japan", "soulsilver-japan", "diamond-europe-rev5",
            "pearl-europe-rev5", "diamond-france", "diamond-germany", "diamond-italy", "diamond-spain", "pearl-france", "pearl-germany", "pearl-italy", "pearl-spain", "diamond-korea", "pearl-korea", "diamond-japan", "pearl-japan", "black-us", "white-us", "black2-us", "white2-us")
@@ -44,9 +44,9 @@ TARGETS = ("us-rev0", "us-rev1", "europe", "france", "germany", "italy", "spain"
 # keeps the musical distribution's marker (set: the game reads the area that
 # holds the journal banks).
 MAIN_SAVES = {
-    "client/games/upstream-aletheia.json": {"blocks": 69, "trainer_block": 27, "trainer_offset": 0x19400,
+    "src/client/games/upstream-aletheia.json": {"blocks": 69, "trainer_block": 27, "trainer_offset": 0x19400,
                                       "trainer_size": 0x68, "musical_marker": 0x3C},
-    "client/games/upstream-pokebw2.json": {"blocks": 74, "trainer_block": 27, "trainer_offset": 0x19400,
+    "src/client/games/upstream-pokebw2.json": {"blocks": 74, "trainer_block": 27, "trainer_offset": 0x19400,
                                      "trainer_size": 0xB0, "musical_marker": 0x3C},
 }
 MARKER_SET = 0xC21E

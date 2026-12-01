@@ -84,7 +84,7 @@ class Target(platinum.Target):
         country, self.language_name, self.text_key, deltas = LANGUAGES[language]
         self.variant_id = f"{game}-{country}"
         self.deltas = [RETAIL / name for name in deltas]
-        layout = json.loads((ROOT / "client/core/save-layouts/save-layout-hgss.json").read_text())
+        layout = json.loads((ROOT / "src/client/core/save-layouts/save-layout-hgss.json").read_text())
         korean = self.variant_id.endswith(layout["korean_target_suffix"])
         self.save_magic = layout["footer_magic"]["korean" if korean else "international"]
         self.workspace, self.pristine, self.work = (Path(p).resolve() for p in (workspace, pristine, work))
@@ -103,7 +103,7 @@ class Target(platinum.Target):
         self.us_rom = us_path.read_bytes()
         require(sha256(self.us_rom) == catalogue[base]["sha256"],
                 f"{us_path} is not a pristine {base} build; build it with ROM_GAME={game} --pristine")
-        pin = json.loads((ROOT / "client/games/upstream-pokeheartgold.json").read_text())["revision"]
+        pin = json.loads((ROOT / "src/client/games/upstream-pokeheartgold.json").read_text())["revision"]
         for tree in (self.workspace, self.pristine):
             require(git(tree, "rev-parse", "HEAD").decode().strip() == pin, f"{tree} is not at upstream {pin}")
         self.modules = nds.modules(self.rom)
@@ -122,7 +122,7 @@ class Target(platinum.Target):
         _, desired = prepare_game.overlay_files(ROOT, self.workspace, prepare_game.GAMES["hgss"])
         stale = sorted(name for name, content in desired.items()
                        if not (self.workspace / name).is_file() or (self.workspace / name).read_bytes() != content)
-        require(not stale, f"the workspace is older than client/ ({', '.join(stale[:3])}); rebuild it with build-rom.sh")
+        require(not stale, f"the workspace is older than src/client/ ({', '.join(stale[:3])}); rebuild it with build-rom.sh")
         changed = git(self.workspace, "diff", "--name-only", "HEAD", "--", "src", "include", "asm").decode().split()
         self.files = sorted(name for name in changed if name.startswith("src/") and name.endswith(".c"))
         self.headers = sorted(name for name in changed if name.startswith("include/") and name.endswith(".h"))
@@ -437,7 +437,7 @@ class Target(platinum.Target):
         work = self.work / "text"
         shutil.rmtree(work, ignore_errors=True)
         work.mkdir(parents=True)
-        strings = json.loads((ROOT / "client/games/files/msgdata/msg/msg_0829.json").read_bytes())
+        strings = json.loads((ROOT / "src/client/games/files/msgdata/msg/msg_0829.json").read_bytes())
         for message in strings["messages"]:
             message["en_US"] = message[self.text_key]
         (work / "wonder_trade.json").write_text(json.dumps(strings, ensure_ascii=False, indent=2))

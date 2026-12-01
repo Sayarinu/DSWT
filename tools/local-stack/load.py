@@ -466,7 +466,7 @@ class Load:
     def build_toolchain(self):
         if self.local.production:
             self.local.run(["build", "--platform", stack.SERVER_PLATFORM, "--target", "build",
-                            "--file", str(stack.ROOT / "server/Dockerfile"), "--tag", self.image, str(stack.ROOT)],
+                            "--file", str(stack.ROOT / "src/server/Dockerfile"), "--tag", self.image, str(stack.ROOT)],
                            timeout=3600)
 
     def build_probe(self):
@@ -474,7 +474,7 @@ class Load:
         tls = subprocess.run([sys.executable, str(stack.ROOT / "scripts/prepare/prepare-tls.py")], check=True, text=True,
                              capture_output=True, timeout=120).stdout.strip()
         build = self.directory / "native-build"
-        result = self.container("sh", "-euc", 'cmake -G Ninja -S "$1/client/core/tests" -B "$2" -DMBEDTLS_SOURCE="$3" >/dev/null '
+        result = self.container("sh", "-euc", 'cmake -G Ninja -S "$1/src/client/core/tests" -B "$2" -DMBEDTLS_SOURCE="$3" >/dev/null '
                                 '&& cmake --build "$2" --target trade_probe --parallel 4 >/dev/null', "build",
                                 str(stack.ROOT), str(build), tls, timeout=900)
         acceptance.require(result.returncode == 0, "native client build failed")

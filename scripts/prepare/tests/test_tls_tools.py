@@ -35,7 +35,7 @@ def synthetic_save(magic=0x20060623):
     return bytes(data)
 
 
-# Generation V saves (client/core/save-layouts/save-layout-bw.json, client/core/save-layouts/save-layout-b2w2.json): the
+# Generation V saves (src/client/core/save-layouts/save-layout-bw.json, src/client/core/save-layouts/save-layout-b2w2.json): the
 # main copies, the end of their blocks (where the CRC table starts), the block count,
 # the trainer data block's size, the musical distribution area, the journal banks and the targets.
 GEN_V = {
@@ -233,8 +233,8 @@ class TlsToolTests(unittest.TestCase):
     def test_tls_cache_detects_edits_and_escaping_symlinks(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
-            (root / "client/core").mkdir(parents=True)
-            (root / "client/core/tls-dependency.json").write_text(json.dumps({"version": "test", "sha256": "expected"}))
+            (root / "src/client/core").mkdir(parents=True)
+            (root / "src/client/core/tls-dependency.json").write_text(json.dumps({"version": "test", "sha256": "expected"}))
             source = root / "game/mbedtls-test"
             source.mkdir(parents=True)
             (source / "source.c").write_text("original")
@@ -245,7 +245,7 @@ class TlsToolTests(unittest.TestCase):
             (source / "source.c").write_text("changed")
             with self.assertRaisesRegex(ValueError, "differs"):
                 prepare.prepare(root)
-            (source / "escape").symlink_to(root / "client")
+            (source / "escape").symlink_to(root / "src/client")
             with self.assertRaisesRegex(ValueError, "escapes"):
                 prepare.inventory(source)
 

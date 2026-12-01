@@ -33,8 +33,8 @@ MAIN_ONLY = "github.repository == 'Sayarinu/DSWT' && github.ref == 'refs/heads/m
 DEPLOY_SECRETS = ("DISCORD_WEBHOOK_URL", "DISCORD_ALERT_USER_ID", "DSWT_BACKUP_PASSWORD", "R2_ACCOUNT_ID", "DSWT_BACKUPS_KEY",
                   "DSWT_CONNECTION_JSON", "DSWT_KNOWN_HOSTS", "DSWT_SSH_KEY", "DSWT_TAILNET_HOST")
 # Everything the deployed images, the files synced to the server and the deploy itself are built from.
-DEPLOY_PATHS = ["server/**", "client/core/src/wonder_trade/pokemon_codec.c", "client/core/include/wonder_trade/pokemon_codec.h", "client/core/include/wonder_trade/wire_layout.h", "validator/**", "LICENSE", "NOTICE", "deploy/**", "!deploy/terraform/**",
-                "protocol/**", ".github/workflows/deploy.yml", ".github/workflows/publish-images.yml"]
+DEPLOY_PATHS = ["src/server/**", "src/client/core/src/wonder_trade/pokemon_codec.c", "src/client/core/include/wonder_trade/pokemon_codec.h", "src/client/core/include/wonder_trade/wire_layout.h", "src/validator/**", "LICENSE", "NOTICE", "deploy/**", "!deploy/terraform/**",
+                "src/shared/protocol/**", ".github/workflows/deploy.yml", ".github/workflows/publish-images.yml"]
 # The publisher hands the deployer the digests it audited and pushed, so a moved tag can't change what deploys.
 PUBLISHED_DIGESTS = {f"{image}_digest": "${{ steps.push.outputs.%s }}" % image for image in ("server", "validator")}
 PUBLISHED_OUTPUTS = {f"{image}_digest": {"description": f"Manifest digest of the published {image} image",
@@ -166,7 +166,7 @@ def review_build_logins(data, builders):
 
 
 def base_publisher(data):
-    paths = ["tools/server-base/**", "tools/builder-bases/**", "server/ubuntu.sources",
+    paths = ["tools/server-base/**", "tools/builder-bases/**", "src/server/ubuntu.sources",
              "tools/image-audit/pins.json", ".github/workflows/" + BASE_PUBLISHER]
     require(data.get("on") == {"workflow_dispatch": "", "push": {"branches": ["main"], "paths": paths}},
             "Publish bases only by hand or on main when the base inputs change")
@@ -225,7 +225,7 @@ def releaser(data):
     require("if" not in companion, "Every release must build and check the companion")
     builds = [step for step in companion.get("steps", []) if step.get("run") == "scripts/build/build-companion.sh"]
     require(len(builds) == 1 and "if" not in builds[0]
-            and builds[0].get("env") == {"CONNECTION_PROFILE": "client/companion/production-connection-profile.json",
+            and builds[0].get("env") == {"CONNECTION_PROFILE": "src/client/companion/production-connection-profile.json",
                                          "CP_CARD_SAVE_WRITES": "1"},
             "Build the cartridge-enabled companion from source with the tracked public production profile")
     uploads = [step for step in companion.get("steps", [])
