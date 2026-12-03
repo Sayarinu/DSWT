@@ -259,6 +259,24 @@ class WfcTests(WfcFixture):
                                     ("231", "232")))
         self.assertEqual(sorted(r["returncd"] for r in replies), ["001", "103"])
 
+    def test_first_login_with_an_empty_save_code_keeps_one_profile_per_family(self):
+        self.launch()
+        hg_sock, hg = self.login(self.ticket("", "IPKE"))
+        hg_sock.sendall(command("updatepro", sesskey=hg["sesskey"], lastname="first") +
+                        command("getprofile", sesskey=hg["sesskey"], profileid=hg["profileid"], id="3"))
+        self.assertEqual(self.receive(hg_sock)["lastname"], "first")
+        self.assertEqual(self.login(self.ticket("", "CPUE"))[1]["profileid"], hg["profileid"])
+        bw = self.login(self.ticket("", "IRBO"), gen_v=True)[1]
+        self.assertNotEqual(bw["profileid"], hg["profileid"])
+        self.assertIn("error", self.login(self.ticket("", "IPKE"), gen_v=True)[1])
+        self.assertIn("error", self.login(self.ticket("", "IRBO"))[1])
+        self.assertNotEqual(self.login(self.ticket())[1]["profileid"], hg["profileid"])
+        self.assertEqual(self.sql("SELECT count(*) FROM dswt.wfc_login_addresses"), "3")
+        for fields in ({"gsbrcd": ""}, {"gsbrcd": "", "gamecd": "ZZZZ"}, {"gsbrcd": "ADAJ0123"},
+                       {"gsbrcd": "ADAJ01234a!"}):
+            status, _ = self.http(form(ACCOUNT | {"action": "login", "gamecd": ""} | fields))
+            self.assertEqual(status, 400, fields)
+
     def test_silent_gen_iv_session_receives_heartbeats_and_can_still_read_its_profile(self):
         interval_ms = 60
         self.launch(WT_WFC_KEEPALIVE_MS=str(interval_ms))
