@@ -36,6 +36,8 @@ typedef struct WonderTradeNetwork {
     u32 maxFrameMs;
     WtGame *game;
     void *transport;
+    /* The last action's transport, kept between actions while its connection stays open. */
+    void *idle;
     void *heapBuffer;
     NNSFndHeapHandle heap;
     BOOL wirelessStarted;
