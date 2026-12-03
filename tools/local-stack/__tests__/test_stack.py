@@ -426,9 +426,19 @@ class ListenAndConsoleProfileTests(StackFixture):
             with self.subTest(current=current), self.assertRaisesRegex(ValueError, "match.*manifest.*" + current):
                 stack.write_console_profile(self.workspace, "192.168.1.26", output)
             self.assertFalse(output.exists())
-            stack.write_console_profile(self.workspace, current, output)
-            self.assertEqual(json.loads(output.read_text())["ipv4"], current)
-            output.unlink()
+        stack.write_console_profile(self.workspace, "192.168.1.25", output)
+        self.assertEqual(json.loads(output.read_text())["ipv4"], "192.168.1.25")
+
+    def test_console_profile_refuses_the_default_and_an_explicit_loopback_listen(self):
+        output = self.workspace / "console.json"
+        for manifest in (self.manifest, dict(self.manifest, listen="127.0.0.1")):
+            stack.save_manifest(self.workspace, manifest)
+            with self.subTest(manifest=manifest.get("listen")):
+                with self.assertRaisesRegex(ValueError, "loopback.*console's own address.*10.64.0.1"):
+                    stack.write_console_profile(self.workspace, "127.0.0.1", output)
+                self.assertFalse(output.exists())
+                self.assertEqual(self.run_cli("console-profile", "--listen", "127.0.0.1", "--output", str(output)), 1)
+                self.assertFalse(output.exists())
 
     def test_listen_and_output_options_are_restricted_to_their_actions(self):
         for arguments in (("init", "--listen", "192.168.1.25"), ("status", "--listen", "192.168.1.25"),
