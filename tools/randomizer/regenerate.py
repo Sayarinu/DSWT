@@ -503,6 +503,7 @@ def regenerate_ini(ini, layouts, gen):
     """Rewrite each listed cartridge's code offsets; add an own line where inheritance would now be wrong."""
     keys = GEN4_KEYS if gen == GEN4 else GEN5_KEYS
     planned = {}  # (section name, key) -> new raw value
+    own_roamers = {}  # section end -> roaming Pokémon lines it now needs of its own
     original = list(ini.lines)
     for section in ini.sections:
         layout = layouts.get(cartridge(ini, section))
@@ -535,12 +536,14 @@ def regenerate_ini(ini, layouts, gen):
         if roamers:
             moved = [_relocate_roamer(original[n], layout) for n in roamers]
             if owner is not section and moved != [ini.lines[n] for n in roamers]:
-                raise RegenerateError(f"{section[0]} inherits roaming Pokémon offsets from {owner[0]} that "
-                                      "no longer fit it; give it its own RoamingPokemon lines")
+                # Ini.roamers follows only a section's own CopyRoamingPokemon=1: turn it off and
+                # list this cartridge's roamers itself.
+                ini.lines[ini.own(section, "CopyRoamingPokemon")[-1]] = "CopyRoamingPokemon=0\n"
+                own_roamers[section[2]] = moved
             if owner is section:
                 for n, line in zip(roamers, moved):
                     ini.lines[n] = line
-    _apply(ini, planned)
+    _apply(ini, planned, own_roamers)
 
 
 def _relocate_roamer(line, layout):
@@ -550,9 +553,9 @@ def _relocate_roamer(line, layout):
     return re.sub(r"((?:Species|Level)=)(\[[^\]]*\])", entries, line)
 
 
-def _apply(ini, planned):
+def _apply(ini, planned, additions=None):
     """Write planned values, in file order so a child sees its parent's new value."""
-    additions = {}
+    additions = {end: list(lines) for end, lines in (additions or {}).items()}
     for section in ini.sections:
         for (name, key), value in planned.items():
             if name != section[0]:
@@ -689,9 +692,11 @@ def read_asm(name):
 def relocate_tweaks(inis, layouts, read, read_asm=read_asm, warn=print):
     """Move every code tweak a listed cartridge uses: ({name: IPS}, {name: asm}).
 
-    A tweak is written for the layout of the section that names it. Cartridges that only
-    inherit it share that result; where it does not fit them it was already wrong for them,
-    so they get a warning instead of their own copy."""
+    A tweak is written for the layout of the section that names it. When sections that name
+    the same tweak now need different code, each later one gets its own copy, named after its
+    game code and revision, and its line is changed to name it. Cartridges that only inherit
+    a tweak share that result; where it does not fit them it was already wrong for them, so
+    they get a warning instead of their own copy."""
     tweaks, asm, inherited = {}, {}, {}
     for ini in inis:
         for section in ini.sections:
@@ -716,10 +721,16 @@ def relocate_tweaks(inis, layouts, read, read_asm=read_asm, warn=print):
                 if not names:
                     inherited.setdefault(name, []).append((section[0], moved))
                     continue
+                source = name
                 if tweaks.setdefault(name, moved) != moved:
-                    raise RegenerateError(f"{section[0]} names {name}, but that tweak now needs different code "
-                                          "for another section that names it")
-                text = read_asm(name)
+                    code, revision = cartridge(ini, section)
+                    name = f"{source}_{code.lower()}{revision}"
+                    if tweaks.setdefault(name, moved) != moved:
+                        raise RegenerateError(f"{section[0]} names {name}, which now needs different code")
+                    line = names[-1]
+                    ini.lines[line] = ini.lines[line].replace(source, name, 1)
+                    warn(f"{section[0]} now needs its own {name}")
+                text = read_asm(source)
                 if text is not None:
                     try:
                         asm[name] = relocate_asm(layout, module, text)
@@ -761,11 +772,13 @@ def regenerate(previous_dirs, current_dirs, source=None, log=print):
     writes = {}
     for name, data in tweaks.items():
         own = DSWT / "patches" / f"{name}.ips"
-        original = own.read_bytes() if own.exists() else upstream[f"{UPSTREAM_PATCHES}{name}.ips"]
+        original = own.read_bytes() if own.exists() else upstream.get(f"{UPSTREAM_PATCHES}{name}.ips")
         if data != original:
             writes[own] = data
     for name, text in asm.items():
         writes[DSWT / "asm" / f"{name}.asm"] = text.encode()
+    for path in writes:
+        path.parent.mkdir(parents=True, exist_ok=True)
     for path, ini in inis.items():
         files[path] = file_diff(upstream[path], ini.text().encode(), path)
     writes[PATCH] = "".join(files.values()).encode()

@@ -134,13 +134,29 @@ class IniTests(unittest.TestCase):
         self.assertIn("RoamingPokemonFunctionStartOffset=0x120\n", platinum)
         self.assertNotIn("Version=13\nCopyFrom=Diamond (U)\nCopyRoamingPokemon=1\nHidden", text)
 
-    def test_inherited_roamers_that_no_longer_fit_stop_the_run(self):
+    def test_a_cartridge_whose_roamers_moved_differently_lists_its_own(self):
         old = rom(arm9(build(0)))
         layouts = {("ADAE", 5): regenerate.Layout(old, rom(arm9(build(0x24)))),
                    ("ADAE", 13): regenerate.Layout(old, old)}
-        with patch.object(regenerate, "GEN4_HM_OVERLAY", {"DP": "arm9"}), \
-                self.assertRaisesRegex(regenerate.RegenerateError, "Diamond \\(E\\) inherits roaming"):
-            regenerate.regenerate_ini(regenerate.Ini(INI, by_code=False), layouts, 4)
+        ini = regenerate.Ini(INI, by_code=False)
+        with patch.object(regenerate, "GEN4_HM_OVERLAY", {"DP": "arm9"}):
+            regenerate.regenerate_ini(ini, layouts, 4)
+        europe = ini.text()[ini.text().index("[Diamond (E)]"):ini.text().index("[Platinum (U)]")]
+        self.assertIn("CopyRoamingPokemon=0\n", europe)
+        self.assertIn("RoamingPokemon{}={Species=[0x1F0], Level=[0x1F2], Script=[344:0x1A]} // Mesprit\n", europe)
+
+
+class TweakTests(unittest.TestCase):
+    def test_a_section_whose_layout_now_differs_gets_its_own_copy(self):
+        old = rom(arm9(build(0)))
+        ini = regenerate.Ini("[Platinum (U)]\nGame=CPUE\nVersion=1\nFastestTextTweak=text/fast\n\n"
+                             "[Platinum (E)]\nGame=CPUE\nVersion=10\nFastestTextTweak=text/fast\n", by_code=False)
+        layouts = {("CPUE", 1): regenerate.Layout(old, rom(arm9(build(0x24)))), ("CPUE", 10): regenerate.Layout(old, old)}
+        ips = regenerate.ips_bytes([(0x140, b"\0\0", None)], b"")
+        tweaks, _ = regenerate.relocate_tweaks([ini], layouts, lambda name: ips, lambda name: None, warn=lambda text: None)
+        self.assertEqual(regenerate.ips_records(tweaks["text/fast"])[0][0][0], 0x164)
+        self.assertEqual(tweaks["text/fast_cpue10"], ips)
+        self.assertIn("Version=10\nFastestTextTweak=text/fast_cpue10\n", ini.text())
 
 
 class CartridgeTests(unittest.TestCase):

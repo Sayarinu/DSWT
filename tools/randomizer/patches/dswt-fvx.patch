@@ -812,7 +812,7 @@ index f2d26d2..c074794 100644
  
      // =========
 diff --git a/romio/src/main/resources/com/uprfvx/romio/romentries/gen4_offsets.ini b/romio/src/main/resources/com/uprfvx/romio/romentries/gen4_offsets.ini
-index 79e5080..64c9b66 100644
+index 79e5080..bcefdd8 100644
 --- a/romio/src/main/resources/com/uprfvx/romio/romentries/gen4_offsets.ini
 +++ b/romio/src/main/resources/com/uprfvx/romio/romentries/gen4_offsets.ini
 @@ -50,18 +50,18 @@ PokedexSpeciesTextOffset=621
@@ -820,12 +820,12 @@ index 79e5080..64c9b66 100644
  IngameTradesTextOffset=326
  IngameTradePersonTextOffsets=[67,89,171,584]
 -HiddenItemTableOffset=0xF2DB4
-+HiddenItemTableOffset=0x11198c
++HiddenItemTableOffset=0x111a64
  HiddenItemCount=229
  ItemBallsScriptOffset=370
  ItemBallsSkip=[40, 196]
 -MapTableARM9Offset=0xEEDBC
-+MapTableARM9Offset=0x10d98c
++MapTableARM9Offset=0x10da64
  MapTableNameIndexSize=2
  MapNamesTextOffset=382
 -CatchingTutorialOpponentMonOffset=0x47960
@@ -834,7 +834,7 @@ index 79e5080..64c9b66 100644
  StaticPokemonSupport=1
  HoneyTreeOffsets=[2, 3, 4]
 -FossilTableOffset=0xF450C
-+FossilTableOffset=0x1130e4
++FossilTableOffset=0x1131bc
  FossilLevelScriptNumber=63
  FossilLevelOffset=0x41A
  PokedexAreaDataDungeonIndex=4
@@ -886,19 +886,19 @@ index 79e5080..64c9b66 100644
  IngameTradesTextOffset=370
  IngameTradePersonTextOffsets=[74,97,180,643]
 -HiddenItemTableOffset=0xEA378
-+HiddenItemTableOffset=0x108ee8
++HiddenItemTableOffset=0x108fbc
  HiddenItemCount=257
  ItemBallsScriptOffset=404
  ItemBallsSkip=[25, 238, 321, 325, 326]
 -MapTableARM9Offset=0xE601C
-+MapTableARM9Offset=0x104870
++MapTableARM9Offset=0x104944
  MapTableNameIndexSize=1
  MapNamesTextOffset=433
 -CatchingTutorialOpponentMonOffset=0x520A0
-+CatchingTutorialOpponentMonOffset=0x5d378
++CatchingTutorialOpponentMonOffset=0x5d44c
  HoneyTreeOffsets=[2, 3, 4]
 -FossilTableOffset=0xEBFFC
-+FossilTableOffset=0x10ab6c
++FossilTableOffset=0x10ac40
  FossilLevelScriptNumber=65
  FossilLevelOffset=0x426
  NationalDexScriptOffset=1064
@@ -914,14 +914,14 @@ index 79e5080..64c9b66 100644
 -ProgressiveShopSizeOffset=0x46b74
 -ProgressiveShopPointerOffset=0x46b94
 -SpecialShopsPointerOffset=0x46bf0
-+RoamingPokemon{}={Species=[0x122790, 0x1227f4], Level=[0x12276a], Script=[353:0x1A, 353:0x24], Gender=[353:0x1C]} // Mesprit
-+RoamingPokemon{}={Species=[0x122794, 0x1227f8], Level=[0x122770], Script=[282:0x16, 282:0x20], Gender=[282:0x18]} // Cresselia
-+RoamingPokemon{}={Species=[0x1227a4, 0x122804], Level=[0x122788]} // Articuno
-+RoamingPokemon{}={Species=[0x1227a0, 0x122800], Level=[0x122782]} // Zapdos
-+RoamingPokemon{}={Species=[0x12279c, 0x1227fc], Level=[0x12277c]} // Moltres
-+ProgressiveShopSizeOffset=0x51e4c
-+ProgressiveShopPointerOffset=0x51e6c
-+SpecialShopsPointerOffset=0x51ec8
++RoamingPokemon{}={Species=[0x122850, 0x1228b4], Level=[0x12282a], Script=[353:0x1A, 353:0x24], Gender=[353:0x1C]} // Mesprit
++RoamingPokemon{}={Species=[0x122854, 0x1228b8], Level=[0x122830], Script=[282:0x16, 282:0x20], Gender=[282:0x18]} // Cresselia
++RoamingPokemon{}={Species=[0x122864, 0x1228c4], Level=[0x122848]} // Articuno
++RoamingPokemon{}={Species=[0x122860, 0x1228c0], Level=[0x122842]} // Zapdos
++RoamingPokemon{}={Species=[0x12285c, 0x1228bc], Level=[0x12283c]} // Moltres
++ProgressiveShopSizeOffset=0x51f20
++ProgressiveShopPointerOffset=0x51f40
++SpecialShopsPointerOffset=0x51f9c
  SpecialShopCount=20
  StaticEggPokemonOffsets=[13, 16]
  MainGameLegendaries=[487]
@@ -931,8 +931,8 @@ index 79e5080..64c9b66 100644
  FastDistortionWorldTweak=pt_fast_distortion_world
 -TMMovesReusableFunctionOffset=0x865eb
 -HMMovesForgettableFunctionOffsets=[0x94e, 0x8cdd2]
-+TMMovesReusableFunctionOffset=0x918c3
-+HMMovesForgettableFunctionOffsets=[0x94e, 0x980aa]
++TMMovesReusableFunctionOffset=0x91997
++HMMovesForgettableFunctionOffsets=[0x94e, 0x9817e]
  Arm9CRC32=4D104949
  OverlayCRC32<5>=3E286491
  OverlayCRC32<6>=E6C5F31B
@@ -1048,44 +1048,55 @@ index 79e5080..64c9b66 100644
  OverlayCRC32<73>=C003DED1
  OverlayCRC32<78>=091E8E97
 +TypeEffectivenessOffset=0x33b94
-+ProgressiveShopSizeOffset=0x51e4c
-+ProgressiveShopPointerOffset=0x51e6c
-+SpecialShopsPointerOffset=0x51ec8
-+TMMovesReusableFunctionOffset=0x918c3
-+HMMovesForgettableFunctionOffsets=[0x94e, 0x980aa]
++ProgressiveShopSizeOffset=0x51f20
++ProgressiveShopPointerOffset=0x51f40
++SpecialShopsPointerOffset=0x51f9c
++TMMovesReusableFunctionOffset=0x91997
++HMMovesForgettableFunctionOffsets=[0x94e, 0x9817e]
  
  [Platinum (E)]
  Game=CPUE
-@@ -515,9 +546,9 @@ CopyRoamingPokemon=1
+@@ -511,13 +542,13 @@ Type=Plat
+ Version=10
+ CopyText=1
+ CopyStaticPokemon=1
+-CopyRoamingPokemon=1
++CopyRoamingPokemon=0
  CopyFrom=Platinum (U)
  File<Scripts>=<fielddata/script/scr_seq.narc, FFAB46E4>
  File<Text>=<msgdata/pl_msg.narc, B2ECC558>
 -NewRoamerSubroutineTweak=hardcoded_statics/roamers/plat_roamers
-+NewRoamerSubroutineTweak=hardcoded_statics/roamers/plat_roamers_eu
- FastestTextTweak=instant_text/plat_instant_text
+-FastestTextTweak=instant_text/plat_instant_text
 -NewIndexToMusicTweak=musicfix/plat_musicfix
++NewRoamerSubroutineTweak=hardcoded_statics/roamers/plat_roamers_eu
++FastestTextTweak=instant_text/plat_instant_text_cpue10
 +NewIndexToMusicTweak=musicfix/plat_musicfix_eu
  NationalDexAtStartTweak=national_dex/plat_national_dex
  FastDistortionWorldTweak=pt_fast_distortion_world
  Arm9CRC32=4D104949
-@@ -526,6 +557,16 @@ OverlayCRC32<6>=E6C5F31B
+@@ -526,6 +557,21 @@ OverlayCRC32<6>=E6C5F31B
  OverlayCRC32<16>=25EBE8C1
  OverlayCRC32<73>=C003DED1
  OverlayCRC32<78>=091E8E97
-+FossilTableOffset=0x10ab70
-+HiddenItemTableOffset=0x108eec
-+MapTableARM9Offset=0x104874
-+CatchingTutorialOpponentMonOffset=0x5d37c
++FossilTableOffset=0x10ac44
++HiddenItemTableOffset=0x108fc0
++MapTableARM9Offset=0x104948
++CatchingTutorialOpponentMonOffset=0x5d450
 +TypeEffectivenessOffset=0x33b94
-+ProgressiveShopSizeOffset=0x51e50
-+ProgressiveShopPointerOffset=0x51e70
-+SpecialShopsPointerOffset=0x51ecc
-+TMMovesReusableFunctionOffset=0x918c7
-+HMMovesForgettableFunctionOffsets=[0x94e, 0x980ae]
++ProgressiveShopSizeOffset=0x51f24
++ProgressiveShopPointerOffset=0x51f44
++SpecialShopsPointerOffset=0x51fa0
++TMMovesReusableFunctionOffset=0x9199b
++HMMovesForgettableFunctionOffsets=[0x94e, 0x98182]
++RoamingPokemon{}={Species=[0x122870, 0x1228d4], Level=[0x12284a], Script=[353:0x1A, 353:0x24], Gender=[353:0x1C]} // Mesprit
++RoamingPokemon{}={Species=[0x122874, 0x1228d8], Level=[0x122850], Script=[282:0x16, 282:0x20], Gender=[282:0x18]} // Cresselia
++RoamingPokemon{}={Species=[0x122884, 0x1228e4], Level=[0x122868]} // Articuno
++RoamingPokemon{}={Species=[0x122880, 0x1228e0], Level=[0x122862]} // Zapdos
++RoamingPokemon{}={Species=[0x12287c, 0x1228dc], Level=[0x12285c]} // Moltres
  
  [HeartGold (E)]
  Game=IPKE
-@@ -544,6 +585,12 @@ OverlayCRC32<1>=21F7A855
+@@ -544,6 +590,12 @@ OverlayCRC32<1>=21F7A855
  OverlayCRC32<12>=90D2AF3E
  OverlayCRC32<21>=A6363D04
  OverlayCRC32<61>=EE849CB4
@@ -1098,7 +1109,7 @@ index 79e5080..64c9b66 100644
  
  [SoulSilver (E)]
  Game=IPGE
-@@ -562,6 +609,12 @@ OverlayCRC32<1>=172E4E62
+@@ -562,6 +614,12 @@ OverlayCRC32<1>=172E4E62
  OverlayCRC32<12>=7AFCE42A
  OverlayCRC32<21>=A6363D04
  OverlayCRC32<61>=EE849CB4
@@ -1111,7 +1122,7 @@ index 79e5080..64c9b66 100644
  
  [Pearl (J)]
  Game=APAJ
-@@ -604,6 +657,7 @@ OverlayCRC32<6>=AD2BA4AF
+@@ -604,6 +662,7 @@ OverlayCRC32<6>=AD2BA4AF
  OverlayCRC32<11>=4F5D2535
  OverlayCRC32<59>=52AAB459
  OverlayCRC32<64>=6CC01D0F
@@ -1119,7 +1130,7 @@ index 79e5080..64c9b66 100644
  
  [Diamond (J)]
  Game=ADAJ
-@@ -646,6 +700,7 @@ OverlayCRC32<6>=90564DAF
+@@ -646,6 +705,7 @@ OverlayCRC32<6>=90564DAF
  OverlayCRC32<11>=87D3D888
  OverlayCRC32<59>=189D13CA
  OverlayCRC32<64>=6F2480C9
@@ -1127,7 +1138,7 @@ index 79e5080..64c9b66 100644
  
  [Pearl (J Rev 5)]
  Game=APAJ
-@@ -690,6 +745,7 @@ OverlayCRC32<6>=6E45EC08
+@@ -690,6 +750,7 @@ OverlayCRC32<6>=6E45EC08
  OverlayCRC32<11>=A1F171CB
  OverlayCRC32<59>=96DC349C
  OverlayCRC32<64>=CD34E846
@@ -1135,7 +1146,7 @@ index 79e5080..64c9b66 100644
  
  [Diamond (G)]
  Game=ADAD
-@@ -721,6 +777,7 @@ OverlayCRC32<6>=93FB792F
+@@ -721,6 +782,7 @@ OverlayCRC32<6>=93FB792F
  OverlayCRC32<11>=0C8681F0
  OverlayCRC32<59>=96DC349C
  OverlayCRC32<64>=65244084
@@ -1143,7 +1154,7 @@ index 79e5080..64c9b66 100644
  
  [Pearl (S)]
  Game=APAS
-@@ -752,6 +809,7 @@ OverlayCRC32<6>=E2BF78A0
+@@ -752,6 +814,7 @@ OverlayCRC32<6>=E2BF78A0
  OverlayCRC32<11>=22C6C9CA
  OverlayCRC32<59>=B77DAB96
  OverlayCRC32<64>=A92907D8
@@ -1151,7 +1162,7 @@ index 79e5080..64c9b66 100644
  
  [Diamond (S)]
  Game=ADAS
-@@ -783,6 +841,7 @@ OverlayCRC32<6>=34FF651E
+@@ -783,6 +846,7 @@ OverlayCRC32<6>=34FF651E
  OverlayCRC32<11>=17D68A91
  OverlayCRC32<59>=B77DAB96
  OverlayCRC32<64>=5CE1EE3C
@@ -1159,7 +1170,7 @@ index 79e5080..64c9b66 100644
  
  [Pearl (I)]
  Game=APAI
-@@ -814,6 +873,7 @@ OverlayCRC32<6>=45958341
+@@ -814,6 +878,7 @@ OverlayCRC32<6>=45958341
  OverlayCRC32<11>=2E88B408
  OverlayCRC32<59>=65BC0057
  OverlayCRC32<64>=AEC1D5A4
@@ -1167,7 +1178,7 @@ index 79e5080..64c9b66 100644
  
  [Diamond (I)]
  Game=ADAI
-@@ -845,6 +905,7 @@ OverlayCRC32<6>=DEAC5AEB
+@@ -845,6 +910,7 @@ OverlayCRC32<6>=DEAC5AEB
  OverlayCRC32<11>=8C0E7676
  OverlayCRC32<59>=65BC0057
  OverlayCRC32<64>=5B093C40
@@ -1175,7 +1186,7 @@ index 79e5080..64c9b66 100644
  
  [Pearl (F)]
  Game=APAF
-@@ -876,6 +937,7 @@ OverlayCRC32<6>=8934EF2F
+@@ -876,6 +942,7 @@ OverlayCRC32<6>=8934EF2F
  OverlayCRC32<11>=53F5A4B0
  OverlayCRC32<59>=95817DEA
  OverlayCRC32<64>=143FB16B
@@ -1183,7 +1194,7 @@ index 79e5080..64c9b66 100644
  
  [Diamond (F)]
  Game=ADAF
-@@ -907,6 +969,7 @@ OverlayCRC32<6>=A5AD136A
+@@ -907,6 +974,7 @@ OverlayCRC32<6>=A5AD136A
  OverlayCRC32<11>=A0CA9F36
  OverlayCRC32<59>=95817DEA
  OverlayCRC32<64>=34199B6F
@@ -1191,7 +1202,7 @@ index 79e5080..64c9b66 100644
  
  [Pearl (K)]
  Game=APAK
-@@ -953,6 +1016,7 @@ OverlayCRC32<6>=37ECE0C0
+@@ -953,6 +1021,7 @@ OverlayCRC32<6>=37ECE0C0
  OverlayCRC32<11>=A41BD6FC
  OverlayCRC32<59>=E3B4A7FF
  OverlayCRC32<64>=4431AA3B
@@ -1199,7 +1210,7 @@ index 79e5080..64c9b66 100644
  
  [Diamond (K)]
  Game=ADAK
-@@ -999,6 +1063,7 @@ OverlayCRC32<6>=4681ECC3
+@@ -999,6 +1068,7 @@ OverlayCRC32<6>=4681ECC3
  OverlayCRC32<11>=3D2D9752
  OverlayCRC32<59>=E3B4A7FF
  OverlayCRC32<64>=6417803F
@@ -1207,7 +1218,7 @@ index 79e5080..64c9b66 100644
  
  [Platinum (J)]
  Game=CPUJ
-@@ -1323,6 +1388,7 @@ OverlayCRC32<1>=513BF822
+@@ -1323,6 +1393,7 @@ OverlayCRC32<1>=513BF822
  OverlayCRC32<12>=C95025DF
  OverlayCRC32<21>=7874DA2E
  OverlayCRC32<61>=F45FB204
@@ -1215,7 +1226,7 @@ index 79e5080..64c9b66 100644
  
  [SoulSilver (J)]
  Game=IPGJ
-@@ -1339,6 +1405,12 @@ OverlayCRC32<1>=00255396
+@@ -1339,6 +1410,12 @@ OverlayCRC32<1>=00255396
  OverlayCRC32<12>=AA71062F
  OverlayCRC32<21>=7874DA2E
  OverlayCRC32<61>=F45FB204
@@ -1228,7 +1239,7 @@ index 79e5080..64c9b66 100644
  
  [HeartGold (K)]
  Game=IPKK
-@@ -1383,6 +1455,7 @@ OverlayCRC32<1>=485A49F3
+@@ -1383,6 +1460,7 @@ OverlayCRC32<1>=485A49F3
  OverlayCRC32<12>=926F3029
  OverlayCRC32<21>=A2FA11EE
  OverlayCRC32<61>=53119D58
@@ -1236,7 +1247,7 @@ index 79e5080..64c9b66 100644
  
  [SoulSilver (K)]
  Game=IPGK
-@@ -1427,6 +1500,7 @@ OverlayCRC32<1>=AAC2EFA7
+@@ -1427,6 +1505,7 @@ OverlayCRC32<1>=AAC2EFA7
  OverlayCRC32<12>=EE7F9555
  OverlayCRC32<21>=D2DAA298
  OverlayCRC32<61>=F1C15D1F
@@ -1244,7 +1255,7 @@ index 79e5080..64c9b66 100644
  
  [HeartGold (F)]
  Game=IPKF
-@@ -1452,6 +1526,9 @@ OverlayCRC32<1>=6DD56808
+@@ -1452,6 +1531,9 @@ OverlayCRC32<1>=6DD56808
  OverlayCRC32<12>=43574EA6
  OverlayCRC32<21>=5045E946
  OverlayCRC32<61>=62BC379B
@@ -1254,7 +1265,7 @@ index 79e5080..64c9b66 100644
  
  [SoulSilver (F)]
  Game=IPGF
-@@ -1477,6 +1554,9 @@ OverlayCRC32<1>=5B0C8E3F
+@@ -1477,6 +1559,9 @@ OverlayCRC32<1>=5B0C8E3F
  OverlayCRC32<12>=BDF17AFF
  OverlayCRC32<21>=5045E946
  OverlayCRC32<61>=62BC379B
@@ -1264,7 +1275,7 @@ index 79e5080..64c9b66 100644
  
  [HeartGold (G)]
  Game=IPKD
-@@ -1502,6 +1582,9 @@ OverlayCRC32<1>=03A114D2
+@@ -1502,6 +1587,9 @@ OverlayCRC32<1>=03A114D2
  OverlayCRC32<12>=8F59BA1A
  OverlayCRC32<21>=8B953722
  OverlayCRC32<61>=09E99828
@@ -1274,7 +1285,7 @@ index 79e5080..64c9b66 100644
  
  [SoulSilver (G)]
  Game=IPGD
-@@ -1527,6 +1610,9 @@ OverlayCRC32<1>=3578F2E5
+@@ -1527,6 +1615,9 @@ OverlayCRC32<1>=3578F2E5
  OverlayCRC32<12>=71FF8E43
  OverlayCRC32<21>=8B953722
  OverlayCRC32<61>=09E99828
@@ -1284,7 +1295,7 @@ index 79e5080..64c9b66 100644
  
  [HeartGold (S)]
  Game=IPKS
-@@ -1554,6 +1640,7 @@ OverlayCRC32<1>=76637802
+@@ -1554,6 +1645,7 @@ OverlayCRC32<1>=76637802
  OverlayCRC32<12>=1BE62592
  OverlayCRC32<21>=0788415E
  OverlayCRC32<61>=27EDB088
@@ -1292,7 +1303,7 @@ index 79e5080..64c9b66 100644
  
  [SoulSilver (S)]
  Game=IPGS
-@@ -1579,6 +1666,9 @@ OverlayCRC32<1>=05057EF4
+@@ -1579,6 +1671,9 @@ OverlayCRC32<1>=05057EF4
  OverlayCRC32<12>=DD0D85AD
  OverlayCRC32<21>=7FD40F84
  OverlayCRC32<61>=88DA5446
@@ -1302,7 +1313,7 @@ index 79e5080..64c9b66 100644
  
  [HeartGold (I)]
  Game=IPKI
-@@ -1604,6 +1694,9 @@ OverlayCRC32<1>=51DB5337
+@@ -1604,6 +1699,9 @@ OverlayCRC32<1>=51DB5337
  OverlayCRC32<12>=B91C4DD4
  OverlayCRC32<21>=F71A0EFA
  OverlayCRC32<61>=C4A4AED5
@@ -1312,7 +1323,7 @@ index 79e5080..64c9b66 100644
  
  [SoulSilver (I)]
  Game=IPGI
-@@ -1629,3 +1722,88 @@ OverlayCRC32<1>=6702B500
+@@ -1629,3 +1727,88 @@ OverlayCRC32<1>=6702B500
  OverlayCRC32<12>=47BA798D
  OverlayCRC32<21>=F71A0EFA
  OverlayCRC32<61>=C4A4AED5
@@ -1402,7 +1413,7 @@ index 79e5080..64c9b66 100644
 +TMMovesReusableFunctionOffset=0x0
 +HMMovesForgettableFunctionOffsets=[0x1590, 0x80b1c]
 diff --git a/romio/src/main/resources/com/uprfvx/romio/romentries/gen5_offsets.ini b/romio/src/main/resources/com/uprfvx/romio/romentries/gen5_offsets.ini
-index 98abf4a..64f6bef 100644
+index 98abf4a..c5f7ec5 100644
 --- a/romio/src/main/resources/com/uprfvx/romio/romentries/gen5_offsets.ini
 +++ b/romio/src/main/resources/com/uprfvx/romio/romentries/gen5_offsets.ini
 @@ -38,7 +38,7 @@ NewIndexToMusicOvlTweak=musicfix/black_ovl21_musicfix
@@ -1454,7 +1465,7 @@ index 98abf4a..64f6bef 100644
  NewIndexToMusicPrefix=2648288021203060FFE7012002BC0847
  SpecialMusicStatics=[377,378,379,381,480,481,482,485,486,488,494,571,612,637,638,639,640,644,646,669]
 -ShedinjaSpeciesOffset=0x9ACCC
-+ShedinjaSpeciesOffset=0xc3ccc
++ShedinjaSpeciesOffset=0xc3d8c
  TrainerOverworldTextBoxPrefix=0004000C03D10320
  DoubleBattleLimitPrefix=0224E3E7012817D1
  DoubleBattleGetPointerPrefix=0A9906980904090C
@@ -1480,7 +1491,7 @@ index 98abf4a..64f6bef 100644
  IngameTradePersonTextOffsets=[537, 555, 193, 594, 628, 628]
  SpecialMusicStatics=[377,378,379,380,480,481,482,485,486,488,494,571,612,637,638,639,640,643,646,668]
 -ShedinjaSpeciesOffset=0x9AD0C
-+ShedinjaSpeciesOffset=0xc3d0c
++ShedinjaSpeciesOffset=0xc3dcc
  Arm9CRC32=DB3843F0
  OverlayCRC32<36>=E3CF3D36
  OverlayCRC32<162>=CCA4CB78

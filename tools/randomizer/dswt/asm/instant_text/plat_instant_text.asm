@@ -23,7 +23,7 @@
     push    { r4, lr }
     add     r4, r1, #0x0
 @@start:
-    ldr     r0,=#0x021E07B8
+    ldr     r0,=#0x021E0878
     ldrb    r0, [r0, #0x0]
     cmp     r0, #0x0
     bne     @@return
