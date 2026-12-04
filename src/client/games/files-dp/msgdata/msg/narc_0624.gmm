@@ -530,4 +530,14 @@
 		<language name="Japanese">ランダムに　かえた　ポケモンを\nおくったり　うけとったり　できます\nつぎの　こうかんから　かわります</language>
 		<language name="Korean">무작위로 변경된 포켓몬을\n보내거나 받을 수 있습니다.\n다음 교환부터 적용됩니다.</language>
 	</row>
+	<row id="WonderTrade_Text_AlreadyHeld" index="53">
+		<attribute name="window_context_name">used</attribute>
+		<language name="English">You already have the received\nPokémon. It stays on the server.</language>
+		<language name="French">Vous avez déjà ce Pokémon.\nIl reste sur le serveur.</language>
+		<language name="German">Du hast es schon. Es bleibt\nauf dem Server.</language>
+		<language name="Italian">Hai già questo Pokémon.\nResta sul server.</language>
+		<language name="Spanish">Ya tienes este Pokémon. Se\nqueda en el servidor.</language>
+		<language name="Japanese">その　ポケモンは　もう　もっています\nサ－バ－に　のこります</language>
+		<language name="Korean">이미 가진 포켓몬입니다\n서버에 남습니다</language>
+	</row>
 </body>

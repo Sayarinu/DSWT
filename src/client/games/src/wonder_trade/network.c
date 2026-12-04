@@ -59,7 +59,7 @@ typedef struct WonderTradeTransport {
     BOOL trading;
     int slot;
     unsigned action;
-    BOOL completed, returned, rejected, waiting, superseded, needsEntropy, hasReceived, refused;
+    BOOL completed, returned, rejected, waiting, superseded, needsEntropy, hasReceived, refused, held;
     unsigned char refusal; /* Why the server refused or returned the offer, if it said. */
     WtReceivedPokemon received;
     unsigned tradePhase;
@@ -431,6 +431,7 @@ static int WonderTradeNetwork_RunTrade(WonderTradeTransport *transport)
 finished:
     if (engine->rolledBack) result = WT_NET_ERROR_ROLLED_BACK;
     transport->tradePhase = engine->entry.phase;
+    transport->held = engine->held && engine->entry.phase == WT_JOURNAL_RECEIVED;
     transport->customPreference = engine->entry.customPreference;
     transport->phase = WT_TRANSPORT_SAVING;
     transport->canLeave = (!engine->blocked || engine->rolledBack) && WtGame_CanLeave(transport->game, &engine->entry);
@@ -517,7 +518,7 @@ static BOOL WonderTradeNetwork_FinishWorker(WonderTradeNetwork *network)
         network->customPreference = transport->customPreference;
         network->completed = transport->completed; network->returned = transport->returned; network->rejected = transport->rejected;
         network->waiting = transport->waiting; network->superseded = transport->superseded;
-        network->refused = transport->refused; network->refusal = transport->refusal;
+        network->refused = transport->refused; network->refusal = transport->refusal; network->held = transport->held;
         network->needsEntropy = transport->needsEntropy;
         network->hasReceived = transport->hasReceived; network->received = transport->received;
         if (network->canLeave) WtRecovery_Allow(network->tradePhase);

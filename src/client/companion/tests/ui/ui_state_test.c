@@ -416,32 +416,35 @@ typedef struct Outcome {
     unsigned refusal, phase;
     CpUiState state;
     int message;
+    int held;
 } Outcome;
 
 static void TestOutcomes(void)
 {
     static const Outcome outcomes[] = {
-        { "completed", 1, 0, 0, 0, 0, 0, 0, 1, 0, WT_JOURNAL_IDLE, CP_UI_RECEIVED, WonderTrade_Text_Completed },
-        { "completed, no card", 1, 0, 0, 0, 0, 0, 0, 0, 0, WT_JOURNAL_IDLE, CP_UI_MESSAGE, WonderTrade_Text_Completed },
-        { "returned", 1, 1, 0, 0, 0, 0, 0, 0, 0, WT_JOURNAL_IDLE, CP_UI_MESSAGE, WonderTrade_Text_Returned },
-        { "returned: egg", 1, 1, 0, 0, 0, 0, 0, 0, WT_REFUSAL_EGG, WT_JOURNAL_IDLE, CP_UI_MESSAGE, WonderTrade_Text_RefusedEgg },
-        { "rejected", 0, 0, 1, 0, 0, 0, 0, 0, 0, WT_JOURNAL_IDLE, CP_UI_MESSAGE, WonderTrade_Text_Rejected },
-        { "rejected: egg", 0, 0, 1, 0, 0, 0, 0, 0, WT_REFUSAL_EGG, WT_JOURNAL_IDLE, CP_UI_MESSAGE, WonderTrade_Text_RefusedEgg },
-        { "rejected: mail", 0, 0, 1, 0, 0, 0, 0, 0, WT_REFUSAL_MAIL, WT_JOURNAL_IDLE, CP_UI_MESSAGE, WonderTrade_Text_RefusedMail },
-        { "rejected: game", 0, 0, 1, 0, 0, 0, 0, 0, WT_REFUSAL_INCOMPATIBLE, WT_JOURNAL_IDLE, CP_UI_MESSAGE, WonderTrade_Text_RefusedGame },
-        { "rejected: illegal", 0, 0, 1, 0, 0, 0, 0, 0, WT_REFUSAL_ILLEGAL, WT_JOURNAL_IDLE, CP_UI_MESSAGE, WonderTrade_Text_RefusedIllegal },
-        { "rejected: name", 0, 0, 1, 0, 0, 0, 0, 0, WT_REFUSAL_NAME, WT_JOURNAL_IDLE, CP_UI_MESSAGE, WonderTrade_Text_RefusedName },
-        { "superseded", 0, 0, 0, 0, 1, 0, 0, 0, 0, WT_JOURNAL_IDLE, CP_UI_MESSAGE, WonderTrade_Text_Superseded },
+        { "completed", 1, 0, 0, 0, 0, 0, 0, 1, 0, WT_JOURNAL_IDLE, CP_UI_RECEIVED, WonderTrade_Text_Completed, 0 },
+        { "completed, no card", 1, 0, 0, 0, 0, 0, 0, 0, 0, WT_JOURNAL_IDLE, CP_UI_MESSAGE, WonderTrade_Text_Completed, 0 },
+        { "returned", 1, 1, 0, 0, 0, 0, 0, 0, 0, WT_JOURNAL_IDLE, CP_UI_MESSAGE, WonderTrade_Text_Returned, 0 },
+        { "returned: egg", 1, 1, 0, 0, 0, 0, 0, 0, WT_REFUSAL_EGG, WT_JOURNAL_IDLE, CP_UI_MESSAGE, WonderTrade_Text_RefusedEgg, 0 },
+        { "rejected", 0, 0, 1, 0, 0, 0, 0, 0, 0, WT_JOURNAL_IDLE, CP_UI_MESSAGE, WonderTrade_Text_Rejected, 0 },
+        { "rejected: egg", 0, 0, 1, 0, 0, 0, 0, 0, WT_REFUSAL_EGG, WT_JOURNAL_IDLE, CP_UI_MESSAGE, WonderTrade_Text_RefusedEgg, 0 },
+        { "rejected: mail", 0, 0, 1, 0, 0, 0, 0, 0, WT_REFUSAL_MAIL, WT_JOURNAL_IDLE, CP_UI_MESSAGE, WonderTrade_Text_RefusedMail, 0 },
+        { "rejected: game", 0, 0, 1, 0, 0, 0, 0, 0, WT_REFUSAL_INCOMPATIBLE, WT_JOURNAL_IDLE, CP_UI_MESSAGE, WonderTrade_Text_RefusedGame, 0 },
+        { "rejected: illegal", 0, 0, 1, 0, 0, 0, 0, 0, WT_REFUSAL_ILLEGAL, WT_JOURNAL_IDLE, CP_UI_MESSAGE, WonderTrade_Text_RefusedIllegal, 0 },
+        { "rejected: name", 0, 0, 1, 0, 0, 0, 0, 0, WT_REFUSAL_NAME, WT_JOURNAL_IDLE, CP_UI_MESSAGE, WonderTrade_Text_RefusedName, 0 },
+        { "superseded", 0, 0, 0, 0, 1, 0, 0, 0, 0, WT_JOURNAL_IDLE, CP_UI_MESSAGE, WonderTrade_Text_Superseded, 0 },
         /* A superseded copy still holding an offer reads like any other pending one. */
-        { "superseded, pending", 0, 0, 0, 0, 1, 0, 0, 0, 0, WT_JOURNAL_QUEUED, CP_UI_MENU, WonderTrade_Text_Queued },
-        { "waiting", 0, 0, 0, 1, 0, 0, 0, 0, 0, WT_JOURNAL_QUEUED, CP_UI_MESSAGE, WonderTrade_Text_Waiting },
-        { "no room", 0, 0, 0, 0, 0, 0, 0, 0, 0, WT_JOURNAL_RECEIVED, CP_UI_MENU, WonderTrade_Text_NoRoom },
-        { "no room to restore", 0, 0, 0, 0, 0, 0, 0, 0, 0, WT_JOURNAL_RESTORING, CP_UI_MENU, WonderTrade_Text_NoRoom },
-        { "keep playing", 0, 0, 0, 0, 0, 1, 0, 0, 0, WT_JOURNAL_IDLE, CP_UI_MESSAGE, Companion_Text_SeedGesture },
-        { "keep playing wins", 1, 0, 0, 0, 0, 1, 0, 1, 0, WT_JOURNAL_IDLE, CP_UI_MESSAGE, Companion_Text_SeedGesture },
-        { "cannot hold", 0, 0, 0, 0, 0, 0, 1, 0, 0, WT_JOURNAL_QUEUED, CP_UI_MESSAGE, WonderTrade_Text_CannotHold },
-        { "nothing pending", 0, 0, 0, 0, 0, 0, 0, 0, 0, WT_JOURNAL_IDLE, CP_UI_MENU, WonderTrade_Text_Choose },
-        { "still queued", 0, 0, 0, 0, 0, 0, 0, 0, 0, WT_JOURNAL_QUEUED, CP_UI_MENU, WonderTrade_Text_Queued },
+        { "superseded, pending", 0, 0, 0, 0, 1, 0, 0, 0, 0, WT_JOURNAL_QUEUED, CP_UI_MENU, WonderTrade_Text_Queued, 0 },
+        { "waiting", 0, 0, 0, 1, 0, 0, 0, 0, 0, WT_JOURNAL_QUEUED, CP_UI_MESSAGE, WonderTrade_Text_Waiting, 0 },
+        { "no room", 0, 0, 0, 0, 0, 0, 0, 0, 0, WT_JOURNAL_RECEIVED, CP_UI_MENU, WonderTrade_Text_NoRoom, 0 },
+        { "no room to restore", 0, 0, 0, 0, 0, 0, 0, 0, 0, WT_JOURNAL_RESTORING, CP_UI_MENU, WonderTrade_Text_NoRoom, 0 },
+        /* Room would not help: the save already has the Pokémon received. */
+        { "already held", 0, 0, 0, 0, 0, 0, 0, 0, 0, WT_JOURNAL_RECEIVED, CP_UI_MENU, WonderTrade_Text_AlreadyHeld, 1 },
+        { "keep playing", 0, 0, 0, 0, 0, 1, 0, 0, 0, WT_JOURNAL_IDLE, CP_UI_MESSAGE, Companion_Text_SeedGesture, 0 },
+        { "keep playing wins", 1, 0, 0, 0, 0, 1, 0, 1, 0, WT_JOURNAL_IDLE, CP_UI_MESSAGE, Companion_Text_SeedGesture, 0 },
+        { "cannot hold", 0, 0, 0, 0, 0, 0, 1, 0, 0, WT_JOURNAL_QUEUED, CP_UI_MESSAGE, WonderTrade_Text_CannotHold, 0 },
+        { "nothing pending", 0, 0, 0, 0, 0, 0, 0, 0, 0, WT_JOURNAL_IDLE, CP_UI_MENU, WonderTrade_Text_Choose, 0 },
+        { "still queued", 0, 0, 0, 0, 0, 0, 0, 0, 0, WT_JOURNAL_QUEUED, CP_UI_MENU, WonderTrade_Text_Queued, 0 },
     };
     size_t i;
     for (i = 0; i < sizeof(outcomes) / sizeof(*outcomes); i++) {
@@ -451,7 +454,7 @@ static void TestOutcomes(void)
         model = &sFake.model;
         model->completed = o->completed; model->returned = o->returned; model->rejected = o->rejected;
         model->waiting = o->waiting; model->superseded = o->superseded; model->needsEntropy = o->needsEntropy;
-        model->refused = o->refused; model->hasReceived = o->hasReceived;
+        model->refused = o->refused; model->hasReceived = o->hasReceived; model->held = o->held;
         model->refusal = (unsigned char)o->refusal; model->tradePhase = o->phase;
         Respond();
         if (sUi.state != o->state || sUi.message != o->message) fprintf(stderr, "outcome %s\n", o->name);

@@ -342,7 +342,7 @@ static void FixedIdentityGift(void)
     Canonical(&gift, resident);
     assert(WtPokemon_Encode(resident, Fx5ImageBox(&image, 23, 29)) == 0);
     writes = file.writes;
-    assert(Step(WT_INVENTORY_PREPARE_RECEIVE, &entry, 0) == 1 && file.writes == writes);
+    assert(Step(WT_INVENTORY_PREPARE_RECEIVE, &entry, 0) == WT_INVENTORY_HELD && file.writes == writes);
     Fx5Empty(Fx5ImageBox(&image, 23, 29), FX5_BOX_MON);
     Deliver(&entry);
     puts("N's Zorua: collection waits while its trained twin is present and succeeds after it leaves");

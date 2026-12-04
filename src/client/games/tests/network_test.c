@@ -128,10 +128,19 @@ void WtEngine_Close(WtEngine *engine) { (void)engine; }
 int WtEngine_Enroll(WtEngine *engine, uint32_t build) { (void)engine; (void)build; return 0; }
 int WtEngine_Deposit(WtEngine *engine, unsigned slot) { (void)engine; (void)slot; return 0; }
 int WtEngine_SetCustomPreference(WtEngine *engine, enum WtCustomPreference preference) { (void)engine; (void)preference; return 0; }
+/* Set to make the next trade action find a collected delivery the save
+ * already holds, as Resume reports it: RECEIVED, held, nothing to send. */
+static int sHeldDelivery;
+
 /* Every trade action is one status check: one request and its reply. */
 int WtEngine_Request(WtEngine *engine, unsigned operation)
 {
     (void)operation;
+    if (sHeldDelivery) {
+        engine->entry.phase = WT_JOURNAL_RECEIVED;
+        engine->held = 1;
+        return 1;
+    }
     memset(engine->frame, 0, sizeof(engine->frame));
     engine->frame[5] = WT_OP_STATUS;
     engine->frameSize = 32;
@@ -277,11 +286,27 @@ static void TestCloseOnlyServer(WtGame *game)
     sServerKeepsAlive = 1;
 }
 
+/* A delivery kept because the save already holds its Pokémon reaches the
+ * screen as held, apart from full storage; the next action clears it. */
+static void TestHeldDeliveryIsReported(WtGame *game)
+{
+    WonderTradeNetwork network;
+    Connect(&network, game);
+    sHeldDelivery = 1;
+    Trade(&network);
+    assert(network.held && network.tradePhase == WT_JOURNAL_RECEIVED && !network.refused);
+    sHeldDelivery = 0;
+    Trade(&network);
+    assert(!network.held);
+    Disconnect(&network);
+}
+
 int main(void)
 {
     WtGame game;
     TestActionsShareOneConnection(&game);
     TestDroppedConnectionReconnects(&game);
     TestCloseOnlyServer(&game);
+    TestHeldDeliveryIsReported(&game);
     return 0;
 }

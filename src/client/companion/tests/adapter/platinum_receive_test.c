@@ -639,6 +639,17 @@ static void Placement(void)
     assert(WtGame_Inventory(&game, WT_INVENTORY_PREPARE_RECEIVE, &entry, 0) == 0);
     puts("PASS placement: a matched delivery waits while its offer is still in the save");
 
+    /* A Pokémon with the delivery's identity already in the save: held, not
+     * full storage, and nothing changes; it is prepared once that one leaves. */
+    Setup(5); Entry(&entry, &spec);
+    assert(WtPokemon_Encode(entry.incoming, FxImageBox(&image, 2, 3)) == 0);
+    memcpy(before, image.bytes, sizeof(before));
+    assert(WtGame_Inventory(&game, WT_INVENTORY_PREPARE_RECEIVE, &entry, 0) == WT_INVENTORY_HELD);
+    assert(memcmp(before, image.bytes, sizeof(before)) == 0);
+    FxEmpty(FxImageBox(&image, 2, 3), 136);
+    assert(WtGame_Inventory(&game, WT_INVENTORY_PREPARE_RECEIVE, &entry, 0) == 0);
+    puts("PASS placement: a matched delivery the save already holds waits as held");
+
     /* Without game data a matched delivery is refused and nothing changes. */
     Setup(5); Entry(&entry, &spec); game.data = NULL;
     memcpy(before, image.bytes, sizeof(before));

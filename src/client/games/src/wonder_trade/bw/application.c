@@ -715,6 +715,7 @@ static void Responded(WtApp *app)
     else if (net->superseded && net->tradePhase == WT_JOURNAL_IDLE) Show(app, WT_APP_MESSAGE, WT_TEXT_SUPERSEDED);
     else if (net->refused) Show(app, WT_APP_MESSAGE, WT_TEXT_CANNOT_HOLD);
     else if (net->waiting) Show(app, WT_APP_MESSAGE, WT_TEXT_WAITING);
+    else if (net->held) Show(app, WT_APP_MENU, WT_TEXT_ALREADY_HELD);
     else if (net->tradePhase == WT_JOURNAL_RECEIVED || net->tradePhase == WT_JOURNAL_RESTORING)
         Show(app, WT_APP_MENU, WT_TEXT_NO_ROOM);
     else if (app->boot && !net->canLeave) Show(app, WT_APP_RECOVERY, WT_TEXT_RECOVERY_REQUIRED);

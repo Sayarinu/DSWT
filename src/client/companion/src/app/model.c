@@ -921,7 +921,7 @@ static void ClearOutcome(CpUiModel *model)
 {
     model->serverTradeState = WT_TRADE_NONE;
     model->completed = model->returned = model->rejected = model->waiting = 0;
-    model->superseded = model->needsEntropy = model->refused = model->hasReceived = 0;
+    model->superseded = model->needsEntropy = model->refused = model->hasReceived = model->held = 0;
     model->refusal = 0;
     model->error = 0;
 }
@@ -1369,6 +1369,7 @@ static void Finish(CpApp *app, int job, int result)
         model->serverTradeState = app->visit.serverTradeState;
         model->superseded = app->visit.superseded;
         model->refused = app->visit.refused;
+        model->held = app->visit.held;
         model->refusal = app->visit.refusal;
         model->needsEntropy = app->needsEntropy;
         model->hasReceived = app->result.hasReceived;
