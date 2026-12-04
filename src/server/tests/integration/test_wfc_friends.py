@@ -99,11 +99,13 @@ class FriendsTests(WfcFixture):
             finally:
                 holder.stdin.close()
 
-    def flow(self, gen_v):
+    def flow(self, gen_v, first_login=False):
         self.launch()
         save = "IRAJ" if gen_v else "ADAJ"
+        # A first login has no save code yet, only the cartridge's game code.
+        left_ticket = lambda: self.ticket("", "IRBO" if gen_v else "IPKE") if first_login else self.ticket(save + "01234ab")
         name = "000000123" + save + "7654321"
-        left, a = self.login(self.ticket(save + "01234ab"), gen_v=gen_v)
+        left, a = self.login(left_ticket(), gen_v=gen_v)
         pid, key = a["profileid"], a["sesskey"]
         if gen_v:
             self.assertEqual(self.receive(left), {"bdy": "0", "list": ""})
@@ -142,7 +144,7 @@ class FriendsTests(WfcFixture):
         self.assertIn("ka", self.receive(left))
         self.shutdown(self.process)
         self.launch()
-        left, a = self.login(self.ticket(save + "01234ab"), gen_v=gen_v)
+        left, a = self.login(left_ticket(), gen_v=gen_v)
         key = a["sesskey"]
         if gen_v:
             self.assertEqual(self.receive(left), {"bdy": "0", "list": ""})
@@ -228,7 +230,7 @@ class FriendsTests(WfcFixture):
         self.stop()
         self.start()
         self.launch()
-        left, a = self.login(self.ticket(save + "01234ab"), gen_v=gen_v)
+        left, a = self.login(left_ticket(), gen_v=gen_v)
         if gen_v:
             self.assertEqual(self.receive(left), {"bdy": "1", "list": peer.pid})
         else:
@@ -247,6 +249,12 @@ class FriendsTests(WfcFixture):
 
     def test_gen_v_pal_pad_and_reservation(self):
         self.flow(True)
+
+    def test_gen_iv_pal_pad_after_a_first_login_without_a_save_code(self):
+        self.flow(False, first_login=True)
+
+    def test_gen_v_pal_pad_after_a_first_login_without_a_save_code(self):
+        self.flow(True, first_login=True)
 
     def test_offline_authorisation_replays_and_live_deletion_revokes_routing(self):
         self.launch()

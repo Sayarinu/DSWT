@@ -476,6 +476,13 @@ class Retail(WfcClient, LedgerFixture):
         self.assertEqual(self.http(owner_info), (200, OK))
         wait_for_expiry(owner_info)
 
+    def test_first_login_without_a_save_code_can_set_a_gts_profile(self):
+        first = int(self.login(self.ticket("", "IPKE"), source="127.0.0.4")[1]["profileid"])
+        self.sources[first] = "127.0.0.4"
+        self.assertNotIn(first, (self.owner, self.searcher))
+        self.assertEqual(self.success(4, first, "info"), OK)
+        self.assertEqual(self.success(4, first, "setProfile", bytes(range(100))), bytes(8))
+
     def test_login_required_on_both_legs_and_expires(self):
         first = f"/pokemondpds/worldexchange/info.asp?pid={self.owner}"
         pending = self.url(4, self.owner, "info")
