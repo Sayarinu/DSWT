@@ -77,7 +77,10 @@ Fields Nas(const Store &store, std::string_view path, const Fields &input, const
             {"statusdata", "Y"}};
   }
   if (action != "login") throw Rejected(Failure::Malformed);
-  auto ticket = store.Issue(id, password, SaveCode(Require(input, "gsbrcd"), game), game);
+  const auto &save = Require(input, "gsbrcd");
+  auto ticket = store.Issue(id, password, SaveCode(save, game), game);
+  // DWC_NASLoginAsync sends no save code. The GTS screens use it and never log in to GP.
+  if (save.empty()) store.RecordNasLogin(ticket.profile, address, game);
   return {{"returncd", kLoginOk},          {"retry", "0"},
           {"locator", "gamespy.com"},      {"datetime", Datetime()},
           {"challenge", ticket.challenge}, {"token", ticket.token}};
