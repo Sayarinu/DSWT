@@ -23,6 +23,10 @@ def header(profile):
     address = ipaddress.IPv4Address(profile["ipv4"])
     if address.is_unspecified or address.is_multicast or int(address) == IPV4_BROADCAST:
         raise ValueError("Use a unicast IPv4 server address")
+    if address.is_loopback:
+        raise ValueError(f"{address} is a loopback address: the DS network library binds it to the console's own "
+                         "address, so the game could never reach the server. Use an address the console can reach, "
+                         "such as 10.64.0.1 in the melonDS harness or the host's private network address")
     port = profile["port"]
     if type(port) is not int or not 1 <= port <= MAX_PORT:
         raise ValueError("Port must be 1..65535")
