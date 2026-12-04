@@ -137,7 +137,8 @@ class EditorTests(unittest.TestCase):
             for index, name in enumerate(("Bulbasaur", "Charmander", "Squirtle"), 1):
                 control = editor.widgets[f"spComboBox{index}"][0]
                 self.assertFalse(control.instate(["disabled"]))
-                control.current(control["values"].index(name))
+                # Gen IV cartridges store species names in capitals, Gen V in title case.
+                control.current([value.casefold() for value in control["values"]].index(name.casefold()))
                 control.event_generate("<<ComboboxSelected>>")
                 window.root.update()
             window.root.geometry("720x560")
@@ -152,7 +153,7 @@ class EditorTests(unittest.TestCase):
             window.root.geometry(f"{opening_size[0]}x{opening_size[1]}")
             window.root.update()
             self.assertIs(window.editor, editor)
-            self.assertEqual(editor.widgets["spComboBox1"][0].get(), "Bulbasaur")
+            self.assertEqual(editor.widgets["spComboBox1"][0].get().casefold(), "bulbasaur")
             hm = next(c for c in editor.session.controls.values() if c.label == "Forgettable HMs")
             page(hm.tab)
             self.assertEqual(hm.value, "0")
@@ -174,7 +175,7 @@ class EditorTests(unittest.TestCase):
                 action("Apply String")
                 page(editor.session.controls[key].tab)
                 self.assertEqual(editor.session.controls[key].value, "1")
-                self.assertEqual(editor.widgets["spComboBox1"][0].get(), "Bulbasaur")
+                self.assertEqual(editor.widgets["spComboBox1"][0].get().casefold(), "bulbasaur")
             self.assertEqual(editor.seed.get(), "16180339")
             path = work / "play.nds"
             path.write_bytes(b"preserve")
@@ -195,8 +196,8 @@ class EditorTests(unittest.TestCase):
                 subprocess.run(["java", "-Djava.awt.headless=true", f"-Djava.io.tmpdir={work}",
                                 "-cp", str(jar.resolve()), str(hm_reader), str(cartridge), enabled],
                                cwd=work, check=True, capture_output=True, text=True)
-            log = Path(str(output) + ".log").read_text(encoding="utf-8")
-            for name in ("Bulbasaur", "Charmander", "Squirtle"):
+            log = Path(str(output) + ".log").read_text(encoding="utf-8").casefold()
+            for name in ("bulbasaur", "charmander", "squirtle"):
                 self.assertIn(name, log)
             self.assertIn("16180339", log)
             page("General")
