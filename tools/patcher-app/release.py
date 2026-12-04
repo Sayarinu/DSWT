@@ -23,6 +23,7 @@ import build_app as build  # noqa: E402
 
 VERSION = re.compile(r"[0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z.]+)?")
 PLATFORMS = ("linux", "macos", "windows")
+CARTRIDGES = HERE.parents[1] / "tools/randomizer/dswt/cartridges.txt"
 
 
 def gh(*arguments, capture=True):
@@ -76,8 +77,22 @@ def notes(repository, previous, titles):
     return "<details>\n<summary>Core changes</summary>\n\n" + "\n".join(bullets) + "\n\n</details>\n"
 
 
+def check_randomizer(manifest):
+    """Refuse an archive whose patched cartridges the bundled randomizer would not open.
+
+    The randomizer's offsets, tweaks and cartridge list match one build's layout,
+    so every release regenerates them from its own bundle."""
+    listed = set(CARTRIDGES.read_text().splitlines())
+    missing = [entry["variant"] for entry in manifest["entries"]
+               if f"{entry['game_code']} {entry['revision']} {entry['output']['sha256']}" not in listed]
+    if missing:
+        raise build.BuildError(f"The randomizer does not list these patched cartridges: {', '.join(missing)}. "
+                               "Run tools/randomizer/regenerate.py with this release's patched cartridges and commit its changes")
+
+
 def draft(version, archive, repository):
     manifest, _ = build.read_archive(archive, version)
+    check_randomizer(manifest)
     if Path(archive).name != archive_name(version):
         raise build.BuildError(f"Name the archive {archive_name(version)}")
     commit = manifest["source"]["commit"]
@@ -112,6 +127,7 @@ def fetch(version, repository, output):
     Path(output).mkdir(parents=True, exist_ok=True)
     gh("release", "download", f"v{version}", "--repo", repository, "--pattern", archive_name(version), "--dir", str(output))
     manifest, _ = build.read_archive(Path(output) / archive_name(version), version)
+    check_randomizer(manifest)
     return {"version": version, "variants": [entry["variant"] for entry in manifest["entries"]]}
 
 
