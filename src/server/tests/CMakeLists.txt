@@ -67,7 +67,9 @@ set(ledger_test_command Python3::Interpreter "${CMAKE_CURRENT_SOURCE_DIR}/integr
         $<TARGET_FILE:dswt-gateway-fixture>)
 add_test(NAME integration.friend_trade COMMAND ${ledger_test_command} --suite friend)
 add_test(NAME integration.ledger COMMAND ${ledger_test_command} --suite ledger)
+add_test(NAME integration.visit COMMAND ${ledger_test_command} --suite visit)
 set_tests_properties(integration.friend_trade PROPERTIES TIMEOUT 60 LABELS "integration")
+set_tests_properties(integration.visit PROPERTIES TIMEOUT 120 LABELS "integration")
 set_tests_properties(integration.ledger PROPERTIES TIMEOUT 180 LABELS "integration")
 
 add_executable(dswt-barrier-probe integration/barrier_probe.cpp)

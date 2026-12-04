@@ -16,7 +16,8 @@ namespace {
 constexpr auto kHandshakeTimeout = std::chrono::seconds(30);
 constexpr auto kRequestTimeout = std::chrono::seconds(15);
 constexpr auto kIoTimeout = std::chrono::seconds(5);
-constexpr auto kVisitIdleTimeout = std::chrono::seconds(45);
+// A kept connection waits while the player reads a screen or picks a Pokémon.
+constexpr auto kVisitIdleTimeout = std::chrono::minutes(3);
 constexpr unsigned kMaxExchanges = 16;
 constexpr auto kShutdownTimeout = std::chrono::seconds(2);
 } // namespace

@@ -943,6 +943,10 @@ class LedgerTests(LedgerFixture):
         exercise(self)
         self.tool("verify")
 
+    def test_visit_outlasts_a_player_pause(self):
+        from gateway_scenario import kept_visit
+        kept_visit(self)
+
     def test_native_trade_contract(self):
         environment = dict(self.env, PGDATABASE=self.database)
         result = subprocess.run([str(self.trade_binary)], env=environment, capture_output=True, text=True, timeout=45)
@@ -1007,7 +1011,7 @@ def main():
     parser.add_argument("server_binary", type=Path)
     parser.add_argument("backend_binary", type=Path)
     parser.add_argument("gateway_fixture", type=Path)
-    parser.add_argument("--suite", choices=("ledger", "friend", "all"), default="all")
+    parser.add_argument("--suite", choices=("ledger", "friend", "visit", "all"), default="all")
     args = parser.parse_args()
     LedgerTests.binary = args.binary.resolve()
     LedgerTests.migrations = args.migrations.resolve()
@@ -1019,7 +1023,8 @@ def main():
     LedgerTests.gateway_fixture = args.gateway_fixture.resolve()
     tests = unittest.defaultTestLoader.loadTestsFromTestCase(LedgerTests)
     if args.suite != "all":
-        tests = unittest.TestSuite(test for test in tests if (".test_friend_" in test.id()) == (args.suite == "friend"))
+        suite = lambda test: next((name for name in ("friend", "visit") if f".test_{name}_" in test.id()), "ledger")
+        tests = unittest.TestSuite(test for test in tests if suite(test) == args.suite)
     result = unittest.TextTestRunner(verbosity=2).run(tests)
     return 0 if result.wasSuccessful() else 1
 

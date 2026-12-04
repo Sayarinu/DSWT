@@ -27,7 +27,7 @@ const WtGameConfig gWtGameConfig;
 static OSTick sTick;
 static OSThread sMainThread;
 static int sSocketsOpened, sSocketsClosed, sTlsOpened, sTlsClosed, sExchanges, sKeepAliveRequests;
-static int sServerKeepsAlive = 1, sDropNextKeepAlive;
+static int sServerKeepsAlive = 1, sDropNextKeepAlive, sDropKeepAlives;
 static unsigned char *sTlsState;
 
 OSIntrMode OS_DisableInterrupts(void) { return 0; }
@@ -205,6 +205,10 @@ int WtHttp_ExchangeVisit(WtHttpExchange *exchange, WtHttpIO io, const char *auth
         sDropNextKeepAlive = 0;
         return -1;
     }
+    if (sDropKeepAlives) {
+        --sDropKeepAlives;
+        return -1;
+    }
     exchange->response.keepAlive = keepAlive && requestSize && sServerKeepsAlive;
     exchange->response.visitSupported = sServerKeepsAlive;
     exchange->bodySize = 16;
@@ -254,7 +258,7 @@ static void TestActionsShareOneConnection(WtGame *game)
 }
 
 /* A connection the server dropped while idle is replaced: the same request is
- * sent again once, in close mode, and the next action keeps a new connection. */
+ * sent again once on a new connection, which the later actions keep using. */
 static void TestDroppedConnectionReconnects(WtGame *game)
 {
     WonderTradeNetwork network;
@@ -262,12 +266,26 @@ static void TestDroppedConnectionReconnects(WtGame *game)
     Trade(&network);
     sDropNextKeepAlive = 1;
     Trade(&network);
-    assert(sExchanges == 3 && sKeepAliveRequests == 2);
+    assert(sExchanges == 3 && sKeepAliveRequests == 3);
     assert(sTlsOpened == 2 && sSocketsOpened == 2);
-    assert(sTlsState == NULL);
+    assert(sTlsState != NULL);
     Trade(&network);
     Trade(&network);
-    assert(sTlsOpened == 3 && sSocketsOpened == 3);
+    assert(sTlsOpened == 2 && sSocketsOpened == 2);
+    Disconnect(&network);
+}
+
+/* A replay that fails too is an error: the request is not sent a third time. */
+static void TestReplayIsSentOnce(WtGame *game)
+{
+    WonderTradeNetwork network;
+    Connect(&network, game);
+    Trade(&network);
+    sDropKeepAlives = 2;
+    assert(WonderTradeNetwork_Trade(&network, -1));
+    Settle(&network, WT_NET_ERROR);
+    assert(sExchanges == 3);
+    sDropKeepAlives = 0;
     Disconnect(&network);
 }
 
@@ -306,6 +324,7 @@ int main(void)
     WtGame game;
     TestActionsShareOneConnection(&game);
     TestDroppedConnectionReconnects(&game);
+    TestReplayIsSentOnce(&game);
     TestCloseOnlyServer(&game);
     TestHeldDeliveryIsReported(&game);
     return 0;
