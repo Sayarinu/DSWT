@@ -26,6 +26,17 @@ std::string Authenticate(detail::Database &db, const std::string &id, const std:
     throw Rejected(mismatch);
   return PQgetvalue(row.get(), 0, 0);
 }
+
+// The GTS accepts requests from this address while the login is current.
+void RecordLogin(detail::Database &db, const std::string &profile, const std::string &address, unsigned seconds,
+                 const std::string &game) {
+  db.Parameters("INSERT INTO dswt.wfc_login_addresses (profileid,address,expires_at,game_code) "
+                "VALUES ($1,$2,clock_timestamp()+make_interval(secs => $3::integer),$4) "
+                "ON CONFLICT (profileid) DO UPDATE SET address=EXCLUDED.address,expires_at=EXCLUDED.expires_at, "
+                "game_code=EXCLUDED.game_code,logged_in_at=EXCLUDED.logged_in_at,service_token_hash=NULL, "
+                "receipt_key=EXCLUDED.receipt_key",
+                {profile, address, std::to_string(seconds), game});
+}
 } // namespace
 
 void Store::Create(const std::string &id, const std::string &password) const {
@@ -39,7 +50,7 @@ std::string Store::ServiceToken(const std::string &id, const std::string &passwo
   const auto user = Authenticate(db, id, password);
   const auto token = RandomHex(kTokenBytes);
   if (validation) {
-    // The console requests its service token immediately after GP login. Heartbeats
+    // The console requests its service token immediately after NAS or GP login. Heartbeats
     // extend expiry but never change the order in which saves logged in.
     db.Parameters("UPDATE dswt.wfc_login_addresses SET service_token_hash=sha256(convert_to($1,'UTF8')) "
                   "WHERE profileid=(SELECT l.profileid FROM dswt.wfc_login_addresses l "
@@ -63,7 +74,7 @@ Ticket Store::Issue(const std::string &id, const std::string &password, const st
                             "ON CONFLICT (userid,gsbrcd) DO UPDATE SET gsbrcd=EXCLUDED.gsbrcd RETURNING profileid",
                             {user, save});
   }
-  Ticket ticket{RandomHex(kTokenBytes), NasChallenge()};
+  Ticket ticket{RandomHex(kTokenBytes), NasChallenge(), PQgetvalue(profile.get(), 0, 0)};
   db.Parameters("INSERT INTO dswt.wfc_tokens (token_hash,profileid,challenge,game_code) "
                 "VALUES (sha256(convert_to($1,'UTF8')),$2,$3,$4)",
                 {ticket.token, PQgetvalue(profile.get(), 0, 0), ticket.challenge, game});
@@ -85,14 +96,14 @@ Identity Store::Redeem(const std::string &token, const std::string &client, cons
   enum Column { User, Profile, Challenge, GameCode };
   Identity identity{PQgetvalue(row.get(), 0, User), PQgetvalue(row.get(), 0, Profile), PQgetvalue(row.get(), 0, Challenge)};
   if (!Equal(response, Proof(identity.challenge, token, client, server))) throw Rejected(Failure::Proof);
-  db.Parameters("INSERT INTO dswt.wfc_login_addresses (profileid,address,expires_at,game_code) "
-                "VALUES ($1,$2,clock_timestamp()+make_interval(secs => $3::integer),$4) "
-                "ON CONFLICT (profileid) DO UPDATE SET address=EXCLUDED.address,expires_at=EXCLUDED.expires_at, "
-                "game_code=EXCLUDED.game_code,logged_in_at=EXCLUDED.logged_in_at,service_token_hash=NULL, "
-                "receipt_key=EXCLUDED.receipt_key",
-                {identity.profile, address, std::to_string(login_seconds_), PQgetvalue(row.get(), 0, GameCode)});
+  RecordLogin(db, identity.profile, address, login_seconds_, PQgetvalue(row.get(), 0, GameCode));
   tx.Commit();
   return identity;
+}
+
+void Store::RecordNasLogin(const std::string &profile, const std::string &address, const std::string &game) const {
+  detail::Database db(database_);
+  RecordLogin(db, profile, address, login_seconds_, game);
 }
 
 void Store::RefreshLogin(const std::string &profile, const std::string &address) const {
