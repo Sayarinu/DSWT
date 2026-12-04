@@ -138,6 +138,17 @@ def record(tool, args):
         self.assertFalse(self.calls_for('docker'))
         self.assertFalse((self.output / 'dswt-connection.h').exists())
 
+    def test_a_loopback_profile_stops_before_docker(self):
+        profile = self.root / 'loopback.json'
+        profile.write_text(json.dumps({
+            'hostname': 'localhost', 'ipv4': '127.0.0.1', 'port': 8443,
+            'current_spki_sha256': 'ab' * 32, 'next_spki_sha256': 'cd' * 32}))
+        result = self.run_build(env=dict(self.env, CONNECTION_PROFILE=str(profile)))
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("loopback", result.stderr)
+        self.assertFalse(self.calls_for('docker'))
+        self.assertFalse((self.output / 'dswt-connection.h').exists())
+
     def test_rejects_arguments_and_bad_job_counts_without_side_effects(self):
         for args, jobs in ((('--pristine',), '3'), ((), '0'), ((), '04'), ((), 'two')):
             with self.subTest(args=args, jobs=jobs):

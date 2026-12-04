@@ -3,6 +3,7 @@
 #include <dwc.h>
 #include <nitroWiFi/socl.h>
 #include <nitroWiFi/wcm.h>
+#include <stddef.h>
 #include <string.h>
 #include <mbedtls/memory_buffer_alloc.h>
 #include <mbedtls/platform.h>
@@ -28,7 +29,7 @@ typedef char WtImageSizeCheck[sizeof(((WtJournalEntry *)0)->original) == WT_GAME
 #endif
 
 #define WT_ACK "DSWT_ACK_V1\n"
-enum { WT_NETWORK_READ_CUSTOM = 8, WT_NETWORK_CUSTOM_OFF, WT_NETWORK_CUSTOM_ON };
+enum { WT_NETWORK_READ_CUSTOM = 8, WT_NETWORK_CUSTOM_OFF, WT_NETWORK_CUSTOM_ON, WT_NETWORK_RELEASE };
 #define WT_NETWORK_HEAP_SIZE 0x20000
 #define WT_STACK_SIZE 0x8000
 /* The SDK's guard words at both ends of a thread stack: the top one and the
@@ -44,9 +45,14 @@ enum WonderTradeTransportPhase {
     WT_TRANSPORT_DRAINING,
 };
 
+/* An open keep-alive connection outlives its action: the fields before thread
+ * stay with it, and the rest is cleared for the next action. */
 typedef struct WonderTradeTransport {
-    OSThread thread;
     WtTls tls;
+    unsigned char arena[WT_TLS_HEAP_SIZE];
+    int socket;
+    BOOL tlsOpened;
+    OSThread thread;
     WtSeed seed;
     WtEngine engine;
     WtGame *game;
@@ -64,12 +70,10 @@ typedef struct WonderTradeTransport {
     WtWireReply reply;
     unsigned char request[WT_WIRE_REQUEST_MAX];
     size_t requestSize;
-    unsigned char arena[WT_TLS_HEAP_SIZE];
     unsigned char stack[WT_STACK_SIZE + 8];
     volatile BOOL cancel;
     volatile int phase;
-    int socket;
-    BOOL tlsOpened, visitSupported;
+    BOOL visitSupported, keep;
     volatile int result;
     u32 handshakeMs;
     u32 peakBytes;
@@ -441,10 +445,12 @@ static void WonderTradeNetwork_Worker(void *arg)
     size_t blocks, peak;
     int result = -1;
     sTransport = transport;
-    transport->socket = -1;
-    mbedtls_memory_buffer_alloc_init(transport->arena, sizeof(transport->arena));
+    /* A kept connection's session, and PSA's keys for it, live in this arena. */
+    if (!transport->tlsOpened) mbedtls_memory_buffer_alloc_init(transport->arena, sizeof(transport->arena));
     mbedtls_platform_set_nv_seed(WonderTradeNetwork_ReadSeed, WonderTradeNetwork_WriteSeed);
-    if (transport->trading) {
+    if (transport->action == WT_NETWORK_RELEASE) {
+        result = 0;
+    } else if (transport->trading) {
         result = WonderTradeNetwork_RunTrade(transport);
     } else {
         if (transport->requestSize && WtWire_CheckRequest(transport->request, transport->requestSize, WtFlash_Hash) != 0) result = -18;
@@ -458,13 +464,18 @@ static void WonderTradeNetwork_Worker(void *arg)
     }
     transport->result = transport->flash.error ? transport->flash.error : result;
     transport->phase = WT_TRANSPORT_DRAINING;
-    WonderTradeNetwork_CloseConnection(transport);
-    mbedtls_psa_crypto_free();
     mbedtls_memory_buffer_alloc_max_get(&peak, &blocks); transport->peakBytes = peak;
-    mbedtls_memory_buffer_alloc_free();
+    /* The exchange left the connection open only if the gateway keeps it alive. */
+    transport->keep = transport->tlsOpened && transport->result == 0 && !transport->cancel
+        && transport->action != WT_NETWORK_RELEASE;
+    if (!transport->keep) {
+        WonderTradeNetwork_CloseConnection(transport);
+        mbedtls_psa_crypto_free();
+        mbedtls_memory_buffer_alloc_free();
+        mbedtls_platform_zeroize(transport->arena, sizeof(transport->arena));
+    }
     WtEngine_Close(&transport->engine);
     mbedtls_platform_zeroize(&transport->seed, sizeof(transport->seed));
-    mbedtls_platform_zeroize(transport->arena, sizeof(transport->arena));
     if (transport->cancel) transport->result = -15;
     sTransport = NULL;
 }
@@ -513,10 +524,36 @@ static BOOL WonderTradeNetwork_FinishWorker(WonderTradeNetwork *network)
         else WtRecovery_Block();
     }
     if (network->error == 0 && transport->requestSize) network->reply = transport->reply;
+    network->transport = NULL;
+    if (transport->keep) {
+        mbedtls_platform_zeroize(&transport->thread, sizeof(*transport) - offsetof(WonderTradeTransport, thread));
+        network->idle = transport;
+        return TRUE;
+    }
     mbedtls_platform_zeroize(transport, sizeof(*transport));
     WtGame_Free(network->game, transport);
-    network->transport = NULL;
     return TRUE;
+}
+
+static void WonderTradeNetwork_StartWorker(WonderTradeNetwork *network, WonderTradeTransport *transport)
+{
+    void *stackTop = (void *)(((u32)transport->stack + WT_STACK_SIZE) & ~7);
+    network->transport = transport;
+    OS_CreateThread(&transport->thread, WonderTradeNetwork_Worker, transport,
+        stackTop, WT_STACK_SIZE - 8, OS_GetThreadPriority(OS_GetCurrentThread()) + 1);
+    /* Creation clears the interior and writes SDK guards; preserve those guards. */
+    memset((void *)(transport->thread.stackTop + sizeof(u32)), 0xa5,
+        transport->thread.stackBottom - transport->thread.stackTop - WT_STACK_GUARD_BYTES);
+    OS_WakeupThreadDirect(&transport->thread);
+}
+
+/* Closes a kept connection on a worker: closing a socket waits on the SDK. */
+static void WonderTradeNetwork_Release(WonderTradeNetwork *network)
+{
+    WonderTradeTransport *transport = network->idle;
+    network->idle = NULL;
+    transport->action = WT_NETWORK_RELEASE;
+    WonderTradeNetwork_StartWorker(network, transport);
 }
 
 static void WonderTradeNetwork_Disconnect(WonderTradeNetwork *network)
@@ -545,7 +582,6 @@ static void WonderTradeNetwork_StartWireless(WonderTradeNetwork *network)
 static BOOL WonderTradeNetwork_BeginRequest(WonderTradeNetwork *network, const unsigned char *frame, size_t size, BOOL trading, int slot, unsigned action)
 {
     WonderTradeTransport *transport;
-    void *stackTop;
     mbedtls_platform_zeroize(&network->reply, sizeof(network->reply));
     /* A rejected call must not orphan or replace an already running worker. */
     if (network->transport != NULL || network->state == WT_NET_CLOSING || network->state == WT_NET_CLOSED) return FALSE;
@@ -555,13 +591,18 @@ static BOOL WonderTradeNetwork_BeginRequest(WonderTradeNetwork *network, const u
         network->state = WT_NET_ERROR;
         return FALSE;
     }
-    transport = WtGame_Alloc(network->game, sizeof(*transport));
+    transport = network->idle;
+    network->idle = NULL;
     if (transport == NULL) {
-        network->error = -1;
-        network->state = WT_NET_ERROR;
-        return FALSE;
+        transport = WtGame_Alloc(network->game, sizeof(*transport));
+        if (transport == NULL) {
+            network->error = -1;
+            network->state = WT_NET_ERROR;
+            return FALSE;
+        }
+        memset(transport, 0, sizeof(*transport));
+        transport->socket = -1;
     }
-    memset(transport, 0, sizeof(*transport));
     transport->requestSize = size;
     transport->trading = trading; transport->game = network->game;
     transport->visitSupported = network->visitSupported;
@@ -569,7 +610,6 @@ static BOOL WonderTradeNetwork_BeginRequest(WonderTradeNetwork *network, const u
     transport->action = action;
     if (trading) network->canLeave = FALSE;
     if (size) memcpy(transport->request, frame, size);
-    network->transport = transport;
     network->error = 0;
     network->lastUpdate = OS_GetTick();
     network->deadline = network->lastUpdate + OS_SecondsToTicks(trading ? 180 : 30);
@@ -578,13 +618,7 @@ static BOOL WonderTradeNetwork_BeginRequest(WonderTradeNetwork *network, const u
     network->needsEntropy = FALSE;
     network->maxFrameMs = 0;
     network->state = size || trading ? WT_NET_EXCHANGING : WT_NET_PINGING;
-    stackTop = (void *)(((u32)transport->stack + WT_STACK_SIZE) & ~7);
-    OS_CreateThread(&transport->thread, WonderTradeNetwork_Worker, transport,
-        stackTop, WT_STACK_SIZE - 8, OS_GetThreadPriority(OS_GetCurrentThread()) + 1);
-    /* Creation clears the interior and writes SDK guards; preserve those guards. */
-    memset((void *)(transport->thread.stackTop + sizeof(u32)), 0xa5,
-        transport->thread.stackBottom - transport->thread.stackTop - WT_STACK_GUARD_BYTES);
-    OS_WakeupThreadDirect(&transport->thread);
+    WonderTradeNetwork_StartWorker(network, transport);
     return TRUE;
 }
 
@@ -592,6 +626,9 @@ void WonderTradeNetwork_Start(WonderTradeNetwork *network, WtGame *game)
 {
     memset(network, 0, sizeof(*network));
     network->game = game;
+    /* Ask to keep the first connection open; a gateway that refuses gets the
+     * same request again on a new connection in close mode. */
+    network->visitSupported = TRUE;
     network->canLeave = WtRecovery_CanWrite();
     WonderTradeNetwork_BeginRequest(network, NULL, 0, TRUE, -1, WT_NETWORK_READ_CUSTOM);
 }
@@ -645,6 +682,10 @@ void WonderTradeNetwork_Update(WonderTradeNetwork *network)
         /* Dropping our AP aborts long SDK ARP/TCP retries; retain all owned memory. */
         WonderTradeNetwork_Disconnect(network);
         if (!WonderTradeNetwork_FinishWorker(network)) {
+            return;
+        }
+        if (network->idle != NULL) {
+            WonderTradeNetwork_Release(network);
             return;
         }
         if (!network->wirelessStarted) {
