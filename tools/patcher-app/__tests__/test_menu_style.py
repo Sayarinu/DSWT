@@ -99,6 +99,8 @@ class WindowTests(unittest.TestCase):
                         self.assertEqual(theme.lookup(name, "foreground", state), "#000000")
                     self.assertEqual(theme.lookup(name, "foreground", ("selected",)), style.PALETTE["title_text"])
                 self.assertEqual(len(window.pages), 1, "the opening message fits one box")
+                # A pointer resting over the new window selects the row under it.
+                window.selected = window.ITEMS.index("Choose ROM")
                 window.move(1)
                 self.assertEqual(window.ITEMS[window.selected], "Save Patched ROM")
                 window.press_a()
