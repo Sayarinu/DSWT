@@ -153,7 +153,7 @@ class Retail(WfcClient, LedgerFixture):
         self.start_backend()
         self.start_gateway()
         self.launch_wfc(WT_GTS_PORT=str(self.gts_port))
-        self.tokens = {}
+        self.tokens, self.accounts = {}, {}
         self.owner = int(self.login(self.ticket())[1]["profileid"])
         self.searcher = int(self.login(self.ticket("ADAJ7654321"), source="127.0.0.2")[1]["profileid"])
         self.sources = {self.owner: "127.0.0.1", self.searcher: "127.0.0.2"}
@@ -183,16 +183,32 @@ class Retail(WfcClient, LedgerFixture):
         )
 
     def gen5_login(self, shared_address=False):
-        for role, save, game, user, addr in (
-            ("owner", "IRAJ01234ab", "IRBO", "0000123456789", "127.0.0.1"),
-            ("searcher", "IRAJ7654321", "IRDO", "0000123456790", "127.0.0.1" if shared_address else "127.0.0.2"),
+        self.cartridge_login(5, shared_address)
+
+    def cartridge_login(self, gen, shared_address=False):
+        family = "IRAJ" if gen == 5 else "ADAJ"
+        for role, code, game, user, addr in (
+            ("owner", "01234ab", "IRBO" if gen == 5 else "IPKE", "0000123456789", "127.0.0.1"),
+            ("searcher", "7654321", "IRDO" if gen == 5 else "CPUE", "0000123456790",
+             "127.0.0.1" if shared_address else "127.0.0.2"),
         ):
             account = dict(userid=user, gamecd=game, source=addr)
-            ticket = self.nas("login", gsbrcd=save, **account)
-            pid = int(self.login(ticket, gen_v=True, source=addr)[1]["profileid"])
-            self.tokens[pid] = self.nas("SVCLOC", svc="0000", **account)["servicetoken"].encode()
+            ticket = self.nas("login", gsbrcd=family + code, **account)
+            pid = int(self.login(ticket, gen_v=gen == 5, source=addr)[1]["profileid"])
+            if gen == 5:
+                self.tokens[pid] = self.nas("SVCLOC", svc="0000", **account)["servicetoken"].encode()
+            self.accounts[pid] = account
             self.sources[pid] = addr
             setattr(self, role, pid)
+
+    def reboot_into_gts(self, gen):
+        """Retail GTS screens log in with DWC_NASLoginAsync only: an empty save code and no GP login."""
+        self.sql("UPDATE dswt.wfc_login_addresses SET expires_at=now()")
+        for pid, account in self.accounts.items():
+            self.assertEqual(self.http(self.url(gen, pid, "info", age=0)), (403, b""))
+            self.nas("login", gsbrcd="", **account)
+            if gen == 5:
+                self.tokens[pid] = self.nas("SVCLOC", svc="0000", **account)["servicetoken"].encode()
 
     def check(self, player, record):
         body = self.tokens[player] + b"\x00\x00\x01" + record[:220]
@@ -323,6 +339,29 @@ class Retail(WfcClient, LedgerFixture):
     def test_gen_v_cartridge(self):
         self.gen5_login()
         self.journey(5)
+
+    def test_gen_iv_cartridge_after_a_reboot_without_gp_login(self):
+        self.cartridge_login(4)
+        self.reboot_into_gts(4)
+        self.journey(4)
+
+    def test_gen_v_cartridge_after_a_reboot_without_gp_login(self):
+        self.gen5_login()
+        self.reboot_into_gts(5)
+        self.journey(5)
+
+    def test_nas_login_authorizes_only_its_own_console_and_address(self):
+        self.cartridge_login(4)
+        self.sql("UPDATE dswt.wfc_login_addresses SET expires_at=now()")
+        owner = self.accounts[self.owner]
+        self.nas("login", gsbrcd="", **(owner | dict(source="127.0.0.5")))
+        self.assertEqual(self.http(self.url(4, self.owner, "info", age=0)), (403, b""))
+        self.nas("login", gsbrcd="", **(self.accounts[self.searcher] | dict(source=owner["source"])))
+        self.assertEqual(self.http(self.url(4, self.owner, "info", age=0)), (403, b""))
+        self.nas("login", gsbrcd="", **(owner | dict(gamecd="IRBO")))
+        self.assertEqual(self.http(self.url(4, self.owner, "info", age=0)), (403, b""))
+        self.nas("login", gsbrcd="", **owner)
+        self.assertEqual(self.success(4, self.owner, "info"), OK)
 
     def test_validation_refusal_identity_and_changed_upload(self):
         self.gen5_login(shared_address=True)
