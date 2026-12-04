@@ -266,6 +266,7 @@ static int WonderTradeNetwork_OneExchange(WonderTradeTransport *transport)
 {
     WtHttpIO io = { transport, WonderTradeNetwork_WriteHttp, WonderTradeNetwork_ReadHttp, WonderTradeNetwork_WaitHttp };
     int result;
+    BOOL replayed = FALSE;
     for (;;) {
         BOOL requestedVisit = transport->trading && transport->visitSupported;
         if (!transport->tlsOpened) {
@@ -278,10 +279,11 @@ static int WonderTradeNetwork_OneExchange(WonderTradeTransport *transport)
         if (WtHttp_ExchangeVisit(&transport->http, io, WONDER_TRADE_AUTHORITY,
                 transport->requestSize ? transport->request : NULL, transport->requestSize, requestedVisit) == 0) break;
         WonderTradeNetwork_CloseConnection(transport);
-        transport->visitSupported = FALSE;
-        /* A gateway can close during a save or revert to close-only. Replay
-         * these exact bytes once, on a fresh authenticated connection. */
-        if (!requestedVisit || transport->cancel) { result = -12; goto done; }
+        /* A gateway closes a kept connection once it has been idle too long.
+         * Replay these exact bytes once, on a fresh authenticated connection
+         * that asks to stay open; a close-only gateway's reply closes it. */
+        if (!requestedVisit || replayed || transport->cancel) { result = -12; goto done; }
+        replayed = TRUE;
     }
     if (transport->requestSize) {
         result = WtWire_Decode(transport->request, transport->requestSize,

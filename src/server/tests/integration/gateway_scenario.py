@@ -553,6 +553,24 @@ class GatewayScenario:
                 connection.close()
 
 
+def kept_visit(test):
+    # A player reads and picks between actions: a kept connection outlasts that pause.
+    scenario = GatewayScenario(test)
+    client = scenario.enroll(os.urandom(32))
+    request = scenario.http(scenario.frame(3, ZERO_ID, client), headers=[
+        b'Host: localhost', b'Connection: keep-alive', b'Content-Type: application/octet-stream',
+        b'Content-Length: ' + str(len(scenario.frame(3, ZERO_ID, client))).encode()])
+    with scenario.raw() as connection:
+        for pause in (0, 60):
+            time.sleep(pause)
+            connection.sendall(request)
+            response = http.client.HTTPResponse(connection)
+            response.begin()
+            test.assertEqual(response.status, 200)
+            test.assertEqual(response.getheader('Connection'), 'keep-alive')
+            test.assertEqual(RESPONSE.unpack_from(response.read())[5], 1)
+
+
 def exercise(test):
     scenario = GatewayScenario(test)
     scenario.custom_consent()
