@@ -33,6 +33,13 @@ class AppFixture(Fixture):
             (self.root / relative).parent.mkdir(parents=True, exist_ok=True)
             (self.root / relative).write_text(f"{name} text")
         self.archive = Path(patcher.package(self.bundle, self.root / "game/dswt-0.1.0.zip", root=self.root)["archive"])
+        self.cartridges = self.root / "cartridges.txt"
+        manifest = json.loads((self.bundle / "manifest.json").read_text())
+        self.cartridges.write_text("".join(f"{entry['game_code']} {entry['revision']} {entry['output']['sha256']}\n"
+                                           for entry in manifest["entries"]))
+        listed = patch.object(release, "CARTRIDGES", self.cartridges)
+        listed.start()
+        self.addCleanup(listed.stop)
 
     def run_app(self, *arguments):
         out, err = io.StringIO(), io.StringIO()
@@ -230,6 +237,17 @@ class ReleaseTests(AppFixture):
         renamed.write_bytes(self.archive.read_bytes())
         with patch.object(release, "gh", FakeGitHub()), self.assertRaisesRegex(ValueError, "Name the archive"):
             release.draft("0.1.0", renamed, "owner/repo")
+
+    def test_draft_and_fetch_refuse_patches_the_randomizer_does_not_list(self):
+        lines = self.cartridges.read_text().splitlines()
+        self.cartridges.write_text("\n".join(lines[1:]) + "\n")
+        github = FakeGitHub(archive=self.archive)
+        with patch.object(release, "gh", github):
+            with self.assertRaisesRegex(ValueError, "tools/randomizer/regenerate.py"):
+                release.draft("0.1.0", self.archive, "owner/repo")
+            with self.assertRaisesRegex(ValueError, "us-rev0"):
+                release.fetch("0.1.0", "owner/repo", self.root / "game/fetched")
+        self.assertNotIn("create", [call[1] for call in github.calls if call[0] == "release"])
 
     def test_notes_list_pull_requests_since_the_previous_release(self):
         merges = "\n".join(["LUNE-1 - Merge current main", "LUNE-2 - Fix trade recovery (#7)",

@@ -812,7 +812,7 @@ index f2d26d2..c074794 100644
  
      // =========
 diff --git a/romio/src/main/resources/com/uprfvx/romio/romentries/gen4_offsets.ini b/romio/src/main/resources/com/uprfvx/romio/romentries/gen4_offsets.ini
-index 79e5080..d153c1d 100644
+index 79e5080..64c9b66 100644
 --- a/romio/src/main/resources/com/uprfvx/romio/romentries/gen4_offsets.ini
 +++ b/romio/src/main/resources/com/uprfvx/romio/romentries/gen4_offsets.ini
 @@ -50,18 +50,18 @@ PokedexSpeciesTextOffset=621
@@ -820,12 +820,12 @@ index 79e5080..d153c1d 100644
  IngameTradesTextOffset=326
  IngameTradePersonTextOffsets=[67,89,171,584]
 -HiddenItemTableOffset=0xF2DB4
-+HiddenItemTableOffset=0x111684
++HiddenItemTableOffset=0x11198c
  HiddenItemCount=229
  ItemBallsScriptOffset=370
  ItemBallsSkip=[40, 196]
 -MapTableARM9Offset=0xEEDBC
-+MapTableARM9Offset=0x10d684
++MapTableARM9Offset=0x10d98c
  MapTableNameIndexSize=2
  MapNamesTextOffset=382
 -CatchingTutorialOpponentMonOffset=0x47960
@@ -834,7 +834,7 @@ index 79e5080..d153c1d 100644
  StaticPokemonSupport=1
  HoneyTreeOffsets=[2, 3, 4]
 -FossilTableOffset=0xF450C
-+FossilTableOffset=0x112ddc
++FossilTableOffset=0x1130e4
  FossilLevelScriptNumber=63
  FossilLevelOffset=0x41A
  PokedexAreaDataDungeonIndex=4
@@ -886,19 +886,19 @@ index 79e5080..d153c1d 100644
  IngameTradesTextOffset=370
  IngameTradePersonTextOffsets=[74,97,180,643]
 -HiddenItemTableOffset=0xEA378
-+HiddenItemTableOffset=0x108bc8
++HiddenItemTableOffset=0x108ee8
  HiddenItemCount=257
  ItemBallsScriptOffset=404
  ItemBallsSkip=[25, 238, 321, 325, 326]
 -MapTableARM9Offset=0xE601C
-+MapTableARM9Offset=0x10456c
++MapTableARM9Offset=0x104870
  MapTableNameIndexSize=1
  MapNamesTextOffset=433
 -CatchingTutorialOpponentMonOffset=0x520A0
-+CatchingTutorialOpponentMonOffset=0x5d074
++CatchingTutorialOpponentMonOffset=0x5d378
  HoneyTreeOffsets=[2, 3, 4]
 -FossilTableOffset=0xEBFFC
-+FossilTableOffset=0x10a84c
++FossilTableOffset=0x10ab6c
  FossilLevelScriptNumber=65
  FossilLevelOffset=0x426
  NationalDexScriptOffset=1064
@@ -914,14 +914,14 @@ index 79e5080..d153c1d 100644
 -ProgressiveShopSizeOffset=0x46b74
 -ProgressiveShopPointerOffset=0x46b94
 -SpecialShopsPointerOffset=0x46bf0
-+RoamingPokemon{}={Species=[0x122470, 0x1224d4], Level=[0x12244a], Script=[353:0x1A, 353:0x24], Gender=[353:0x1C]} // Mesprit
-+RoamingPokemon{}={Species=[0x122474, 0x1224d8], Level=[0x122450], Script=[282:0x16, 282:0x20], Gender=[282:0x18]} // Cresselia
-+RoamingPokemon{}={Species=[0x122484, 0x1224e4], Level=[0x122468]} // Articuno
-+RoamingPokemon{}={Species=[0x122480, 0x1224e0], Level=[0x122462]} // Zapdos
-+RoamingPokemon{}={Species=[0x12247c, 0x1224dc], Level=[0x12245c]} // Moltres
-+ProgressiveShopSizeOffset=0x51b48
-+ProgressiveShopPointerOffset=0x51b68
-+SpecialShopsPointerOffset=0x51bc4
++RoamingPokemon{}={Species=[0x122790, 0x1227f4], Level=[0x12276a], Script=[353:0x1A, 353:0x24], Gender=[353:0x1C]} // Mesprit
++RoamingPokemon{}={Species=[0x122794, 0x1227f8], Level=[0x122770], Script=[282:0x16, 282:0x20], Gender=[282:0x18]} // Cresselia
++RoamingPokemon{}={Species=[0x1227a4, 0x122804], Level=[0x122788]} // Articuno
++RoamingPokemon{}={Species=[0x1227a0, 0x122800], Level=[0x122782]} // Zapdos
++RoamingPokemon{}={Species=[0x12279c, 0x1227fc], Level=[0x12277c]} // Moltres
++ProgressiveShopSizeOffset=0x51e4c
++ProgressiveShopPointerOffset=0x51e6c
++SpecialShopsPointerOffset=0x51ec8
  SpecialShopCount=20
  StaticEggPokemonOffsets=[13, 16]
  MainGameLegendaries=[487]
@@ -931,8 +931,8 @@ index 79e5080..d153c1d 100644
  FastDistortionWorldTweak=pt_fast_distortion_world
 -TMMovesReusableFunctionOffset=0x865eb
 -HMMovesForgettableFunctionOffsets=[0x94e, 0x8cdd2]
-+TMMovesReusableFunctionOffset=0x915bf
-+HMMovesForgettableFunctionOffsets=[0x94e, 0x97da6]
++TMMovesReusableFunctionOffset=0x918c3
++HMMovesForgettableFunctionOffsets=[0x94e, 0x980aa]
  Arm9CRC32=4D104949
  OverlayCRC32<5>=3E286491
  OverlayCRC32<6>=E6C5F31B
@@ -1048,11 +1048,11 @@ index 79e5080..d153c1d 100644
  OverlayCRC32<73>=C003DED1
  OverlayCRC32<78>=091E8E97
 +TypeEffectivenessOffset=0x33b94
-+ProgressiveShopSizeOffset=0x51b48
-+ProgressiveShopPointerOffset=0x51b68
-+SpecialShopsPointerOffset=0x51bc4
-+TMMovesReusableFunctionOffset=0x915bf
-+HMMovesForgettableFunctionOffsets=[0x94e, 0x97da6]
++ProgressiveShopSizeOffset=0x51e4c
++ProgressiveShopPointerOffset=0x51e6c
++SpecialShopsPointerOffset=0x51ec8
++TMMovesReusableFunctionOffset=0x918c3
++HMMovesForgettableFunctionOffsets=[0x94e, 0x980aa]
  
  [Platinum (E)]
  Game=CPUE
@@ -1072,16 +1072,16 @@ index 79e5080..d153c1d 100644
  OverlayCRC32<16>=25EBE8C1
  OverlayCRC32<73>=C003DED1
  OverlayCRC32<78>=091E8E97
-+FossilTableOffset=0x10a850
-+HiddenItemTableOffset=0x108bcc
-+MapTableARM9Offset=0x104570
-+CatchingTutorialOpponentMonOffset=0x5d078
++FossilTableOffset=0x10ab70
++HiddenItemTableOffset=0x108eec
++MapTableARM9Offset=0x104874
++CatchingTutorialOpponentMonOffset=0x5d37c
 +TypeEffectivenessOffset=0x33b94
-+ProgressiveShopSizeOffset=0x51b4c
-+ProgressiveShopPointerOffset=0x51b6c
-+SpecialShopsPointerOffset=0x51bc8
-+TMMovesReusableFunctionOffset=0x915c3
-+HMMovesForgettableFunctionOffsets=[0x94e, 0x97daa]
++ProgressiveShopSizeOffset=0x51e50
++ProgressiveShopPointerOffset=0x51e70
++SpecialShopsPointerOffset=0x51ecc
++TMMovesReusableFunctionOffset=0x918c7
++HMMovesForgettableFunctionOffsets=[0x94e, 0x980ae]
  
  [HeartGold (E)]
  Game=IPKE
@@ -1402,7 +1402,7 @@ index 79e5080..d153c1d 100644
 +TMMovesReusableFunctionOffset=0x0
 +HMMovesForgettableFunctionOffsets=[0x1590, 0x80b1c]
 diff --git a/romio/src/main/resources/com/uprfvx/romio/romentries/gen5_offsets.ini b/romio/src/main/resources/com/uprfvx/romio/romentries/gen5_offsets.ini
-index 98abf4a..387a4a8 100644
+index 98abf4a..64f6bef 100644
 --- a/romio/src/main/resources/com/uprfvx/romio/romentries/gen5_offsets.ini
 +++ b/romio/src/main/resources/com/uprfvx/romio/romentries/gen5_offsets.ini
 @@ -38,7 +38,7 @@ NewIndexToMusicOvlTweak=musicfix/black_ovl21_musicfix
@@ -1454,7 +1454,7 @@ index 98abf4a..387a4a8 100644
  NewIndexToMusicPrefix=2648288021203060FFE7012002BC0847
  SpecialMusicStatics=[377,378,379,381,480,481,482,485,486,488,494,571,612,637,638,639,640,644,646,669]
 -ShedinjaSpeciesOffset=0x9ACCC
-+ShedinjaSpeciesOffset=0xc39ac
++ShedinjaSpeciesOffset=0xc3ccc
  TrainerOverworldTextBoxPrefix=0004000C03D10320
  DoubleBattleLimitPrefix=0224E3E7012817D1
  DoubleBattleGetPointerPrefix=0A9906980904090C
@@ -1480,7 +1480,7 @@ index 98abf4a..387a4a8 100644
  IngameTradePersonTextOffsets=[537, 555, 193, 594, 628, 628]
  SpecialMusicStatics=[377,378,379,380,480,481,482,485,486,488,494,571,612,637,638,639,640,643,646,668]
 -ShedinjaSpeciesOffset=0x9AD0C
-+ShedinjaSpeciesOffset=0xc39cc
++ShedinjaSpeciesOffset=0xc3d0c
  Arm9CRC32=DB3843F0
  OverlayCRC32<36>=E3CF3D36
  OverlayCRC32<162>=CCA4CB78
