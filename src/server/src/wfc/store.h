@@ -10,7 +10,7 @@
 
 namespace dswt::server::wfc {
 struct Ticket {
-  std::string token, challenge;
+  std::string token, challenge, profile;
 };
 struct Identity {
   std::string user, profile, challenge;
@@ -36,6 +36,7 @@ public:
                const std::string &game) const;
   Identity Redeem(const std::string &token, const std::string &client, const std::string &server,
                   const std::string &response, Generation generation, const std::string &address) const;
+  void RecordNasLogin(const std::string &profile, const std::string &address, const std::string &game) const;
   void RefreshLogin(const std::string &profile, const std::string &address) const;
   void Expire() const;
   std::string Lastname(const std::string &profile, Generation generation) const;

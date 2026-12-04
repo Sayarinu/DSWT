@@ -85,8 +85,13 @@ Service::Service(std::string connection, RecoveryBarrier barrier, SubmissionVali
 
 std::string Service::LoginReceiptKey(const v1::GtsRequest &request) const {
   detail::Database db(connection_);
-  auto row = db.Parameters("SELECT receipt_key FROM dswt.wfc_login_addresses WHERE profileid=$1::bigint "
-                           "AND address=$2::inet AND expires_at > clock_timestamp()",
+  // A GTS login names the console and family but not the save. It is stored on the
+  // console's profile for the family code, which stands for each of its saves here.
+  auto row = db.Parameters("SELECT l.receipt_key FROM dswt.wfc_profiles p JOIN dswt.wfc_profiles s "
+                           "ON s.userid=p.userid AND (s.profileid=p.profileid OR s.gsbrcd=left(p.gsbrcd,4)) "
+                           "JOIN dswt.wfc_login_addresses l ON l.profileid=s.profileid "
+                           "WHERE p.profileid=$1::bigint AND l.address=$2::inet AND l.expires_at > clock_timestamp() "
+                           "ORDER BY l.logged_in_at DESC,l.profileid LIMIT 1",
                            {std::to_string(request.pid()), request.client_address()});
   return PQntuples(row.get()) ? PQgetvalue(row.get(), 0, 0) : "";
 }
