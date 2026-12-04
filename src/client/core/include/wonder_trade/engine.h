@@ -35,6 +35,10 @@ enum WtInventoryStep {
  * to IDLE without touching the save. The games never define
  * WT_ABANDON_UNSENT and compile exactly as before. */
 #define WT_INVENTORY_KEPT 2
+/* PREPARE_RECEIVE's answer for a matched delivery the save already holds a
+ * Pokémon with the same identity (personality and trainer ID) as: it stays
+ * pending as for full storage (1), but room would not help. */
+#define WT_INVENTORY_HELD 3
 #ifdef WT_ABANDON_UNSENT
 /* How far the companion's removal moves the save counter ahead of the one the
  * escrow recorded (2^28), and how many saves a game may have made over a save
@@ -113,6 +117,10 @@ typedef struct WtEngine {
     /* Set when the last reply was a Collect whose Pokémon this game cannot
      * hold: nothing was recorded and the trade stays QUEUED for a later Collect. */
     int refused;
+    /* Set when the last attempt to apply a collected delivery found
+     * WT_INVENTORY_HELD: it stays RECEIVED until the save no longer holds a
+     * Pokémon with its identity. */
+    int held;
     /* Set with blocked when an authenticated reply proves another copy of this
      * save moved the server past it: an older copy was restored. Nothing was
      * written, so the journal is as safe to play on as before the visit, but
@@ -138,7 +146,7 @@ int WtEngine_Request(WtEngine *, unsigned operation);
 /* Finish what needs no network or randomness, before gameplay: complete an
  * interrupted deposit's removal (its Submit is sent on the next visit),
  * restore a rejected offer, and apply a collected delivery. 1 keeps a delivery or return in the journal
- * while storage is full. WT_INVENTORY_KEPT (WT_ABANDON_UNSENT) leaves an
+ * while storage is full or the save already holds it (see held). WT_INVENTORY_KEPT (WT_ABANDON_UNSENT) leaves an
  * escrow whose offer a stock game changed for the next visit. Everything else waits for the next visit. */
 int WtEngine_Settle(WtEngine *);
 /* The exact outstanding frame binds the raw reply. HTTP/TLS success alone

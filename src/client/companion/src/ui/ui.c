@@ -763,6 +763,7 @@ static void Respond(CpUi *ui, CpUiModel *model)
     else if (model->superseded && !Pending(model)) ShowMessage(ui, WonderTrade_Text_Superseded, CP_UI_MENU);
     else if (model->refused) ShowMessage(ui, WonderTrade_Text_CannotHold, CP_UI_MENU);
     else if (model->waiting) ShowMessage(ui, WonderTrade_Text_Waiting, CP_UI_MENU);
+    else if (model->held) Show(ui, CP_UI_MENU, WonderTrade_Text_AlreadyHeld);
     else if (model->tradePhase == WT_JOURNAL_RECEIVED || model->tradePhase == WT_JOURNAL_RESTORING)
         Show(ui, CP_UI_MENU, WonderTrade_Text_NoRoom);
     else Show(ui, CP_UI_MENU, MenuMessage(model));

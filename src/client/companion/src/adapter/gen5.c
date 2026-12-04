@@ -444,6 +444,7 @@ static int BuildReceived(WtGame *game, WtJournalEntry *entry, Backup *backup, in
         if (entry->deliveryKind == WT_DELIVERY_MATCH) {
             Found resident;
             int present = Locate(image, entry->incoming, NULL, 0, &resident);
+            if (present == 1) return WT_INVENTORY_HELD;
             if (present != 0) return present;
         }
         memset(&entry->destination, 0, sizeof(entry->destination));

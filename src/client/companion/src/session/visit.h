@@ -46,6 +46,9 @@ typedef struct CpVisit {
     int result;
     /* What happened, for the screens: the network worker's flags. */
     int completed, returned, rejected, waiting, superseded, refused, rolledBack;
+    /* The collected delivery stays RECEIVED because the save already holds a
+     * Pokémon with its identity (WtEngine held), not for want of room. */
+    int held;
     unsigned char serverTradeState; /* From a successful status reply. */
     unsigned char refusal; /* enum WtWireRefusal, when the server said */
     /* A matched delivery's Pokémon as saved (WtGame_Received), read before

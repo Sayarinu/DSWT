@@ -241,7 +241,7 @@ static int WtDelivery_Prepare(const WtDeliveryOps *ops, WtJournalEntry *entry)
             WtDelivery_Scan(ops, ops->live, entry->incoming, &scan) != 0 || scan.unreadable) return -1;
         /* A resident with this identity would be indistinguishable after an
          * interrupted write and stock-game play. Keep the delivery pending. */
-        if (scan.identities) return 1;
+        if (scan.identities) return WT_INVENTORY_HELD;
     } else if (entry->deliveryKind == WT_DELIVERY_RETURN) {
         if (memcmp(entry->incoming, entry->outgoing, WT_POKEMON_SIZE) != 0
             || WtDelivery_Scan(ops, ops->live, entry->outgoing, &scan) != 0) return -1;

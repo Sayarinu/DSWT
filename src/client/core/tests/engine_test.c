@@ -101,7 +101,7 @@ static int Inventory(void *arg, enum WtInventoryStep step, WtJournalEntry *entry
         return fixture->removed ? 0 : -1;
     case WT_INVENTORY_PREPARE_RECEIVE:
         ++fixture->prepares;
-        if (fixture->full) return 1;
+        if (fixture->full) return (int)fixture->full;
         /* A delivery, or a returned offer the save no longer has room for in place. */
         assert(entry->phase == WT_JOURNAL_RECEIVED || entry->phase == WT_JOURNAL_RESTORING);
         Mirrored(fixture, entry->phase);
@@ -230,6 +230,8 @@ static void Collect(Fixture *fixture, const unsigned char incoming[136], unsigne
     assert(WtWire_Decode(fixture->engine.frame, fixture->engine.frameSize, packet, size, Hash, &wire) == 0);
     assert(WtEngine_Reply(&fixture->engine, packet, size) == (fixture->full ? 1 : 0));
     if (fixture->full) {
+        /* Only a resident with the delivery's identity reads as already held, not as full storage. */
+        assert(fixture->engine.held == (fixture->full == WT_INVENTORY_HELD));
         assert(fixture->engine.entry.phase == WT_JOURNAL_RECEIVED && !fixture->received);
         assert(memcmp(fixture->engine.entry.incoming, incoming, 136) == 0);
         assert(memcmp(fixture->engine.entry.incomingDigest, wire.body.collection.snapshot.receivedDigest, 32) == 0);
@@ -239,7 +241,7 @@ static void Collect(Fixture *fixture, const unsigned char incoming[136], unsigne
         fixture->full = 0;
     }
     assert(WtEngine_Request(&fixture->engine, 0) == 0 && fixture->engine.frame[5] == WT_OP_ACKNOWLEDGE);
-    Mirrored(fixture, WT_JOURNAL_APPLIED); assert(fixture->received == 1);
+    Mirrored(fixture, WT_JOURNAL_APPLIED); assert(fixture->received == 1 && !fixture->engine.held);
     /* A successful Collect can prepare the next mutation. Its wire result
      * remains OK while the engine starts fresh ACK recovery bookkeeping. */
     assert(wire.result == WT_RESULT_OK && fixture->engine.lastResult == 0);
@@ -261,7 +263,7 @@ static void PairAndReturn(void)
     unsigned char packet[902]; size_t size;
     Init(&a, 1, 25); Init(&b, 2, 2); a.rotateSeed = 1;
     Enroll(&a); Enroll(&b); Submit(&a); Submit(&b);
-    b.full = 1; Collect(&a, b.pokemon, WT_DELIVERY_MATCH, 2, 4); Collect(&b, a.pokemon, WT_DELIVERY_MATCH, 2, 4);
+    a.full = WT_INVENTORY_HELD; b.full = 1; Collect(&a, b.pokemon, WT_DELIVERY_MATCH, 2, 4); Collect(&b, a.pokemon, WT_DELIVERY_MATCH, 2, 4);
     assert(a.received == 1 && b.received == 1 && memcmp(a.engine.entry.saveID, b.engine.entry.saveID, 16) != 0);
     Init(&a, 1, 25); Enroll(&a); Submit(&a);
     assert(WtEngine_Request(&a.engine, WT_OP_CANCEL) == 0);

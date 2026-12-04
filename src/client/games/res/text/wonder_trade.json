@@ -530,6 +530,16 @@
       "es_ES": "Envía y recibe Pokémon\nmodificados. Se aplica\na tu próxima oferta.",
       "ja_JP": "ランダムに　かえた　ポケモンを\nおくったり　うけとったり　できます\nつぎの　こうかんから　かわります",
       "ko_KR": "무작위로 변경된 포켓몬을\n보내거나 받을 수 있습니다.\n다음 교환부터 적용됩니다."
+    },
+    {
+      "id": "WonderTrade_Text_AlreadyHeld",
+      "en_US": "You already have the\nPokémon you received. It\nstays pending on the server.",
+      "fr_FR": "Vous avez déjà le Pokémon reçu.\nIl reste en attente sur le serveur.",
+      "de_DE": "Du hast das erhaltene Pokémon\nschon. Es bleibt auf dem Server.",
+      "it_IT": "Hai già il Pokémon ricevuto.\nResta in attesa sul server.",
+      "es_ES": "Ya tienes el Pokémon recibido.\nSigue pendiente en el servidor.",
+      "ja_JP": "うけとった　ポケモンは\nもう　もっています\nサ－バ－に　のこります",
+      "ko_KR": "받은 포켓몬은\n이미 가지고 있습니다\n서버에 남습니다"
     }
   ]
 }

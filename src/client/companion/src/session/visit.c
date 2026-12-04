@@ -105,6 +105,7 @@ int CpVisit_Run(WtEngine *engine, WtGame *game, uint32_t build, int slot, unsign
     if (Cancelled(transport)) result = CP_VISIT_ERROR_CANCELLED;
     if (engine->rolledBack) { visit->rolledBack = 1; result = CP_VISIT_ERROR_ROLLED_BACK; }
     visit->phase = engine->entry.phase;
+    visit->held = engine->held && engine->entry.phase == WT_JOURNAL_RECEIVED;
     visit->canLeave = (!engine->blocked || engine->rolledBack) && WtGame_CanLeave(game, &engine->entry);
     memset(request, 0, sizeof(request));
     memset(&decoded, 0, sizeof(decoded));

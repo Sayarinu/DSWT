@@ -46,6 +46,19 @@ class RefusalTextTests(unittest.TestCase):
                     if ident == "CustomExplanation":
                         self.assertLessEqual(max(len(value.splitlines()) for value in bank[key].values()), 3)
 
+    def test_every_game_says_in_every_language_when_it_already_holds_the_result(self):
+        for game, bank in BANKS.items():
+            for language in LANGUAGES:
+                with self.subTest(game=game, language=language):
+                    text = bank["WonderTrade_Text_AlreadyHeld"][language]
+                    limit = max(len(line) for ident, values in bank.items()
+                                if ident not in NOT_MESSAGES and ident != "WonderTrade_Text_AlreadyHeld"
+                                for line in values[language].split("\n"))
+                    self.assertTrue(text and "'" not in text)
+                    # It replaces NoRoom in the same window, so it is never taller.
+                    self.assertLessEqual(text.count("\n"), bank["WonderTrade_Text_NoRoom"][language].count("\n"))
+                    self.assertLessEqual(max(len(line) for line in text.split("\n")), limit)
+
     def test_every_game_explains_every_refusal_in_every_language(self):
         for game, bank in BANKS.items():
             for ident in REFUSALS:

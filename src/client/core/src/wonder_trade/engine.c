@@ -238,6 +238,7 @@ static int Resume(WtEngine *engine)
 {
     WtJournalEntry next = engine->entry;
     int result = -1;
+    engine->held = 0;
     if (engine->blocked) goto done;
     if (next.phase == WT_JOURNAL_ESCROW) {
 #ifdef WT_ABANDON_UNSENT
@@ -281,7 +282,9 @@ static int Resume(WtEngine *engine)
     }
     if (next.phase == WT_JOURNAL_RECEIVED) {
         int prepared = engine->io.inventory(engine->io.arg, WT_INVENTORY_PREPARE_RECEIVE, &next, 0);
-        if (prepared == 1) { result = 1; goto done; }
+        if (prepared == 1 || prepared == WT_INVENTORY_HELD) {
+            engine->held = prepared == WT_INVENTORY_HELD; result = 1; goto done;
+        }
         if (prepared != 0) { Block(engine); goto done; }
         next.phase = WT_JOURNAL_APPLYING;
         if (Commit(engine, &next) != 0) goto done;

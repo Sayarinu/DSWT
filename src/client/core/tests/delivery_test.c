@@ -567,7 +567,7 @@ static void FixedIdentityGifts(void)
         Mon(resident, gifts[i].pid, gifts[i].ot, gifts[i].species, 100);
         CHECK(WtPokemon_Encode(resident, live.boxes[0][1]) == 0);
         writes = saveWrites;
-        CHECK(WtDelivery_Prepare(&sOps, &entry) == 1 && saveWrites == writes);
+        CHECK(WtDelivery_Prepare(&sOps, &entry) == WT_INVENTORY_HELD && saveWrites == writes);
         CHECK(WtPokemon_Encode(entry.incoming, live.boxes[0][3]) == 0);
         ++live.counter;
         CHECK(WtDelivery_Recover(&sOps, &entry) == -1 && saveWrites == writes);
@@ -576,7 +576,7 @@ static void FixedIdentityGifts(void)
         CHECK(WtDelivery_Prepare(&sOps, &entry) == -1 && saveWrites == writes);
         CHECK(Copies(&live, entry.incoming) == 2);
     }
-    puts("fixed-identity gifts: matched delivery deferred and ambiguous recovery refused without saving");
+    puts("fixed-identity gifts: matched delivery deferred as already held and ambiguous recovery refused without saving");
 }
 
 /* ---- Scan, uniqueness and the journal's Battle Box ---- */

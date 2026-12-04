@@ -51,6 +51,9 @@ typedef struct WonderTradeNetwork {
     unsigned char customPreference;
     BOOL canLeave;
     BOOL completed, returned, rejected, waiting, superseded, needsEntropy, hasReceived, refused;
+    /* The collected delivery stays RECEIVED because the save already holds a
+     * Pokémon with its identity (WtEngine held), not for want of room. */
+    BOOL held;
     /* Why the offer was refused or handed back (enum WtWireRefusal), if the server said. */
     unsigned char refusal;
     WtReceivedPokemon received;

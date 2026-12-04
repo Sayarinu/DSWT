@@ -184,6 +184,7 @@ typedef struct CpUiModel {
     int error;           /* the support code shown with an error */
     unsigned tradePhase; /* enum WtJournalPhase of the save's journal */
     int completed, returned, rejected, waiting, superseded, needsEntropy, refused;
+    int held; /* the result waits because the save already has its Pokémon */
     unsigned char serverTradeState; /* WtWireTradeState from the last status check. */
     unsigned char refusal; /* enum WtWireRefusal */
     int hasReceived;
