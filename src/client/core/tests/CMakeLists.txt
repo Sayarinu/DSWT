@@ -157,3 +157,12 @@ target_include_directories(gen5_screen_test PRIVATE ../include ../../games/inclu
 target_compile_options(gen5_screen_test PRIVATE -fshort-wchar -Wall -Wextra -Werror -fsanitize=address,undefined)
 target_link_options(gen5_screen_test PRIVATE -fsanitize=address,undefined)
 add_test(NAME gen5_screen_test COMMAND gen5_screen_test)
+# The games' transport, with the DS SDK and the save, engine, TLS and HTTP layers faked.
+add_executable(network_test ../../games/tests/network_test.c ../../games/src/wonder_trade/network.c)
+target_compile_definitions(network_test PRIVATE WT_GAME_FAMILY=WT_FAMILY_B2W2)
+target_include_directories(network_test PRIVATE ../../games/tests/sdk ../include ../../games/include)
+target_link_libraries(network_test PRIVATE mbedtls)
+target_compile_options(network_test PRIVATE -Wall -Wextra -Werror -fsanitize=address,undefined)
+set_source_files_properties(../../games/src/wonder_trade/network.c PROPERTIES COMPILE_OPTIONS -Wno-unused-parameter)
+target_link_options(network_test PRIVATE -fsanitize=address,undefined)
+add_test(NAME network_test COMMAND network_test)
