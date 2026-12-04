@@ -8,7 +8,7 @@
     SET_POKEMON_SPECIES equ 0x0201C7E4
     SET_POKEMON_ATTRIBUTE equ 0x0201CD4C
 
-    ITCM_SRC_START equ 0x020C6740
+    ITCM_SRC_START equ 0x020C6800
     ITCM_DEST_START equ 0x01FF8000
     ITCM_OLD_SIZE equ 0x1560 ; Originally 0x13A0, but this occurs after the 0x1C0 sized music patch
 
