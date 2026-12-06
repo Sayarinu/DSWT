@@ -400,7 +400,11 @@ def relocate_ips(layout, module, data):
 
 
 def relocate_asm(layout, module, text):
-    """Move the addresses an asm source names, as relocate_ips moves its bytes."""
+    """Move the addresses an asm source names, as relocate_ips moves its bytes.
+
+    Each .open block patches its own file, so an overlay's block moves with that overlay."""
+    default = module
+
     def replace(match):
         value = int(match.group(0), 16)
         if not ITCM <= value < RAM_END:
@@ -418,7 +422,10 @@ def relocate_asm(layout, module, text):
         if re.match(r"\s*ITCM_OLD_SIZE\s+equ\s", code):
             size = int(HEX.search(code).group(0), 16) + layout.itcm_size["new"] - layout.itcm_size["old"]
             code = HEX.sub(f"0x{size:X}", code, count=1)
-        elif not code.lstrip().startswith(".open"):
+        elif code.lstrip().startswith(".open"):
+            overlay = re.search(r'_ovl(\d+)"', code)
+            module = int(overlay.group(1)) if overlay else default
+        else:
             code = HEX.sub(replace, code)
         lines.append(code + sep + comment)
     return "".join(lines)
