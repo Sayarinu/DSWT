@@ -153,7 +153,7 @@ class Retail(WfcClient, LedgerFixture):
         self.start_backend()
         self.start_gateway()
         self.launch_wfc(WT_GTS_PORT=str(self.gts_port))
-        self.tokens, self.accounts = {}, {}
+        self.tokens, self.accounts, self.saves = {}, {}, {}
         self.owner = int(self.login(self.ticket())[1]["profileid"])
         self.searcher = int(self.login(self.ticket("ADAJ7654321"), source="127.0.0.2")[1]["profileid"])
         self.sources = {self.owner: "127.0.0.1", self.searcher: "127.0.0.2"}
@@ -193,6 +193,7 @@ class Retail(WfcClient, LedgerFixture):
              "127.0.0.1" if shared_address else "127.0.0.2"),
         ):
             account = dict(userid=user, gamecd=game, source=addr)
+            self.saves[addr, game] = family + code
             ticket = self.nas("login", gsbrcd=family + code, **account)
             pid = int(self.login(ticket, gen_v=gen == 5, source=addr)[1]["profileid"])
             if gen == 5:
@@ -209,6 +210,15 @@ class Retail(WfcClient, LedgerFixture):
             self.nas("login", gsbrcd="", **account)
             if gen == 5:
                 self.tokens[pid] = self.nas("SVCLOC", svc="0000", **account)["servicetoken"].encode()
+
+    def retail_gen_v_gts_login(self):
+        """Black and White sign in with the save, ask for a service token, then log in again with no save code."""
+        self.sql("UPDATE dswt.wfc_login_addresses SET expires_at=now()")
+        for pid, account in self.accounts.items():
+            ticket = self.nas("login", gsbrcd=self.saves[account["source"], account["gamecd"]], **account)
+            self.login(ticket, gen_v=True, source=account["source"])
+            self.tokens[pid] = self.nas("SVCLOC", svc="0000", **account)["servicetoken"].encode()
+            self.nas("login", gsbrcd="", **account)
 
     def check(self, player, record):
         body = self.tokens[player] + b"\x00\x00\x01" + record[:220]
@@ -348,6 +358,11 @@ class Retail(WfcClient, LedgerFixture):
     def test_gen_v_cartridge_after_a_reboot_without_gp_login(self):
         self.gen5_login()
         self.reboot_into_gts(5)
+        self.journey(5)
+
+    def test_gen_v_cartridge_after_the_retail_gts_login_order(self):
+        self.gen5_login()
+        self.retail_gen_v_gts_login()
         self.journey(5)
 
     def test_nas_login_authorizes_only_its_own_console_and_address(self):
