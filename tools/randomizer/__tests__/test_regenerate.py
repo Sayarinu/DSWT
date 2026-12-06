@@ -85,6 +85,19 @@ class RelocationTests(unittest.TestCase):
                          "    .open \"a.bin\", 0x02000000\nHOOK equ 0x02000164 ; 0x02000140 stays in comments\n"
                          "    ldr r0,=#0x02180024\n")
 
+    def test_asm_addresses_move_with_the_module_their_open_block_patches(self):
+        class Shifts:
+            itcm_size = {"old": 0, "new": 0}
+
+            def address(self, module, value):
+                return value + {"arm9": 0x100, 36: 0x10}[module]
+
+        text = ("    .open \"w2_ovl36\", \"w2_ovl36_fix\", 0x021A9700\nHOOK equ 0x021F089E\n    .close\n"
+                "    .open \"w2.bin\", \"w2_fix.bin\", 0x02004000\nSUB equ 0x020C6840\n")
+        self.assertEqual(regenerate.relocate_asm(Shifts(), "arm9", text),
+                         "    .open \"w2_ovl36\", \"w2_ovl36_fix\", 0x021A9700\nHOOK equ 0x021F08AE\n    .close\n"
+                         "    .open \"w2.bin\", \"w2_fix.bin\", 0x02004000\nSUB equ 0x020C6940\n")
+
     def test_unplaceable_offsets_stop_the_run(self):
         layout = regenerate.Layout(rom(arm9(self.old)), rom(arm9(build(0x24, seed=2))))
         with self.assertRaises(regenerate.RegenerateError):
