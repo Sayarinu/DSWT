@@ -69,6 +69,11 @@ case "$game" in
             echo "Set DSWT_BW_ROM to your own USA/Europe dump of $game" >&2
             exit 2
         fi
+        # aletheia links White as Black's structure with White's values.
+        if [[ "$game" == white && ! -f "${DSWT_BLACK_ROM:-}" ]]; then
+            echo "Set DSWT_BLACK_ROM to your own USA/Europe dump of black; White's link needs it" >&2
+            exit 2
+        fi
         prepare_args=(--game bw)
         ;;
     *)
@@ -124,6 +129,9 @@ if [[ "$game" == platinum && "$revision" == 10 ]]; then
 elif [[ "$game" == black || "$game" == white ]]; then
     # aletheia reads the dump from <target>.nds in its root, which it ignores.
     cmp -s "$DSWT_BW_ROM" "$workspace/$game.nds" 2>/dev/null || cp "$DSWT_BW_ROM" "$workspace/$game.nds"
+    if [[ "$game" == white ]]; then
+        cmp -s "$DSWT_BLACK_ROM" "$workspace/black.nds" 2>/dev/null || cp "$DSWT_BLACK_ROM" "$workspace/black.nds"
+    fi
 elif [[ "$game" == black2 || "$game" == white2 ]]; then
     # pokebw2 reads the dump from its ignored orig/ and checks its SHA-1 first.
     baserom="$workspace/orig/baserom_${game:0:1}2_us.nds"
@@ -171,6 +179,10 @@ else
         report=build/rom/report.json; [[ "$ROM_GAME" == white ]] && report=build/rom/report_white.json
         # A modified build reuses a finished pristine link of the same game.
         if [[ "$DSWT_BUILD_MODE" == pristine ]] || ! grep -q "\"identical\": true" "$report" 2>/dev/null; then
+            if [[ "$ROM_GAME" == white ]]; then
+                python3 tools/ndsrom.py extract black.nds -o extract
+                python3 tools/delink.py -e extract -l build/black/layout
+            fi
             python3 tools/ndsrom.py extract "$ROM_GAME.nds" -o "$extract"
             python3 tools/delink.py -e "$extract" -l "build/$ROM_GAME/layout"
             # The data-mode links take their companions from the disassembly, which

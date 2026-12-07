@@ -538,14 +538,24 @@ else:
             dump = self.root / f'{game} dump.nds'
             dump.write_bytes(game.encode())
             env = dict(self.env, ROM_GAME=game, DSWT_BW_ROM=str(dump))
+            if game == 'white':
+                black = self.root / 'black dump.nds'
+                black.write_bytes(b'black')
+                env['DSWT_BLACK_ROM'] = str(black)
             del env['ROM_REVISION'], env['WONDER_TRADE_PROFILE']
             with self.subTest(game=game):
                 result = self.run_build('--pristine', env=env)
                 self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
                 self.assertEqual(self.calls_for('prepare'), [['--game', 'bw', '--pristine']])
                 self.assertEqual((self.workspace / f'{game}.nds').read_bytes(), game.encode())
-                self.assertEqual(self.calls_for('ndsrom'), [['extract', f'{game}.nds', '-o', extract]])
-                self.assertEqual(self.calls_for('delink'), [['-e', extract, '-l', f'build/{game}/layout']])
+                # White links Black's structure with White's values, so Black is extracted first.
+                first = ['black'] if game == 'white' else []
+                if first:
+                    self.assertEqual((self.workspace / 'black.nds').read_bytes(), b'black')
+                self.assertEqual(self.calls_for('ndsrom'),
+                                 [['extract', f'{g}.nds', '-o', e] for g, e in [(g, 'extract') for g in first] + [(game, extract)]])
+                self.assertEqual(self.calls_for('delink'),
+                                 [['-e', e, '-l', f'build/{g}/layout'] for g, e in [(g, 'extract') for g in first] + [(game, extract)]])
                 self.assertEqual(self.calls_for('romlink'), [['--target', game, '--relink']])
                 self.assertEqual(self.calls_for('disasm'), [['arm9', '--split'], ['overlay', '--all']])
                 self.assertEqual(units.read_text(), 'tracked\n')
@@ -580,6 +590,18 @@ else:
                 self.assert_docker('modified', '0', '1', 'dswt-rom-builder-bw', 'tools/builders/rom-builder-bw',
                                    [f'{self.root}:/dswt:ro'])
                 report.unlink()
+
+    def test_white_needs_a_black_dump(self):
+        white = self.root / 'white dump.nds'
+        white.write_bytes(b'white')
+        env = dict(self.env, ROM_GAME='white', DSWT_BW_ROM=str(white))
+        del env['ROM_REVISION']
+        for black in ('', str(self.root / 'missing.nds')):
+            with self.subTest(black=black):
+                result = self.run_build('--pristine', env=dict(env, DSWT_BLACK_ROM=black))
+                self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+                self.assertIn('DSWT_BLACK_ROM', result.stderr)
+                self.assertEqual(self.calls, [])
 
     def test_black2_and_white2_need_a_dump_and_a_profile(self):
         dump = self.root / 'dump.nds'

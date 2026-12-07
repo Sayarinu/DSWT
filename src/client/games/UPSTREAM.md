@@ -104,8 +104,13 @@ release) and Wine, and builds each cartridge from the player's dump:
 
 ```sh
 ROM_GAME=black DSWT_BW_ROM=/path/to/black.nds ./scripts/build/build-rom.sh --pristine
-ROM_GAME=white DSWT_BW_ROM=/path/to/white.nds ./scripts/build/build-rom.sh --pristine
+ROM_GAME=white DSWT_BW_ROM=/path/to/white.nds DSWT_BLACK_ROM=/path/to/black.nds \
+  ./scripts/build/build-rom.sh --pristine
 ```
+
+aletheia links White as Black's structure with White's values, so a White
+build also extracts and disassembles a Black dump (`DSWT_BLACK_ROM`) into
+`extract/` before White's own.
 
 The script extracts the dump, disassembles it for the data links and relinks
 every region with `tools/romlink.py`, which writes `build/rom/aletheia.nds`
