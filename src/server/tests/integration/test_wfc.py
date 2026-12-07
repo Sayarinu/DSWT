@@ -130,10 +130,11 @@ class WfcClient:
         self.assertRegex(fields["challenge"], r"^[a-zA-Z0-9]{8}$")
         return fields
 
-    def login(self, ticket, *, bad=False, source="127.0.0.1", gen_v=False):
+    def login(self, ticket, *, bad=False, source="127.0.0.1", gen_v=False, keepalives=0):
         sock = self.connect(source)
         greeting = self.receive(sock)
         self.assertEqual(greeting["lc"], "1")
+        sock.sendall(command("ka") * keepalives)
         client, server = "kX4x32", greeting["challenge"]
         token, nas = ticket["token"], ticket["challenge"]
         family = (dict(productid="12230", gamename="syachi2ds", namespaceid="16", partnerid="11") if gen_v
@@ -290,6 +291,14 @@ class WfcTests(WfcFixture):
         while "ka" in (profile := self.receive(sock)):
             self.assertLess(time.monotonic() - start, 3)
         self.assertEqual(profile["profileid"], reply["profileid"])
+
+    def test_one_keepalive_before_login_is_ignored(self):
+        self.launch()
+        # Retail B2/W2 sends one when it waited at a prompt before opening GP.
+        _, reply = self.login(self.ticket("IRAJ04tp5i5"), gen_v=True, keepalives=1)
+        self.assertNotIn("error", reply)
+        _, reply = self.login(self.ticket("IRAJ04tp5i5"), gen_v=True, keepalives=2)
+        self.assertIn("fatal", reply)
 
     def test_unknown_commands_are_ignored_with_bounded_labels(self):
         self.launch()
