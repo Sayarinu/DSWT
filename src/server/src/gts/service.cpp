@@ -3,6 +3,7 @@
 #include "../postgres.h"
 #include "codec.h"
 #include "validation.h"
+#include "dswt/server/http_limits.h"
 
 extern "C" {
 #include "wonder_trade/pokemon_codec.h"
@@ -20,7 +21,8 @@ static_assert(kValidationLength + sizeof(std::uint32_t) == kWorkSize);
 constexpr unsigned kWordBits = 16;
 constexpr std::uint32_t kPartyMultiplier = 0x41c64e6d, kPartyIncrement = 0x6073;
 constexpr std::size_t kSearchBytes = 7, kSearchMin = 3, kSearchMax = 4, kSearchCount = 6;
-constexpr auto kArchiveWait = std::chrono::seconds(2);
+// Leave the gateway a second of its backend deadline for the rest of the request.
+constexpr auto kArchiveWait = kBackendTimeout - std::chrono::seconds(1);
 constexpr std::size_t kFriendKeyBytes = 8;
 unsigned Byte(std::string_view s, std::size_t offset) { return static_cast<unsigned char>(s[offset]); }
 std::uint32_t Little32(std::string_view s, std::size_t offset) {

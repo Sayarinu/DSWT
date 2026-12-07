@@ -13,6 +13,7 @@ import socket
 import struct
 import subprocess
 import sys
+import threading
 import time
 import unittest
 
@@ -478,6 +479,19 @@ class Retail(WfcClient, LedgerFixture):
         self.assertEqual(self.http(self.url(4, 1, "setProfile", bytes(100))), (503, b""))
         self.sql("ALTER TABLE dswt.gts_listings RENAME TO unavailable")
         self.assertEqual(self.http(self.url(4, 1, "result")), (503, b""))
+
+    def test_write_waits_out_a_slow_archive(self):
+        # Production's archive has taken just over 2 s; retail treats the 503 as fatal.
+        self.gen5_login()
+        offered = self.checked_upload(5, self.owner, listing(5, 1, 2))
+        self.assertEqual(self.success(5, self.owner, "post", offered), OK)
+        self.assertEqual(self.success(5, self.owner, "post_finish", bytes(8)), OK)
+        hold = self.root / "archive/hold"
+        hold.touch()
+        release = threading.Timer(2.4, hold.unlink)
+        release.start()
+        self.addCleanup(lambda: (release.cancel(), hold.unlink(missing_ok=True)))
+        self.assertEqual(self.success(5, self.owner, "return"), OK)
 
     def test_destination_eligibility_in_search_and_both_exchange_directions(self):
         self.gen5_login()
