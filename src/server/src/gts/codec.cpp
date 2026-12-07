@@ -105,7 +105,11 @@ std::string Decode(GtsProfile player, std::string encoded) {
     throw std::invalid_argument("invalid GTS data");
   bytes.resize(decoded - (standard.back() == '=') - (standard[standard.size() - 2] == '='));
   const bool four = player.generation == GtsGeneration::Four;
-  if (bytes.size() < (four ? 2 : kGen5HeaderWords) * word || Base64(bytes) != encoded)
+  auto canonical = Base64(bytes);
+  // Retail Diamond and Pearl leave the unused low bits of the character before the '=' padding set.
+  if (const auto last = encoded.find_last_not_of('='); last + 1 < encoded.size() && canonical.size() == encoded.size())
+    canonical[last] = encoded[last];
+  if (bytes.size() < (four ? 2 : kGen5HeaderWords) * word || canonical != encoded)
     throw std::invalid_argument("invalid GTS envelope");
   const auto sum = Word(bytes, true) ^ (four ? kChecksum4 : kChecksum5);
   bytes.erase(0, word);
