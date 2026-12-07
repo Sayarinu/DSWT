@@ -32,6 +32,12 @@ TEST(GtsCodec, RetailSyntheticVectors) {
   EXPECT_EQ(Frame(GtsGeneration::Five, std::string("\1\0", 2)),
             std::string("\1\0", 2) + "729abc61b2d89c9b4ed122265c827524a032cb42");
 }
+TEST(GtsCodec, AcceptsNonZeroBase64PaddingBits) {
+  EXPECT_EQ(Decode({9, GtsGeneration::Four}, "SjssFGRmlPA="), "");
+  EXPECT_EQ(Decode({9, GtsGeneration::Four}, "SjssFGRmlPB="), "");
+  EXPECT_EQ(Decode({9, GtsGeneration::Four}, "SjssFGRmlPD="), "");
+  EXPECT_THROW(Decode({9, GtsGeneration::Four}, "SjssFGRmlPE="), std::invalid_argument);
+}
 TEST(GtsCodec, RejectsCorruptBase64ChecksumPidAndGeneration) {
   for (auto gen : {GtsGeneration::Four, GtsGeneration::Five}) {
     std::string data = gen == GtsGeneration::Four ? "SjssHESdhJk=" : "LbhCswEAAAAAAAAA";
