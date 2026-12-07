@@ -33,6 +33,7 @@ Task GpConnection::Run(const std::string &peer) {
   address_ = ClientAddress(stream_.socket().remote_endpoint().address());
   co_await Send(session_.Greeting());
   std::string pending;
+  bool early_keepalive = false;
   for (;;) {
     boost::system::error_code ec;
     auto buffer = asio::dynamic_buffer(pending, kFrameLimit);
@@ -62,6 +63,11 @@ Task GpConnection::Run(const std::string &peer) {
       if (auto it = cmd.fields.find("id");
           it != cmd.fields.end() && it->second.size() <= kMaxRequestIdDigits && Digits(it->second))
         id = it->second;
+      // Retail B2/W2 sends one keepalive before login when it waited at a prompt.
+      if (!session_.Online() && cmd.name == "ka" && !early_keepalive) {
+        early_keepalive = true;
+        continue;
+      }
       if (session_.Online()) {
         if (!state_.commands.Acquire(peer)) throw Rejected(Failure::Rate);
       } else
