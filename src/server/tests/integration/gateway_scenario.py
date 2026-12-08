@@ -150,9 +150,11 @@ class GatewayScenario:
         finally:
             connection.close()
         magic, version, operation, size, request, result, refusal, counter, highwater = RESPONSE.unpack_from(body)
-        # A reply repeats its request's version. Version 3 added Submit refusal reasons.
+        # A reply repeats its request's version. Version 3 added Submit refusal reasons,
+        # and says when an UNAUTHENTICATED save is unknown to the server.
         self.test.assertEqual((magic, version, operation, request), (b'WTDS', packet[4], packet[5], packet[8:24]))
-        if not (version >= 3 and ((operation == 2 and result == 8) or (operation == 5 and result == 1))):
+        if not (version >= 3 and ((operation == 2 and result == 8) or (operation == 5 and result == 1)
+                                  or (result == 4 and refusal == 6))):
             self.test.assertEqual(refusal, 0)
         self.refusal = refusal
         self.test.assertEqual(size, len(body) - RESPONSE.size)
@@ -293,6 +295,17 @@ class GatewayScenario:
         wrong = Client(self.first.save, b'S' * 32)
         self.credentials.append(wrong.credential)
         self.test.assertEqual(self.post(self.frame(3, ZERO_ID, wrong))[:3], (4, 0, 0))
+        # A wrong credential for a known save is plain UNAUTHENTICATED; an unknown save
+        # says so from version 3 on, for any operation.
+        self.test.assertEqual(self.post(self.frame(3, ZERO_ID, wrong, version=3))[:3], (4, 0, 0))
+        self.test.assertEqual(self.refusal, 0)
+        stranger = Client(os.urandom(16), b'S' * 32)
+        self.credentials.append(stranger.credential)
+        self.test.assertEqual(self.post(self.frame(3, ZERO_ID, stranger))[:3], (4, 0, 0))
+        self.test.assertEqual(self.refusal, 0)  # Version 1 never carries the reason.
+        for operation, body in ((3, ZERO_ID), (7, struct.pack('<QB', 0, 8))):
+            self.test.assertEqual(self.post(self.frame(operation, body, stranger, version=3))[:3], (4, 0, 0))
+            self.test.assertEqual(self.refusal, 6)
         proof = self.first_offer[0] + snapshot[7] + snapshot[6] + snapshot[6] + struct.pack('<Q', 5)
         acknowledgement = self.frame(6, proof, self.first, counter=2)
         applied = self.post(acknowledgement)

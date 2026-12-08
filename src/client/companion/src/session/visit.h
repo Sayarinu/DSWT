@@ -39,13 +39,14 @@ enum CpVisitError {
     CP_VISIT_ERROR_CANCELLED = -15,
     CP_VISIT_ERROR_REPLY = -18,       /* malformed or unbound reply, as in the game */
     CP_VISIT_ERROR_ROLLED_BACK = -35, /* an older copy of this save: it may never trade again */
+    CP_VISIT_ERROR_UNKNOWN_SAVE = -36, /* the server has no such save: registered with another server */
     CP_VISIT_ERROR_CHECKPOINT = -3200 /* minus the checkpoint's own result */
 };
 
 typedef struct CpVisit {
     int result;
     /* What happened, for the screens: the network worker's flags. */
-    int completed, returned, rejected, waiting, superseded, refused, rolledBack;
+    int completed, returned, rejected, waiting, superseded, refused, rolledBack, unknownSave;
     /* The collected delivery stays RECEIVED because the save already holds a
      * Pokémon with its identity (WtEngine held), not for want of room. */
     int held;

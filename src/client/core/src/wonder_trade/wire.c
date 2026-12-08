@@ -367,12 +367,16 @@ int WtWire_Decode(const unsigned char *request, size_t requestSize,
     reply->operation = packet[WT_WIRE_REPLY_OPERATION];
     reply->result = (uint16_t)ReadNumber(packet + WT_WIRE_REPLY_RESULT, 2);
     {
-        /* Only version 3 says why, and only for a refused Submit or a Collect. */
+        /* Only version 3 says why, and only for a refused Submit or a Collect,
+         * or that an UNAUTHENTICATED save is unknown to the server. */
         uint64_t refusal = ReadNumber(packet + WT_WIRE_REPLY_REFUSAL, 2);
-        int explains = packet[WT_WIRE_MAGIC_SIZE - 1] >= WT_WIRE_VERSION_REFUSAL_REASON
+        int versioned = packet[WT_WIRE_MAGIC_SIZE - 1] >= WT_WIRE_VERSION_REFUSAL_REASON;
+        int explains = versioned
             && ((reply->operation == WT_OP_SUBMIT && reply->result == WT_RESULT_ILLEGAL_POKEMON)
                 || (reply->operation == WT_OP_COLLECT && reply->result == WT_RESULT_OK));
-        if (refusal > WT_REFUSAL_NAME || (refusal && !explains)) goto invalid;
+        int unknown = versioned && reply->result == WT_RESULT_UNAUTHENTICATED;
+        if (refusal > WT_REFUSAL_UNKNOWN_SAVE
+            || (refusal && (refusal == WT_REFUSAL_UNKNOWN_SAVE ? !unknown : !explains))) goto invalid;
         reply->refusal = (unsigned char)refusal;
     }
     reply->nextCounter = ReadNumber(packet + WT_WIRE_REPLY_NEXT_COUNTER, 8);

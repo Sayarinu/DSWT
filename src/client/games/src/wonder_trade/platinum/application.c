@@ -851,7 +851,8 @@ static BOOL WonderTrade_Main(ApplicationManager *appMan, int *state)
         WonderTrade_HandleInput(app);
         if (app->state == WT_APP_CLOSING) return FALSE;
         if (app->network.state == WT_NET_ERROR) {
-            WonderTrade_Show(app, WT_APP_ERROR, app->state == WT_APP_CONNECTING ? WonderTrade_Text_ConnectionError : WonderTrade_Text_PingError);
+            WonderTrade_Show(app, WT_APP_ERROR, app->network.error == WT_NET_ERROR_UNKNOWN_SAVE ? WonderTrade_Text_UnknownSave
+                : app->state == WT_APP_CONNECTING ? WonderTrade_Text_ConnectionError : WonderTrade_Text_PingError);
         } else if (app->network.state == WT_NET_CUSTOM) {
             app->allowCustom = FALSE;
             WonderTrade_Show(app, WT_APP_CUSTOM, WonderTrade_Text_CustomExplanation);

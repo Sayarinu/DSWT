@@ -432,11 +432,14 @@ static int WonderTradeNetwork_RunTrade(WonderTradeTransport *transport)
      * on the same proof as an ordinary visit. */
 finished:
     if (engine->rolledBack) result = WT_NET_ERROR_ROLLED_BACK;
+    /* The server has never seen this save: registered with another server. */
+    if (engine->unknownSave) result = WT_NET_ERROR_UNKNOWN_SAVE;
     transport->tradePhase = engine->entry.phase;
     transport->held = engine->held && engine->entry.phase == WT_JOURNAL_RECEIVED;
     transport->customPreference = engine->entry.customPreference;
     transport->phase = WT_TRANSPORT_SAVING;
-    transport->canLeave = (!engine->blocked || engine->rolledBack) && WtGame_CanLeave(transport->game, &engine->entry);
+    transport->canLeave = (!engine->blocked || engine->rolledBack || engine->unknownSave)
+        && WtGame_CanLeave(transport->game, &engine->entry);
     /* The main thread also checks the worker stack before opening gameplay. */
     WtRecovery_Block();
     return result;

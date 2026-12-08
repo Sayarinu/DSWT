@@ -540,4 +540,14 @@
 		<language name="Japanese">その　ポケモンは　もう　もっています\nサ－バ－に　のこります</language>
 		<language name="Korean">이미 가진 포켓몬입니다\n서버에 남습니다</language>
 	</row>
+	<row id="WonderTrade_Text_UnknownSave" index="54">
+		<attribute name="window_context_name">used</attribute>
+		<language name="English">This save is registered with\nanother Wonder Trade server,\nso it can’t trade here.</language>
+		<language name="French">Cette sauvegarde est inscrite sur un\nautre serveur d’Echange Miracle et ne\npeut pas échanger ici.</language>
+		<language name="German">Dieser Spielstand ist bei einem\nanderen Wundertausch-Server\nangemeldet und kann hier nicht\ntauschen.</language>
+		<language name="Italian">Questo salvataggio è registrato su un\naltro server dello Scambio Prodigioso\ne qui non può scambiare.</language>
+		<language name="Spanish">Esta partida está registrada en otro\nservidor del Intercambio Prodigioso\ny aquí no puede intercambiar.</language>
+		<language name="Japanese">この　レポ－トは　べつの\nミラクルこうかん　サ－バ－に\nとうろく　されているので\nここでは　こうかん　できません</language>
+		<language name="Korean">이 리포트는 다른\n미라클교환 서버에\n등록되어 있어서\n여기서 교환할 수 없습니다</language>
+	</row>
 </body>

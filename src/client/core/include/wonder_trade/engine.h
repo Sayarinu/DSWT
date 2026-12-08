@@ -126,6 +126,10 @@ typedef struct WtEngine {
      * written, so the journal is as safe to play on as before the visit, but
      * this copy can never trade again. */
     int rolledBack;
+    /* Set with blocked when the server says it has no such save: it was
+     * registered with another Wonder Trade server, or that server lost it.
+     * Nothing was written. */
+    int unknownSave;
 } WtEngine;
 
 /* Open repairs supported mirrors. Unknown evidence and generation exhaustion

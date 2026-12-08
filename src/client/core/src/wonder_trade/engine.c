@@ -677,6 +677,9 @@ int WtEngine_Reply(WtEngine *engine, const unsigned char *packet, size_t size)
             && next.phase == WT_JOURNAL_SUBMIT_READY && next.requestLength && next.operationCounter == next.nextCounter
             && reply.nextCounter > next.operationCounter && reply.highwater > next.eventCursor;
         engine->synchronized = 0;
+        /* Nothing was written; the server only says it never saw this save. */
+        if (reply.result == WT_RESULT_UNAUTHENTICATED && reply.refusal == WT_REFUSAL_UNKNOWN_SAVE && !engine->blocked)
+            engine->unknownSave = 1;
         if ((reply.result == WT_RESULT_COUNTER_MISMATCH && !fenced) || reply.result == WT_RESULT_CURSOR_AHEAD
             || reply.result == WT_RESULT_UNAUTHENTICATED || reply.result == WT_RESULT_INVALID_REQUEST
             || (reply.nextCounter && !fenced && ((!ContextMatches(engine, &reply, 0)

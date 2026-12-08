@@ -71,7 +71,7 @@ public:
   detail::Transaction transaction;
   const v1::Credentials &auth;
   detail::RecoveryGate &recovery;
-  bool authenticated = false;
+  bool authenticated = false, known = false;
   std::uint64_t next = 0, highwater = 0;
 
   Session(const std::string &info, const v1::Credentials &credentials,
@@ -85,6 +85,7 @@ public:
     const bool found = PQntuples(row.get()) == 1;
     const bool matches = detail::CredentialMatches(auth.save_id(), auth.credential(),
         found ? PQgetvalue(row.get(), 0, 0) : "");
+    known = found;
     authenticated = found && matches;
     if (authenticated) {
       if (!admission.Authorize(permit, auth.save_id(), auth.credential())) throw BudgetUnavailable();
@@ -131,10 +132,18 @@ public:
     context->set_event_highwater(Unsigned(PQgetvalue(row.get(), 0, 1)));
   }
 
+  // Says when the save is unknown here, so the DS can explain it. A wrong
+  // credential for a known save stays a plain UNAUTHENTICATED.
+  template <typename Reply>
+  void Unauthenticated(Reply &reply) const {
+    Result(reply, v1::RESULT_UNAUTHENTICATED);
+    if (!known) reply.mutable_context()->set_refusal(v1::REFUSAL_UNKNOWN_SAVE);
+  }
+
   bool Begin(const v1::MutationContext &context, const std::string &hash,
              v1::MutationReply &reply) {
     if (!authenticated) {
-      Result(reply, v1::RESULT_UNAUTHENTICATED);
+      Unauthenticated(reply);
       return false;
     }
     auto prior = database.Parameters("SELECT encode(request_sha256,'hex'),result,"
@@ -324,7 +333,7 @@ grpc::Status TradeService::Friend(grpc::ServerContext *context, const v1::Friend
       if (!recovery_->Covers(session.database, key, reply->context().next_counter())) Result(*reply, v1::RESULT_PROCESSING);
     };
     auto check = [&](Session &session) {
-      if (!session.authenticated) { Result(*reply, v1::RESULT_UNAUTHENTICATED); return false; }
+      if (!session.authenticated) { session.Unauthenticated(*reply); return false; }
       auto next = detail::FriendCounter(session.database, owner);
       reply->mutable_context()->set_next_counter(next);
       reply->mutable_context()->set_event_highwater(session.highwater);
@@ -483,7 +492,7 @@ grpc::Status TradeService::Status(grpc::ServerContext *context, const v1::Status
     }
     ReturnRefusedOffer(connection_info_, *recovery_, *admission_, request->auth(), permit);
     Session session(connection_info_, request->auth(), *recovery_, false, *admission_, permit);
-    if (!session.authenticated) { Result(*reply, v1::RESULT_UNAUTHENTICATED); return; }
+    if (!session.authenticated) { session.Unauthenticated(*reply); return; }
     *reply->mutable_trade() = session.Snapshot(request->trade_id());
     session.Publish(*reply, !request->trade_id().empty() && reply->trade().state() == v1::TRADE_NONE ?
         v1::RESULT_NOT_FOUND : v1::RESULT_OK);
@@ -536,7 +545,7 @@ grpc::Status TradeService::Collect(grpc::ServerContext *context, const v1::Colle
     if (!detail::NonzeroBytes(request->trade_id(), wire::kIdSize)) { Result(*reply, v1::RESULT_INVALID_REQUEST); return; }
     ReturnRefusedOffer(connection_info_, *recovery_, *admission_, request->auth(), permit);
     Session session(connection_info_, request->auth(), *recovery_, false, *admission_, permit);
-    if (!session.authenticated) { Result(*reply, v1::RESULT_UNAUTHENTICATED); return; }
+    if (!session.authenticated) { session.Unauthenticated(*reply); return; }
     const auto snapshot = session.Snapshot(request->trade_id());
     if (snapshot.state() == v1::TRADE_NONE || snapshot.state() == v1::TRADE_QUEUED) {
       session.Publish(*reply, snapshot.state() == v1::TRADE_NONE ? v1::RESULT_NOT_FOUND : v1::RESULT_CONFLICT); return;
@@ -608,7 +617,7 @@ grpc::Status TradeService::Reconcile(grpc::ServerContext *context, const v1::Rec
     if (request->limit() == 0 || request->limit() > wire::kReconcileLimitMax) { Result(*reply, v1::RESULT_INVALID_REQUEST); return; }
     ReturnRefusedOffer(connection_info_, *recovery_, *admission_, request->auth(), permit);
     Session session(connection_info_, request->auth(), *recovery_, false, *admission_, permit);
-    if (!session.authenticated) { Result(*reply, v1::RESULT_UNAUTHENTICATED); return; }
+    if (!session.authenticated) { session.Unauthenticated(*reply); return; }
     if (request->after_event() > session.highwater) { session.Publish(*reply, v1::RESULT_CURSOR_AHEAD); return; }
     auto rows = session.database.Parameters("SELECT sequence::text,kind,coalesce(replace(trade_id::text,'-',''),''),"
         "coalesce(replace(operation_id::text,'-',''),''),coalesce(replace(asset_id::text,'-',''),''),"

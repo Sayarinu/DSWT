@@ -807,7 +807,8 @@ BOOL WtApp_Update(WtApp *app)
         Input(app);
         if (app->state == WT_APP_CLOSING) return FALSE;
         if (app->network.state == WT_NET_ERROR) {
-            Show(app, WT_APP_ERROR, app->state == WT_APP_CONNECTING ? WT_TEXT_CONNECTION_ERROR : WT_TEXT_PING_ERROR);
+            Show(app, WT_APP_ERROR, app->network.error == WT_NET_ERROR_UNKNOWN_SAVE ? WT_TEXT_UNKNOWN_SAVE
+                : app->state == WT_APP_CONNECTING ? WT_TEXT_CONNECTION_ERROR : WT_TEXT_PING_ERROR);
         } else if (app->network.state == WT_NET_CUSTOM) {
             app->allowCustom = FALSE;
             Show(app, WT_APP_CUSTOM, WT_TEXT_CUSTOM_EXPLANATION);

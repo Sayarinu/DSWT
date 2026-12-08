@@ -41,7 +41,9 @@ enum WtWireDeliveryKind { WT_DELIVERY_NONE, WT_DELIVERY_MATCH, WT_DELIVERY_RETUR
 /* Why an offer was refused (src/shared/protocol/wire.py Refusal); NONE when not given. */
 enum WtWireRefusal {
     WT_REFUSAL_NONE, WT_REFUSAL_EGG, WT_REFUSAL_MAIL, WT_REFUSAL_INCOMPATIBLE,
-    WT_REFUSAL_ILLEGAL, WT_REFUSAL_NAME
+    WT_REFUSAL_ILLEGAL, WT_REFUSAL_NAME,
+    /* Only with WT_RESULT_UNAUTHENTICATED: the server has no such save. */
+    WT_REFUSAL_UNKNOWN_SAVE
 };
 enum WtWireEventKind {
     WT_EVENT_ENROLLED = 1, WT_EVENT_SUBMITTED, WT_EVENT_MATCHED,

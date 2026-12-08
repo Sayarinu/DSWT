@@ -51,7 +51,7 @@ typedef struct Fake {
     /* PSA: freed by every exchange, as WtTls_Close does on the DS. */
     int cryptoReady, randomFailures;
     unsigned prepares, seedWrites, posts;
-    int seedWait, corruptReply;
+    int seedWait, corruptReply, unknownSave;
     uint64_t freeSpace;
     int saveFd;
     /* A write-back cache in front of the card: readAt sees it, readDurable
@@ -314,6 +314,12 @@ static int Post(void *arg, const unsigned char *request, size_t size,
 {
     int result = FsPost(arg, request, size, reply, replySize);
     if (fake.corruptReply) reply[0] ^= 1;
+    if (fake.unknownSave && result == 0) {
+        /* Another server's save: UNAUTHENTICATED, saying it is unknown here. */
+        memset(reply + 6, 0, 2); memset(reply + 24, 0, 20);
+        reply[24] = WT_RESULT_UNAUTHENTICATED; reply[26] = WT_REFUSAL_UNKNOWN_SAVE;
+        *replySize = 44;
+    }
     ++fake.posts;
     fake.cryptoReady = 0; /* WtTls_Close frees PSA */
     return result;
@@ -883,6 +889,15 @@ static void SupportCodesMatchTheGame(void)
 
     LoadByName("Platinum.sav");
     Connect();
+    fake.unknownSave = 1;
+    Visit(-1, 0, 0);
+    assert(app.visit.result == CP_VISIT_ERROR_UNKNOWN_SAVE && app.visit.unknownSave);
+    assert(model->net == CP_UI_NET_ERROR && model->error == -42 && model->canLeave);
+    fake.unknownSave = 0;
+    CloseSession();
+
+    LoadByName("Platinum.sav");
+    Connect();
     fake.corruptReply = 1;
     Visit(-1, 0, 0);
     assert(model->net == CP_UI_NET_ERROR && model->error == -18 && !model->canLeave);
@@ -894,7 +909,7 @@ static void SupportCodesMatchTheGame(void)
     Visit(-1, 0, 0);
     assert(model->net == CP_UI_NET_RESPONSE && model->error == 0 && model->canLeave);
     CloseSession();
-    puts("PASS model: rollback -41 and malformed reply -18 match the game; a valid retry clears the error");
+    puts("PASS model: rollback -41, unknown save -42 and malformed reply -18 match the game; a valid retry clears the error");
 }
 
 static void ReloadEnrolledSave(void)

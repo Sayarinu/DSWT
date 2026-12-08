@@ -24,6 +24,9 @@ enum WonderTradeNetworkState {
 /* Support code for an older copy of a save that another copy has traded past
  * (WtEngine.rolledBack). Outside the seed and journal codes, -30 to -40. */
 #define WT_NET_ERROR_ROLLED_BACK (-41)
+/* Support code for a save the server has never seen (WtEngine.unknownSave):
+ * registered with another Wonder Trade server, or lost by this one. */
+#define WT_NET_ERROR_UNKNOWN_SAVE (-42)
 
 typedef struct WonderTradeNetwork {
     int state;

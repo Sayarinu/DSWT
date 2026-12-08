@@ -48,4 +48,5 @@ const unsigned short *const gWtText[WT_TEXT_COUNT] = {
     L"[x] Allow custom",
     L"Send and receive Pok\x00e9mon\nwith randomizer changes.\nApplies to your next offer.",
     L"You already have the\nPok\x00e9mon you received. It\nstays pending on the server.",
+    L"This save is registered with\nanother Wonder Trade server,\nso it can't trade here.",
 };
