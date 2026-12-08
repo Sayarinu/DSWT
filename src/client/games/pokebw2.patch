@@ -706,6 +706,15 @@ index 0e68d3764..0b4dac30d 100644
          GCTX_ProcMgrQueueProc(OVERLAY_ID(162), &BOOT_SCREENS_PROC_FUNCTIONS, &sBootScreensParam);
          *state = 1;
          break;
+diff --git a/src/system/game_data.c b/src/system/game_data.c
+--- a/src/system/game_data.c
++++ b/src/system/game_data.c
+@@ -152 +152 @@
+-static void GameData_SaveBackup(GameData *gameData);
++void GameData_SaveBackup(GameData *gameData);
+@@ -712 +712 @@
+-static void GameData_SaveBackup(GameData *gameData) {
++void GameData_SaveBackup(GameData *gameData) {
 diff --git a/src/system/main.c b/src/system/main.c
 index c5cdfa6e7..5b3d42a08 100644
 --- a/src/system/main.c

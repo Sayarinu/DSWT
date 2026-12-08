@@ -838,6 +838,9 @@ static WtApp *sApp;
 static u32 WtProc_Init(void *proc, u32 *state, void *param, void *work)
 {
     (void)proc; (void)state; (void)work;
+    /* Every Wonder Trade checkpoint writes the save as it is, so store the
+     * field's state before the first, as the GTS does. */
+    if (param) GAME_DATA_WriteToSave(param);
     sApp = WtApp_Create(FALSE);
     if (sApp) sApp->gameData = param;
     return TRUE;

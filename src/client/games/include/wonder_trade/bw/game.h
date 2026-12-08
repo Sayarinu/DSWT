@@ -307,6 +307,9 @@ void PROCSYS_Delete(struct ProcSys *sys);
 void PROCSYS_Push(struct ProcSys *sys, u32 overlayId, const WtProcData *data, void *procWork);
 struct GameData *GAMESYSTEM_GetGameData(struct GameSystem *gsys);
 struct MyStatus *GAME_DATA_GetMyStatus(struct GameData *gameData);
+/* Stores the field's live state (position, map objects, weather, play time) in
+ * the save, as the game's own save does first. */
+void GAME_DATA_WriteToSave(struct GameData *gd);
 struct MyStatus *MYSTATUS_Create(int heapId);
 const u16 *MYSTATUS_GetName(const struct MyStatus *status);
 void MYSTATUS_CopyName(u16 *dest, const u16 *src);
