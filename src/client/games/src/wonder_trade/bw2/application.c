@@ -842,9 +842,17 @@ void WtApp_Free(WtApp *app)
 /* The process the field event runs with the field closed. */
 static WtApp *sApp;
 
+/* Stores the field's live state (position, map objects, weather, play time)
+ * in the save, as the game's own save does first; pokebw2.patch makes it
+ * visible. */
+void GameData_SaveBackup(GameData *gameData);
+
 static BOOL WtProc_Init(GameProc *proc, u32 *state, void *param, void *work)
 {
     (void)proc; (void)state; (void)work;
+    /* Every Wonder Trade checkpoint writes the save as it is, so store the
+     * field's state before the first, as the GTS does. */
+    if (param) GameData_SaveBackup(param);
     sApp = WtApp_Create(FALSE);
     if (sApp) sApp->gameData = param;
     return TRUE;

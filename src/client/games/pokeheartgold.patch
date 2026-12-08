@@ -301,7 +301,7 @@ diff --git a/src/start_menu.c b/src/start_menu.c
 +    case WT_MENU_ICON_SELECTION + 2:
 +        fieldSystem->unkD3 = WT_MENU_ICON_SELECTION;
 +        return StartMenu_SelectWonderTrade(taskManager, fieldSystem, startMenu, TRUE);
-@@ -1502,0 +1522,46 @@ static void Task_StartMenu_WaitEvolution(TaskManager *taskManager) {
+@@ -1502,0 +1522,53 @@ static void Task_StartMenu_WaitEvolution(TaskManager *taskManager) {
 +
 +static BOOL StartMenu_WonderTradeAvailable(FieldSystem *fieldSystem, StartMenuTaskData *startMenu) {
 +    // Safari, Bug-Catching Contest, Pal Park, Union Room and similar menus forbid saving.
@@ -316,6 +316,13 @@ diff --git a/src/start_menu.c b/src/start_menu.c
 +        return TRUE;
 +    }
 +    PlaySE(SEQ_SE_DP_SELECT);
++    // Wonder Trade saves the game, so store the map objects and position as the field's own save does
++    // (ov01_021F4404, before SaveGameNormal) while the field is still running.
++    FieldSystem_SyncMapObjectsToSave(fieldSystem);
++    fieldSystem->location->x = PlayerAvatar_GetXCoord(fieldSystem->playerAvatar);
++    fieldSystem->location->y = PlayerAvatar_GetZCoord(fieldSystem->playerAvatar);
++    fieldSystem->location->warpId = -1;
++    fieldSystem->location->direction = PlayerAvatar_GetFacingDirection(fieldSystem->playerAvatar);
 +    MenuInputStateMgr_SetState(&fieldSystem->menuInputState, touch ? MENU_INPUT_STATE_TOUCH : MENU_INPUT_STATE_BUTTONS);
 +    sub_0203DF64(fieldSystem, touch);
 +    ov01_021F6B50(fieldSystem);

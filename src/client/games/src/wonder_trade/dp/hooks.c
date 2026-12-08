@@ -16,6 +16,7 @@
 #include "heap.h"
 #include "main.h"
 #include "party.h"
+#include "player_avatar.h"
 #include "start_menu.h"
 #include "task.h"
 #include "unk_0202E29C.h"
@@ -44,6 +45,8 @@ extern void ov05_021D7CA4(int direction);
 /* asm/unk_02035068.s: whether the player is somewhere with a map name, not
  * in the Mystery Zone (Platinum's FieldSystem_IsInValidLocation). */
 extern BOOL sub_02035068(FieldSystem *fieldSystem);
+/* The field's save (Field_SaveGame, overlay 05) stores the map objects with this first. */
+extern void FieldSystem_SyncMapObjectsToSave(FieldSystem *fieldSystem);
 /* asm/unk_0201F06C.s: set a sprite's affine scale and overwrite mode. */
 extern void sub_02020074(void *sprite, const VecFx32 *scale, int mode);
 
@@ -182,7 +185,15 @@ static BOOL WonderTrade_StartMenuLaunch(TaskManager *taskManager)
 /* Entry 9's action in the menu's action table, run like Options. */
 BOOL WonderTrade_StartMenuSelect(TaskManager *taskManager)
 {
+    FieldSystem *fieldSystem = TaskManager_GetFieldSystem(taskManager);
     StartMenuTaskData *startMenu = TaskManager_GetEnvironment(taskManager);
+    /* Wonder Trade saves the game, so store the map objects and position as
+     * Field_SaveGame does, while the field is still running. */
+    FieldSystem_SyncMapObjectsToSave(fieldSystem);
+    fieldSystem->location->x = PlayerAvatar_GetXCoord(fieldSystem->playerAvatar);
+    fieldSystem->location->y = PlayerAvatar_GetZCoord(fieldSystem->playerAvatar);
+    fieldSystem->location->warpId = (u32)-1;
+    fieldSystem->location->direction = PlayerAvatar_GetFacingDirection(fieldSystem->playerAvatar);
     ov05_021D7CA4(0);
     startMenu->exitTaskFunc = WonderTrade_StartMenuLaunch;
     startMenu->state = START_MENU_STATE_FADE_THEN_EXIT;
