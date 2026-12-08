@@ -266,9 +266,8 @@ class LedgerTests(LedgerFixture):
         self.assertEqual(self.sql("SELECT recorded_at IS NOT NULL FROM dswt.audit_journal WHERE table_name='offers' AND after_image->>'state'='3'"), "t")
         self.tool("verify")
 
-    def test_private_metrics_observe_real_ledger_counts_without_changing_evidence(self):
-        self.enroll(); self.submit()
-        before = self.tool("verify")
+    def scrape_metrics(self):
+        """Start the backend on this database and return its first ledger sample."""
         with socket.socket() as reserve:
             reserve.bind(("127.0.0.1", 0))
             port = reserve.getsockname()[1]
@@ -288,21 +287,12 @@ class LedgerTests(LedgerFixture):
                     finally:
                         connection.close()
                     if response.status == 200 and "dswt_database_up 1\n" in text:
-                        break
+                        return text
                 except OSError:
                     pass
                 if time.monotonic() >= deadline:
                     self.fail("private ledger metrics did not become ready")
                 time.sleep(0.05)
-            self.assertIn("dswt_queued_offers 1\n", text)
-            self.assertIn("dswt_pending_deliveries 0\n", text)
-            for source in ("wonder_trade", "gts", "companion_friend_trade"):
-                for metric in ("depth", "wait_seconds_count", "wait_seconds_sum", "rejections_total"):
-                    self.assertIn(f'dswt_validator_queue_{metric}{{source="{source}"}} 0\n', text)
-            self.assertIn("dswt_unknown_queue_ages 0\n", text)
-            self.assertNotIn("dswt_oldest_queue_age_seconds NaN", text)
-            self.assertNotIn(identifier(1), text)
-            self.assertEqual(self.tool("verify"), before)
         finally:
             process.terminate()
             try:
@@ -311,6 +301,34 @@ class LedgerTests(LedgerFixture):
                 process.kill(); process.wait(timeout=5)
                 self.fail("metrics sampler blocked shutdown")
             log.close()
+
+    def test_private_metrics_observe_real_ledger_counts_without_changing_evidence(self):
+        self.enroll(); self.submit()
+        before = self.tool("verify")
+        text = self.scrape_metrics()
+        self.assertIn("dswt_queued_offers 1\n", text)
+        self.assertIn("dswt_pending_deliveries 0\n", text)
+        for source in ("wonder_trade", "gts", "companion_friend_trade"):
+            for metric in ("depth", "wait_seconds_count", "wait_seconds_sum", "rejections_total"):
+                self.assertIn(f'dswt_validator_queue_{metric}{{source="{source}"}} 0\n', text)
+        self.assertIn("dswt_unknown_queue_ages 0\n", text)
+        self.assertNotIn("dswt_oldest_queue_age_seconds NaN", text)
+        self.assertNotIn(identifier(1), text)
+        self.assertEqual(self.tool("verify"), before)
+
+    def test_metrics_count_only_offers_the_matcher_could_pair(self):
+        # Platinum, Black, and a Diamond owner whose Pokémon only Diamond can hold: no two can trade.
+        for owner, variant, destinations in ((1, 1, 2), (2, 0x04150200, 8), (3, 0x010A0200, 1)):
+            self.enroll(owner, variant); self.submit(owner, destinations=destinations)
+        text = self.scrape_metrics()
+        self.assertIn("dswt_queued_offers 3\n", text)
+        self.assertIn("dswt_matchable_offers 0\n", text)
+        self.assertIn("dswt_oldest_matchable_pair_age_seconds 0\n", text)
+        # A second Platinum owner can trade with the first.
+        self.enroll(4, 1); self.submit(4, destinations=2)
+        text = self.scrape_metrics()
+        self.assertIn("dswt_matchable_offers 2\n", text)
+        self.assertRegex(text, r"\ndswt_oldest_matchable_pair_age_seconds \d+(\.\d+)?(e[-+]?\d+)?\n")
 
     def test_metrics_shutdown_does_not_wait_for_a_stalled_database(self):
         for phase in ("startup", "query", "query-timeout"):

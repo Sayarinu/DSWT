@@ -76,6 +76,7 @@
 !src/server/src/ledger_store.cpp
 !src/server/src/legality_client.cpp
 !src/server/src/main.cpp
+!src/server/src/match_queries.h
 !src/server/src/match_worker.cpp
 !src/server/src/offer_screener.cpp
 !src/server/src/matcher_main.cpp

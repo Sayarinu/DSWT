@@ -234,6 +234,12 @@ std::string Telemetry::Render() const {
       output << "# TYPE dswt_" << value.first << " gauge\ndswt_" << value.first << ' ';
       if (!ledger_.up || value.second.second) output << "NaN\n"; else output << value.second.first << '\n';
     }
+    // Matcher Stalled waits on these: only offers the matcher would pair.
+    output << "# TYPE dswt_matchable_offers gauge\ndswt_matchable_offers ";
+    if (!ledger_.up || !ledger_.matchable_up) output << "NaN\n"; else output << ledger_.matchable_offers << '\n';
+    output << "# TYPE dswt_oldest_matchable_pair_age_seconds gauge\ndswt_oldest_matchable_pair_age_seconds ";
+    if (!ledger_.up || !ledger_.matchable_up || std::isnan(ledger_.oldest_matchable_pair_seconds)) output << "NaN\n";
+    else output << ledger_.oldest_matchable_pair_seconds << '\n';
     output << "# TYPE dswt_submit_refusals_total counter\n";
     for (const char *metric : {"queued_offers", "pending_deliveries", "oldest_queue_age_seconds", "oldest_delivery_age_seconds"})
       output << "# TYPE dswt_" << metric << "_by_mode gauge\n";

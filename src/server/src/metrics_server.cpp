@@ -2,6 +2,7 @@
 #include "dswt/server/metrics_server.h"
 
 #include "bounded_query.h"
+#include "match_queries.h"
 
 #include <boost/asio.hpp>
 #include <boost/beast.hpp>
@@ -107,6 +108,24 @@ void SampleOfferModes(const std::string &database, const std::atomic<bool> &stop
   metrics.mode_metrics_up = true;
 }
 
+// Pairs the matcher would accept, each aged by its newer offer's queue time.
+void SampleMatchablePairs(const std::string &database, const std::atomic<bool> &stopped, LedgerMetrics &metrics) {
+  const auto row = detail::BoundedQuery(database,
+      ("WITH q AS (SELECT q.*,greatest(extract(epoch FROM clock_timestamp()-j.recorded_at),0) AS age FROM " +
+       detail::kCandidates + " q LEFT JOIN dswt.audit_journal j ON j.table_name='offers' "
+       "AND j.row_key->>'trade_id'=q.trade_id::text AND (j.after_image->>'last_event')::numeric=q.last_event), "
+       "p AS (SELECT a.trade_id AS first,b.trade_id AS second,"
+       "CASE WHEN a.age IS NULL OR b.age IS NULL THEN NULL ELSE least(a.age,b.age) END AS age "
+       "FROM q a JOIN q b ON " + detail::kCompatiblePair + ") "
+       "SELECT (SELECT count(DISTINCT t) FROM p,unnest(ARRAY[p.first,p.second]) t), "
+       "CASE WHEN bool_or(age IS NULL) THEN 'NaN'::double precision ELSE coalesce(max(age),0) END FROM p").c_str(),
+      "dswt-metrics", stopped);
+  if (!row || PQntuples(row.get()) != 1) return;
+  metrics.matchable_offers = std::stoull(PQgetvalue(row.get(), 0, 0));
+  metrics.oldest_matchable_pair_seconds = std::stod(PQgetvalue(row.get(), 0, 1));
+  metrics.matchable_up = true;
+}
+
 LedgerMetrics SampleLedgerMetrics(const std::string &database, const std::atomic<bool> &stopped) {
   LedgerMetrics metrics;
   auto row = detail::BoundedQuery(database,
@@ -141,6 +160,8 @@ LedgerMetrics SampleLedgerMetrics(const std::string &database, const std::atomic
   if (metrics.up) {
     try { SampleOfferModes(database, stopped, metrics); }
     catch (const std::exception &) { metrics.mode_metrics_up = false; }
+    try { SampleMatchablePairs(database, stopped, metrics); }
+    catch (const std::exception &) { metrics.matchable_up = false; }
   }
   return metrics;
 }
