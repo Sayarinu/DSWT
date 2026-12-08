@@ -550,6 +550,16 @@
       "es_ES": "Ya tienes este Pokémon. Se\nqueda en el servidor.",
       "ja_JP": "その　ポケモンは　もう　もっています\nサ－バ－に　のこります",
       "ko_KR": "이미 가진 포켓몬입니다\n서버에 남습니다"
+    },
+    {
+      "id": "WonderTrade_Text_UnknownSave",
+      "en_US": "This save is registered with\nanother Wonder Trade server,\nso it can’t trade here.",
+      "fr_FR": "Cette sauvegarde est inscrite\nsur un autre serveur d’Echange\nMiracle et ne peut pas\néchanger ici.",
+      "de_DE": "Dieser Spielstand ist bei einem\nanderen Wundertausch-Server\nangemeldet und kann hier nicht\ntauschen.",
+      "it_IT": "Questo salvataggio è registrato su un\naltro server dello Scambio Prodigioso\ne qui non può scambiare.",
+      "es_ES": "Esta partida está registrada en otro\nservidor del Intercambio Prodigioso\ny aquí no puede intercambiar.",
+      "ja_JP": "この　レポ－トは　べつの\nミラクルこうかん　サ－バ－に\nとうろく　されているので\nここでは　こうかん　できません",
+      "ko_KR": "이 리포트는 다른\n미라클교환 서버에\n등록되어 있어서\n여기서 교환할 수 없습니다"
     }
   ]
 }

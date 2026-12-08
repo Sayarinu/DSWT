@@ -337,6 +337,35 @@ TEST_F(TradeTest, AuthorizationAndForeignTradesNeverDiscloseOwnership) {
   EXPECT_EQ(Status().trade().state(), v1::TRADE_QUEUED);
 }
 
+TEST_F(TradeTest, UnknownSavesAreToldApartFromWrongCredentials) {
+  ASSERT_EQ(Submit(Submission(auth)).context().result(), v1::RESULT_OK);
+  auto wrong = auth;
+  wrong.set_credential(std::string(32, '\x52'));
+  auto stranger = auth;
+  stranger.set_save_id(Identifier());
+  EXPECT_EQ(Status({}, wrong).context().refusal(), v1::REFUSAL_UNSPECIFIED);
+  const auto unknown = Status({}, stranger).context();
+  EXPECT_EQ(unknown.result(), v1::RESULT_UNAUTHENTICATED);
+  EXPECT_EQ(unknown.refusal(), v1::REFUSAL_UNKNOWN_SAVE);
+  EXPECT_EQ(unknown.next_counter(), 0U);
+  auto submission = Submission(stranger);
+  const auto submitted = Submit(submission).context();
+  EXPECT_EQ(submitted.result(), v1::RESULT_UNAUTHENTICATED);
+  EXPECT_EQ(submitted.refusal(), v1::REFUSAL_UNKNOWN_SAVE);
+  v1::ReconcileRequest request;
+  *request.mutable_auth() = stranger;
+  request.set_limit(8);
+  v1::ReconcileReply reply;
+  ASSERT_TRUE(service.Reconcile(nullptr, &request, &reply).ok());
+  EXPECT_EQ(reply.context().result(), v1::RESULT_UNAUTHENTICATED);
+  EXPECT_EQ(reply.context().refusal(), v1::REFUSAL_UNKNOWN_SAVE);
+  *request.mutable_auth() = wrong;
+  reply.Clear();
+  ASSERT_TRUE(service.Reconcile(nullptr, &request, &reply).ok());
+  EXPECT_EQ(reply.context().refusal(), v1::REFUSAL_UNSPECIFIED);
+  EXPECT_EQ(validations.load(), 1);
+}
+
 TEST_F(TradeTest, RetriedRefusalReplaysItsReason) {
   verdict = LegalityVerdict::Illegal;
   reasons = {"ILLEGAL_RNG", std::string(kInappropriateName)};

@@ -59,6 +59,9 @@ enum RefusalReason {
   REFUSAL_INCOMPATIBLE = 3; // No other game can hold its form or species.
   REFUSAL_ILLEGAL = 4; // Encounter, RNG, moves, data, species or structure.
   REFUSAL_NAME = 5;
+  // Only with RESULT_UNAUTHENTICATED: the server has no such save. It was
+  // registered with another Wonder Trade server, or this one lost it.
+  REFUSAL_UNKNOWN_SAVE = 6;
 }
 
 enum DeliveryKind {

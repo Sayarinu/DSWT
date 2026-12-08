@@ -146,7 +146,17 @@ int WtEngine_Request(WtEngine *engine, unsigned operation)
     engine->frameSize = 32;
     return 0;
 }
-int WtEngine_Reply(WtEngine *engine, const unsigned char *body, size_t size) { (void)engine; (void)body; (void)size; return 0; }
+/* Set to make the next reply say the server has no such save, as WtEngine_Reply
+ * reports it: blocked, with nothing written. */
+static int sUnknownSave;
+int WtEngine_Reply(WtEngine *engine, const unsigned char *body, size_t size)
+{
+    (void)body; (void)size;
+    if (!sUnknownSave) return 0;
+    engine->blocked = 1;
+    engine->unknownSave = 1;
+    return -1;
+}
 int WtWire_CheckRequest(const unsigned char *frame, size_t size, WtWireHash hash) { (void)frame; (void)size; (void)hash; return 0; }
 int WtWire_Decode(const unsigned char *request, size_t requestSize, const unsigned char *packet, size_t packetSize,
     WtWireHash hash, WtWireReply *reply)
@@ -319,6 +329,20 @@ static void TestHeldDeliveryIsReported(WtGame *game)
     Disconnect(&network);
 }
 
+/* A save the server has never seen gets its own support code, and the player
+ * may leave: nothing was written. */
+static void TestUnknownSaveIsReported(WtGame *game)
+{
+    WonderTradeNetwork network;
+    Connect(&network, game);
+    sUnknownSave = 1;
+    assert(WonderTradeNetwork_Trade(&network, -1));
+    Settle(&network, WT_NET_ERROR);
+    assert(network.error == WT_NET_ERROR_UNKNOWN_SAVE && network.canLeave);
+    sUnknownSave = 0;
+    Disconnect(&network);
+}
+
 int main(void)
 {
     WtGame game;
@@ -327,5 +351,6 @@ int main(void)
     TestReplayIsSentOnce(&game);
     TestCloseOnlyServer(&game);
     TestHeldDeliveryIsReported(&game);
+    TestUnknownSaveIsReported(&game);
     return 0;
 }

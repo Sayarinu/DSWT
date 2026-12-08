@@ -59,6 +59,17 @@ class RefusalTextTests(unittest.TestCase):
                     self.assertLessEqual(text.count("\n"), bank["WonderTrade_Text_NoRoom"][language].count("\n"))
                     self.assertLessEqual(max(len(line) for line in text.split("\n")), limit)
 
+    def test_every_game_says_in_every_language_when_the_server_has_no_such_save(self):
+        for game, bank in BANKS.items():
+            for language in LANGUAGES:
+                with self.subTest(game=game, language=language):
+                    text = bank["WonderTrade_Text_UnknownSave"][language]
+                    error = bank["WonderTrade_Text_PingError"][language].split("\n")
+                    self.assertTrue(text and "'" not in text)
+                    # It replaces PingError in the same window, above the support code.
+                    self.assertLessEqual(text.count("\n") + 1, len(error))
+                    self.assertLessEqual(max(len(line) for line in text.split("\n")), max(len(line) for line in error))
+
     def test_every_game_explains_every_refusal_in_every_language(self):
         for game, bank in BANKS.items():
             for ident in REFUSALS:

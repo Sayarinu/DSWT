@@ -791,6 +791,30 @@ static void RolledBackCopy(void)
     assert(WtEngine_Reply(&fixture.engine, packet, size) != 0 && fixture.engine.blocked && !fixture.engine.rolledBack);
 }
 
+/* A save the server has never seen, such as one registered with another
+ * server: it blocks, says why, and writes nothing. A wrong credential for a
+ * save the server knows is an ordinary block. */
+static void UnknownSave(void)
+{
+    Fixture fixture;
+    unsigned char packet[902], before[2][4096];
+    size_t size;
+    unsigned refusal;
+    for (refusal = WT_REFUSAL_NONE; refusal <= WT_REFUSAL_UNKNOWN_SAVE; refusal += WT_REFUSAL_UNKNOWN_SAVE) {
+        Init(&fixture, 1, 25); Enroll(&fixture);
+        WtEngine_Close(&fixture.engine); Open(&fixture);
+        memcpy(before, fixture.banks, sizeof(before));
+        assert(WtEngine_Request(&fixture.engine, 0) == 0 && fixture.engine.frame[5] == WT_OP_RECONCILE);
+        size = Header(&fixture, packet, WT_RESULT_UNAUTHENTICATED, 0, 0, 0); packet[26] = (unsigned char)refusal;
+        assert(WtEngine_Reply(&fixture.engine, packet, size) != 0 && fixture.engine.blocked && !fixture.engine.rolledBack);
+        assert(fixture.engine.unknownSave == (refusal == WT_REFUSAL_UNKNOWN_SAVE));
+        assert(memcmp(before, fixture.banks, sizeof(before)) == 0 && !fixture.removed);
+        /* Every later visit starts without it. */
+        WtEngine_Close(&fixture.engine); Open(&fixture);
+        assert(!fixture.engine.unknownSave);
+    }
+}
+
 /* Rejected Submit for a deposited offer: an ILLEGAL reply, then the
  * reconcile page whose REJECTED event proves it may be restored. */
 static int Reject(Fixture *fixture)
@@ -1178,7 +1202,7 @@ int main(void)
     InPlaceRestoreRecorded();
     PairAndReturn(); RefusedDelivery(); RejectionAndErrors(); SupersededSubmit(); FailedPersistence(); DeliveryPersistence();
     RejectedCancel(); MatchedCancelRace(); ServerReturn(); LoadedStateAndMismatch(); EnrollmentAndRetirementFaults(); ReadbackAndInventoryFaults();
-    DeliveryKindBinding(); LocalSettlement(); RolledBackCopy(); UnsentEscrow();
+    DeliveryKindBinding(); LocalSettlement(); RolledBackCopy(); UnknownSave(); UnsentEscrow();
     puts("Recoverable engine: paired delivery, match-cancel race, return, server return, refused delivery, rejection, retries, full-storage restart, stale context, failed persistence, boot settlement, rolled-back copies and unsent escrows passed");
     return 0;
 }

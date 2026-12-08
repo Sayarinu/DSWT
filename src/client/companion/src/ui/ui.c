@@ -1111,7 +1111,8 @@ void CpUi_Frame(CpUi *ui, CpUiModel *model, const CpUiInput *input)
             else Show(ui, CP_UI_ERROR, message);
         } else if (model->net == CP_UI_NET_ERROR) {
             ui->friendAction = ui->friendPicking = 0;
-            Show(ui, CP_UI_ERROR, ui->state == CP_UI_CONNECTING ? WonderTrade_Text_ConnectionError : WonderTrade_Text_PingError);
+            Show(ui, CP_UI_ERROR, model->error == -42 ? WonderTrade_Text_UnknownSave
+                : ui->state == CP_UI_CONNECTING ? WonderTrade_Text_ConnectionError : WonderTrade_Text_PingError);
         } else if (ui->state == CP_UI_CONNECTING && model->net == CP_UI_NET_READY) {
             model->ops->trade(model->context, -1);
             Show(ui, CP_UI_PINGING, WonderTrade_Text_Pinging);

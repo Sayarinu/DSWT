@@ -157,7 +157,7 @@ class WireTests(unittest.TestCase):
         def response(version=wire.VERSION_REFUSAL_REASON, operation=wire.Operation.SUBMIT,
                      result=wire.Result.ILLEGAL_POKEMON, refusal=wire.Refusal.NAME):
             return wire.Response(operation, b"x" * 16, result, 0, 0, b"", version, refusal)
-        for refusal in wire.Refusal:
+        for refusal in set(wire.Refusal) - {wire.Refusal.UNKNOWN_SAVE}:
             packet = wire.encode_response(response(refusal=refusal))
             self.assertEqual(struct.unpack_from("<H", packet, 26)[0], refusal)
             self.assertEqual(wire.decode_response(packet).refusal, refusal)
@@ -170,9 +170,23 @@ class WireTests(unittest.TestCase):
             with self.subTest(changes=changes), self.assertRaises(ValueError):
                 wire.encode_response(response(**changes))
         packet = bytearray(wire.encode_response(response()))
-        packet[26] = 6
+        packet[26] = 7
         with self.assertRaises(ValueError):
             wire.decode_response(bytes(packet))
+
+    def test_unknown_save_rides_only_on_version_3_unauthenticated_replies(self):
+        for operation in (wire.Operation.STATUS, wire.Operation.SUBMIT, wire.Operation.RECONCILE):
+            unknown = wire.Response(operation, b"x" * 16, wire.Result.UNAUTHENTICATED, 0, 0, b"",
+                                    wire.VERSION_REFUSAL_REASON, wire.Refusal.UNKNOWN_SAVE)
+            with self.subTest(operation=operation):
+                self.assertEqual(wire.decode_response(wire.encode_response(unknown)), unknown)
+        for changes in ({"version": 1}, {"version": wire.VERSION_SERVER_RETURNS},
+                        {"result": wire.Result.ILLEGAL_POKEMON}, {"result": wire.Result.CONFLICT}):
+            fields = dict(operation=wire.Operation.SUBMIT, request_id=b"x" * 16, result=wire.Result.UNAUTHENTICATED,
+                          next_counter=0, event_highwater=0, payload=b"", version=wire.VERSION_REFUSAL_REASON,
+                          refusal=wire.Refusal.UNKNOWN_SAVE) | changes
+            with self.subTest(changes=changes), self.assertRaises(ValueError):
+                wire.encode_response(wire.Response(**fields))
 
     def test_debug_repr_does_not_expose_credentials_or_payloads(self):
         request = self.request(credential=b"private credential material!!!!!", payload=b"sensitive bytes!")

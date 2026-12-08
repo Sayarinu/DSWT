@@ -1376,8 +1376,8 @@ static void Finish(CpApp *app, int job, int result)
         model->received = app->result.received;
         model->room = app->room;
         model->canLeave = app->leaveProven = app->visitCanLeave;
-        /* Match WT_NET_ERROR_ROLLED_BACK without changing the visit's result. */
-        model->error = result == CP_VISIT_ERROR_ROLLED_BACK ? -41 : result;
+        /* Match WT_NET_ERROR_ROLLED_BACK and WT_NET_ERROR_UNKNOWN_SAVE without changing the visit's result. */
+        model->error = result == CP_VISIT_ERROR_ROLLED_BACK ? -41 : result == CP_VISIT_ERROR_UNKNOWN_SAVE ? -42 : result;
         if (result == 0) model->recovery = 0;
         if (app->closing) {
             app->closing = 0;

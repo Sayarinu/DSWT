@@ -400,6 +400,19 @@ static void TestConnecting(void)
     Expect(CP_UI_CONNECTING, WonderTrade_Text_Connecting);
     assert(sFake.connects == 2);
 
+    /* A save the server has never seen says so, over the support code. */
+    ReachPinging();
+    sFake.model.net = CP_UI_NET_ERROR;
+    sFake.model.error = -42;
+    Frame();
+    Expect(CP_UI_ERROR, WonderTrade_Text_UnknownSave);
+    sFake.model.error = 0;
+    Press(CP_UI_KEY_DOWN);
+    Press(CP_UI_KEY_A);
+    Expect(CP_UI_CLOSING, WonderTrade_Text_Disconnecting);
+    sFake.model.net = CP_UI_NET_CLOSED;
+    Frame();
+
     /* Exit from an error ends the session. */
     ReachPinging();
     sFake.model.net = CP_UI_NET_ERROR;

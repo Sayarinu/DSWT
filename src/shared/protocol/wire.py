@@ -77,8 +77,9 @@ class Result(IntEnum):
 # Version 2 is version 1 plus server returns: a CANCELLED event without an
 # operation hands back an offer the server refused. Version 3 adds the refusal
 # reason in the reply header's refusal field: an ILLEGAL_POKEMON reply to Submit,
-# or the Collect of an offer the server handed back, says why. Every other reply
-# has zero there. A reply repeats its request's version.
+# or the Collect of an offer the server handed back, says why. An UNAUTHENTICATED
+# reply to any operation may say UNKNOWN_SAVE: the server has no such save. Every
+# other reply has zero there. A reply repeats its request's version.
 VERSION_SERVER_RETURNS = 2
 VERSION_REFUSAL_REASON = 3
 VERSION_CUSTOM = 4
@@ -94,6 +95,7 @@ class Refusal(IntEnum):
     INCOMPATIBLE = 3
     ILLEGAL = 4
     NAME = 5
+    UNKNOWN_SAVE = 6
 
 REQUEST = struct.Struct("<4sBBH16s16s32sQ")
 RESPONSE = struct.Struct("<4sBBH16sHHQQ")
@@ -226,7 +228,9 @@ def decode_response(packet):
         raise ValueError("Invalid response header")
     explains = ((operation == Operation.SUBMIT and result == Result.ILLEGAL_POKEMON)
                 or (operation == Operation.COLLECT and result == Result.OK))
-    if refusal and (version < VERSION_REFUSAL_REASON or not explains):
+    unknown = refusal == Refusal.UNKNOWN_SAVE
+    if refusal and (version < VERSION_REFUSAL_REASON or (explains == unknown)
+                    or (unknown and result != Result.UNAUTHENTICATED)):
         raise ValueError("Invalid response header")
     refusal = Refusal(refusal)
     if ((operation == Operation.FRIEND and version != VERSION_FRIEND)

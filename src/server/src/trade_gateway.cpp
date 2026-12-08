@@ -209,11 +209,15 @@ std::string Envelope(const Frame &frame, const v1::ReplyContext &context, const 
   detail::AppendUnsigned(bytes, body.size(), 2);
   bytes += frame.request_id;
   detail::AppendUnsigned(bytes, context.result(), 2);
-  // Only a refused Submit or a server return's Collect says why. Earlier clients
+  // Only a refused Submit or a server return's Collect says why, and an
+  // UNAUTHENTICATED reply says when the save is unknown here. Earlier clients
   // require zero here and show their generic message.
-  Require(context.refusal() >= v1::REFUSAL_UNSPECIFIED && context.refusal() <= v1::REFUSAL_NAME);
+  Require(context.refusal() >= v1::REFUSAL_UNSPECIFIED && context.refusal() <= v1::REFUSAL_UNKNOWN_SAVE);
+  const bool unknown = context.refusal() == v1::REFUSAL_UNKNOWN_SAVE;
+  Require(!unknown || context.result() == v1::RESULT_UNAUTHENTICATED);
   const bool refusal = frame.version >= wire::kVersionRefusalReason &&
-      ((frame.operation == wire::kSubmit && context.result() == v1::RESULT_ILLEGAL_POKEMON) ||
+      (unknown ||
+       (frame.operation == wire::kSubmit && context.result() == v1::RESULT_ILLEGAL_POKEMON) ||
        (frame.operation == wire::kCollect && context.result() == v1::RESULT_OK));
   Require(refusal || context.refusal() == v1::REFUSAL_UNSPECIFIED || frame.version < wire::kVersionRefusalReason);
   detail::AppendUnsigned(bytes, refusal ? context.refusal() : 0, 2);

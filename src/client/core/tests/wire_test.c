@@ -180,7 +180,7 @@ static void TestEnvelopes(void)
         /* An earlier version's reply to this version-3 request, or an unknown version, fails. */
         assert(frame[4] == WT_WIRE_VERSION_REFUSAL_REASON);
         BadByte(0, 0); BadByte(4, 1); BadByte(4, 2); BadByte(4, 4); BadByte(5, 0); BadByte(8, 0); BadByte(6, 0);
-        BadByte(24, 0); BadByte(24, 12); BadByte(25, 1); BadByte(27, 1); BadByte(26, 6);
+        BadByte(24, 0); BadByte(24, 12); BadByte(25, 1); BadByte(27, 1); BadByte(26, 6); BadByte(26, 7);
         /* Only a Collect's success, or a refused Submit below, may say why an offer came back. */
         if (operation == WT_OP_COLLECT) {
             packet[26] = WT_REFUSAL_NAME; assert(Accept().refusal == WT_REFUSAL_NAME); packet[26] = 0;
@@ -194,6 +194,10 @@ static void TestEnvelopes(void)
             reply = Accept(); assert(reply.result == result && reply.refusal == 0 && Zero(&reply.body, sizeof(reply.body)));
             packet[26] = WT_REFUSAL_EGG;
             if (operation == WT_OP_SUBMIT && result == WT_RESULT_ILLEGAL_POKEMON) assert(Accept().refusal == WT_REFUSAL_EGG);
+            else Reject();
+            /* Only an UNAUTHENTICATED reply may say the server has no such save. */
+            packet[26] = WT_REFUSAL_UNKNOWN_SAVE;
+            if (result == WT_RESULT_UNAUTHENTICATED) assert(Accept().refusal == WT_REFUSAL_UNKNOWN_SAVE);
             else Reject();
             packet[26] = 0;
             Put(packet + 28, 7, 8); Reject(); Put(packet + 36, 9, 8);
