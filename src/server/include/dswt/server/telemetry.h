@@ -33,6 +33,11 @@ struct LedgerMetrics {
   double oldest_queue_seconds = 0, oldest_delivery_seconds = 0;
   bool mode_metrics_up = false;
   std::array<std::array<OfferModeMetrics, kTradeModes>, kTradeGenerations> modes{};
+  // Queued offers the matcher could pair now, and how long the oldest such pair
+  // has existed (the age of its newer offer); NaN when an age is unknown.
+  bool matchable_up = false;
+  std::uint64_t matchable_offers = 0;
+  double oldest_matchable_pair_seconds = 0;
 };
 
 struct LogQueue;

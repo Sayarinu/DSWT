@@ -1,6 +1,7 @@
 #include "dswt/server/wire_layout.h"
 #include "dswt/server/matcher_service.h"
 
+#include "match_queries.h"
 #include "postgres.h"
 #include "recovery_gate.h"
 #include "trade_encoding.h"
@@ -46,25 +47,10 @@ void Result(v1::MatchReply &reply, v1::ResultCode code) {
   reply.set_result(code);
 }
 
-// Queued offers (o) of identities that can still record events (i), with the
-// games able to hold each Pokémon (d.destinations) and the owner's variant (v).
-// Only offers whose names passed the current screening rule can be paired; the
-// backend screens older offers, and returns refused ones to their owners.
-const std::string kQueued =
-    "dswt.offers o JOIN dswt.save_identities i USING(save_id) "
-    "JOIN dswt.identity_variants v USING(save_id) JOIN dswt.offer_destinations d USING(trade_id) "
-    "JOIN dswt.offer_preferences c USING(trade_id) "
-    "LEFT JOIN dswt.friend_offers f USING(trade_id) LEFT JOIN dswt.friend_rooms r ON r.code=f.code "
-    "WHERE (f.code IS NULL OR (r.sealed AND NOT r.closed)) AND o.state=1 AND i.event_highwater<18446744073709551615 "
-    "AND EXISTS (SELECT 1 FROM dswt.offer_screenings s WHERE s.trade_id=o.trade_id AND s.rule=" +
-    std::to_string(kNameRule) + " AND NOT s.refused) "
-    "AND NOT EXISTS (SELECT 1 FROM dswt.offer_screenings s WHERE s.trade_id=o.trade_id AND s.refused) ";
-// The destination bit of v's game family: DP 1, Pt 2, HGSS 4, BW 8, B2W2 16.
-// Legacy code 1 is Platinum; structured codes carry family 1-5 in their top byte.
-// An offer's set lies within its owner's generation, so Gen IV and Gen V never pair.
-const std::string kGame = "(1<<((CASE WHEN v.variant=1 THEN 2 ELSE v.variant>>24 END)::integer-1))";
-const std::string kCandidates =
-    "(SELECT o.trade_id,o.save_id,d.destinations,c.allow_custom,c.requires_custom,f.code," + kGame + " AS game FROM " + kQueued + ")";
+using detail::kCandidates;
+using detail::kCompatiblePair;
+using detail::kGame;
+using detail::kQueued;
 const std::string kSelected =
     "SELECT replace(i.save_id::text,'-',''),replace(o.trade_id::text,'-',''),d.destinations::text," + kGame + "::text,c.allow_custom::text,c.requires_custom::text,coalesce(f.code,'') ";
 // Two offers are compatible when each owner's game can hold the other's Pokémon.
@@ -83,9 +69,7 @@ const std::string kPeer = kSelected +
 // One offer of a pair this worker chose earlier, if it is still queued and its owner unlocked.
 const std::string kChosen = kSelected + "FROM " + kQueued + "AND o.trade_id=$1::uuid FOR UPDATE OF i SKIP LOCKED";
 const std::string kPairAvailable =
-    "SELECT EXISTS (SELECT 1 FROM " + kCandidates + " a JOIN " + kCandidates + " b ON a.save_id<b.save_id AND a.code IS NOT DISTINCT FROM b.code "
-    "AND a.destinations&b.game<>0 AND b.destinations&a.game<>0 "
-    "AND dswt.custom_match(a.allow_custom,a.requires_custom,b.allow_custom,b.requires_custom))";
+    "SELECT EXISTS (SELECT 1 FROM " + kCandidates + " a JOIN " + kCandidates + " b ON " + kCompatiblePair + ")";
 
 // Recheck the offer after locking its owner: a cancellation can have committed
 // while the selection snapshot was read.

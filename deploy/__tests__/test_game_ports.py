@@ -30,7 +30,7 @@ class GamePortDeploymentTests(unittest.TestCase):
         self.assertEqual(env["WT_WFC_DOMAIN"], "dswt.sayarin.xyz")
         self.assertEqual(env["WT_GTS_PORT"], services["gts"]["environment"]["WT_GTS_PORT"])
         alerts = (COMPOSE.parent / "observability/rules.yml").read_text()
-        self.assertRegex(alerts, r'alert: ServiceDown\s+expr: up\{job=~"[^"]*\bgts\b[^"]*"\} == 0')
+        self.assertRegex(alerts, r'alert: Service Down\s+expr: up\{job=~"[^"]*\bgts\b[^"]*"\} == 0')
         match = services["match"]
         self.assertEqual(match["network_mode"], "service:netns")
         settings = match["environment"]

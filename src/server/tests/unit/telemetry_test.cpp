@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <atomic>
 #include <chrono>
+#include <cmath>
 #include <future>
 #include <memory>
 #include <mutex>
@@ -79,6 +80,24 @@ TEST(TelemetryTest, UnknownAndUnavailableLedgerAgesRemainUnknown) {
   text = metrics.Render();
   EXPECT_NE(text.find("dswt_database_up 0\n"), std::string::npos);
   EXPECT_NE(text.find("dswt_queued_offers NaN\n"), std::string::npos);
+}
+
+TEST(TelemetryTest, MatchablePairGaugesAreUnknownUntilSampled) {
+  Telemetry metrics;
+  LedgerMetrics ledger;
+  ledger.up = true; ledger.queued = 3;
+  metrics.SetLedger(ledger);
+  auto text = metrics.Render();
+  EXPECT_NE(text.find("dswt_matchable_offers NaN\n"), std::string::npos);
+  EXPECT_NE(text.find("dswt_oldest_matchable_pair_age_seconds NaN\n"), std::string::npos);
+  ledger.matchable_up = true; ledger.matchable_offers = 2; ledger.oldest_matchable_pair_seconds = 42;
+  metrics.SetLedger(ledger);
+  text = metrics.Render();
+  EXPECT_NE(text.find("dswt_matchable_offers 2\n"), std::string::npos);
+  EXPECT_NE(text.find("dswt_oldest_matchable_pair_age_seconds 42\n"), std::string::npos);
+  ledger.oldest_matchable_pair_seconds = std::nan("");
+  metrics.SetLedger(ledger);
+  EXPECT_NE(metrics.Render().find("dswt_oldest_matchable_pair_age_seconds NaN\n"), std::string::npos);
 }
 
 TEST(TelemetryTest, GatewayDoesNotPublishBackendLedgerGauges) {
