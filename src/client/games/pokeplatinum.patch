@@ -184,66 +184,67 @@ diff --git a/src/start_menu.c b/src/start_menu.c
 @@ -380 +387 @@
 -        hideFlags |= HIDE_OPTION_POKEMON;
 +        hideFlags |= HIDE_OPTION_POKEMON | HIDE_OPTION_WONDER_TRADE;
-@@ -383,0 +391,5 @@
+@@ -383,0 +391,6 @@
 +    if (Party_GetCurrentCount(SaveData_GetParty(fieldSystem->saveData)) == 0
++        || !Pokedex_IsObtained(SaveData_GetPokedex(fieldSystem->saveData))
 +        || CommServerClient_IsInitialized() || !FieldSystem_IsInValidLocation(fieldSystem)) {
 +        hideFlags |= HIDE_OPTION_WONDER_TRADE;
 +    }
 +
-@@ -392 +404 @@
+@@ -392 +405 @@
 -    return HIDE_OPTION_SAVE | HIDE_OPTION_CHAT;
 +    return HIDE_OPTION_WONDER_TRADE | HIDE_OPTION_SAVE | HIDE_OPTION_CHAT;
-@@ -397 +409 @@
+@@ -397 +410 @@
 -    return HIDE_OPTION_SAVE | HIDE_OPTION_CHAT | HIDE_OPTION_BAG;
 +    return HIDE_OPTION_WONDER_TRADE | HIDE_OPTION_SAVE | HIDE_OPTION_CHAT | HIDE_OPTION_BAG;
-@@ -402 +414 @@
+@@ -402 +415 @@
 -    return HIDE_OPTION_POKEDEX | HIDE_OPTION_BAG | HIDE_OPTION_SAVE | HIDE_OPTION_CHAT | HIDE_OPTION_RETIRE;
 +    return HIDE_OPTION_WONDER_TRADE | HIDE_OPTION_POKEDEX | HIDE_OPTION_BAG | HIDE_OPTION_SAVE | HIDE_OPTION_CHAT | HIDE_OPTION_RETIRE;
-@@ -407 +419 @@
+@@ -407 +420 @@
 -    return HIDE_OPTION_SAVE | HIDE_OPTION_RETIRE;
 +    return HIDE_OPTION_WONDER_TRADE | HIDE_OPTION_SAVE | HIDE_OPTION_RETIRE;
-@@ -412 +424 @@
+@@ -412 +425 @@
 -    return HIDE_OPTION_SAVE | HIDE_OPTION_POKEDEX | HIDE_OPTION_CHAT | HIDE_OPTION_RETIRE;
 +    return HIDE_OPTION_WONDER_TRADE | HIDE_OPTION_SAVE | HIDE_OPTION_POKEDEX | HIDE_OPTION_CHAT | HIDE_OPTION_RETIRE;
-@@ -527 +539,4 @@
+@@ -527 +540,4 @@
 -    Window_Add(fieldSystem->bgConfig, &menu->primaryWindow, BG_LAYER_MAIN_3, 20, 1, 11, optionCount * 3, 12, BASE_TILE_MESSAGE_WINDOW - 11 * 22);
 +    menu->rowSpacing = optionCount > 7 ? 20 : 24;
 +    u8 width = 15;
 +    u8 height = (optionCount * menu->rowSpacing + 7) / 8;
 +    Window_Add(fieldSystem->bgConfig, &menu->primaryWindow, BG_LAYER_MAIN_3, 16, 1, width, height, 12, BASE_TILE_MESSAGE_WINDOW - width * height);
-@@ -567 +582 @@
+@@ -567 +583 @@
 -    template.lineSpacing = 8;
 +    template.lineSpacing = menu->rowSpacing - 16;
-@@ -596,0 +612 @@
+@@ -596,0 +613 @@
 +    ADD_OPTION_IF_NOT_HIDDEN(START_MENU_OPTION_WONDER_TRADE, HIDE_OPTION_WONDER_TRADE);
-@@ -694 +710 @@
+@@ -694 +711 @@
 -        StartMenu_SetCursorPos(menu->sprites[CURSOR_SPRITE_INDEX]->sprite, menu->cursorPos);
 +        StartMenu_SetCursorPos(menu->sprites[CURSOR_SPRITE_INDEX]->sprite, menu->cursorPos, menu->rowSpacing);
-@@ -755 +771,4 @@
+@@ -755 +772,4 @@
 -    StartMenu_SetCursorPos(menu->sprites[CURSOR_SPRITE_INDEX]->sprite, menu->cursorPos);
 +    VecFx32 cursorScale = { FX32_ONE * 4 / 3, FX32_ONE * menu->rowSpacing / 24, FX32_ONE };
 +    Sprite_SetAffineScaleEx(menu->sprites[CURSOR_SPRITE_INDEX]->sprite, &cursorScale, AFFINE_OVERWRITE_MODE_DOUBLE);
 +
 +    StartMenu_SetCursorPos(menu->sprites[CURSOR_SPRITE_INDEX]->sprite, menu->cursorPos, menu->rowSpacing);
-@@ -759,0 +779,2 @@
+@@ -759,0 +780,2 @@
 +    // Wonder Trade's icon has its own tiles, laid out like the Pokedex icon's first cell.
 +    SpriteResourceManager_LoadTiles(&menu->spriteManager, narc, wonder_trade_icon_NCGR, FALSE, NNS_G2D_VRAM_TYPE_2DMAIN, 13530);
-@@ -765 +786 @@
+@@ -765 +787 @@
 -        template.y += 24 * i;
 +        template.y += menu->rowSpacing * i;
-@@ -767 +788,4 @@
+@@ -767 +789,4 @@
 -        if (options[i] == START_MENU_OPTION_BAG && gender == GENDER_FEMALE) {
 +        if (options[i] == START_MENU_OPTION_WONDER_TRADE) {
 +            template.resources[0] = 13530;
 +            template.animIdx = START_MENU_OPTION_POKEDEX * ICON_ANIM_COUNT;
 +        } else if (options[i] == START_MENU_OPTION_BAG && gender == GENDER_FEMALE) {
-@@ -802 +826 @@
+@@ -802 +827 @@
 -static void StartMenu_SetCursorPos(Sprite *sprite, u32 pos)
 +static void StartMenu_SetCursorPos(Sprite *sprite, u32 pos, u8 spacing)
-@@ -805 +829 @@
+@@ -805 +830 @@
 -    position.y = (20 + 24 * pos) * FX32_ONE;
 +    position.y = (20 + spacing * pos) * FX32_ONE;
-@@ -1777,0 +1802,35 @@
+@@ -1777,0 +1803,35 @@
 +
 +static BOOL StartMenu_SelectWonderTrade(FieldTask *fieldTask)
 +{

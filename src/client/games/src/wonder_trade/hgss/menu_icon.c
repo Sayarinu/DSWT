@@ -93,8 +93,8 @@ BOOL WtMenuIcon_Available(FieldSystem *fieldSystem) {
         || fieldSystem->mapLoadType == MAP_LOAD_TYPE_UNION || fieldSystem->mapLoadType == MAP_LOAD_TYPE_COLOSSEUM) {
         return FALSE;
     }
-    // ...and hides the Pokémon icon without a starter or in Amity Square.
-    return CheckGotStarter(flags) && !MapHeader_MapIsAmitySquare(fieldSystem->location->mapId)
+    // ...and hides the Pokémon icon without a starter or in Amity Square, and the Pokédex icon without the Pokédex.
+    return CheckGotStarter(flags) && CheckGotPokedex(flags) && !MapHeader_MapIsAmitySquare(fieldSystem->location->mapId)
         && Party_GetCount(SaveArray_Party_Get(fieldSystem->saveData)) > 0;
 }
 
