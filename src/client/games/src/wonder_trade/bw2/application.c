@@ -530,7 +530,10 @@ static void Activate(WtApp *app, int choice)
         break;
     case WT_APP_MENU:
         if (choice == 0) {
-            if (app->network.tradePhase == WT_JOURNAL_IDLE && app->gameData) Picker_Start(app);
+            /* The game's party list hangs on an empty party, and an offer needs two Pokémon. */
+            if (app->network.tradePhase == WT_JOURNAL_IDLE && app->gameData && Party(app)->count < 2)
+                Show(app, WT_APP_MESSAGE, WT_TEXT_INELIGIBLE);
+            else if (app->network.tradePhase == WT_JOURNAL_IDLE && app->gameData) Picker_Start(app);
             else Show(app, WT_APP_COLLECT_CONFIRM, WT_TEXT_CONFIRM_COLLECT);
         } else if (choice == 1) {
             if (app->network.tradePhase == WT_JOURNAL_IDLE) Show(app, WT_APP_MESSAGE, WT_TEXT_EXPLANATION);
