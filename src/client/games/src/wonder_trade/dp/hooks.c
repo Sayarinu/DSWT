@@ -61,6 +61,7 @@ extern void sub_02020074(void *sprite, const VecFx32 *scale, int mode);
 #define START_MENU_STATE_REOPEN 12
 /* Hidden-entry bits (sub_02035270 and friends in asm/unk_02035068.s): bit 1
  * is Pokémon; Wonder Trade takes bit 9, as in Platinum. */
+#define START_MENU_HIDE_POKEDEX (1 << 0)
 #define START_MENU_HIDE_POKEMON (1 << 1)
 #define START_MENU_HIDE_WONDER_TRADE (1 << 9)
 /* The menu window (sub_0203549C): BG 3, palette 12, its tiles ending where
@@ -213,12 +214,12 @@ BOOL WonderTrade_StartMenuInput(TaskManager *taskManager)
 }
 
 /* The normal menu's hidden entries: Wonder Trade goes with the Pokémon entry
- * (no starter yet, Amity Square), and needs a party, no wireless session and
- * a named place. Every other menu (Safari Zone, Pal Park, Union Room,
+ * (no starter yet, Amity Square) and the Pokédex entry (no Pokédex yet), and
+ * needs a party, no wireless session and a named place. Every other menu (Safari Zone, Pal Park, Union Room,
  * Colosseum) hides it outright. */
 u32 WonderTrade_StartMenuHidden(FieldSystem *fieldSystem, u32 hidden)
 {
-    if ((hidden & START_MENU_HIDE_POKEMON)
+    if ((hidden & (START_MENU_HIDE_POKEDEX | START_MENU_HIDE_POKEMON))
         || Party_GetCount(SaveArray_Party_Get(fieldSystem->saveData)) == 0
         || sub_0202EDF8() || !sub_02035068(fieldSystem)) {
         hidden |= START_MENU_HIDE_WONDER_TRADE;

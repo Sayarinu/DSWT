@@ -301,12 +301,14 @@ diff --git a/src/start_menu.c b/src/start_menu.c
 +    case WT_MENU_ICON_SELECTION + 2:
 +        fieldSystem->unkD3 = WT_MENU_ICON_SELECTION;
 +        return StartMenu_SelectWonderTrade(taskManager, fieldSystem, startMenu, TRUE);
-@@ -1502,0 +1522,53 @@ static void Task_StartMenu_WaitEvolution(TaskManager *taskManager) {
+@@ -1502,0 +1522,55 @@ static void Task_StartMenu_WaitEvolution(TaskManager *taskManager) {
 +
 +static BOOL StartMenu_WonderTradeAvailable(FieldSystem *fieldSystem, StartMenuTaskData *startMenu) {
-+    // Safari, Bug-Catching Contest, Pal Park, Union Room and similar menus forbid saving.
++    // Safari, Bug-Catching Contest, Pal Park, Union Room and similar menus forbid saving;
++    // like the Pokedex entry, Wonder Trade waits for the Pokedex.
 +    return !(startMenu->inhibitIconFlags & (1 << START_MENU_ACTION_DISABLE_SAVE))
 +        && !(startMenu->inhibitIconFlags & (1 << START_MENU_ACTION_DISABLE_POKEMON))
++        && !(startMenu->inhibitIconFlags & (1 << START_MENU_ACTION_DISABLE_POKEDEX))
 +        && Party_GetCount(SaveArray_Party_Get(fieldSystem->saveData)) > 0;
 +}
 +

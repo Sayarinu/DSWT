@@ -121,7 +121,7 @@ diff --git a/src/game/arm9/save_control.c b/src/game/arm9/save_control.c
 diff --git a/src/game/ov010/event_field_menu.c b/src/game/ov010/event_field_menu.c
 --- a/src/game/ov010/event_field_menu.c
 +++ b/src/game/ov010/event_field_menu.c
-@@ -149,6 +149,13 @@ struct ShortcutLink;
+@@ -149,6 +149,15 @@ struct ShortcutLink;
  
  extern const u32 SCRCMD_NETWORK_sProcKindOfButton[];
  
@@ -130,16 +130,20 @@ diff --git a/src/game/ov010/event_field_menu.c b/src/game/ov010/event_field_menu
 +#define FIELD_MENU_BUTTON_WONDER_TRADE 8
 +#define FIELD_MENU_EVENT_WT_RETURN 9
 +#define FIELD_MENU_PAD_SELECT 0x0004
++/* Set once the player has the Pokédex: the menu shows Wonder Trade only then */
++#define FIELD_MENU_FLAG_POKEDEX 0x962
 +u32 KEY_GetTrg(void);
 +
  struct GameEvent *EVENT_FIELD_MENU_Create(struct GameSystem *gameSystem, struct FieldMap *fieldMap, u16 id);
  
  struct GameEvent *EVENT_FIELD_MENU_CreateForZone(struct GameSystem *gameSystem, struct FieldMap *fieldMap, u16 id);
-@@ -245,6 +252,14 @@ int EVENT_FIELD_MENU_Main(struct GameEvent *event, int *seq, void *workArg)
+@@ -245,6 +254,16 @@ int EVENT_FIELD_MENU_Main(struct GameEvent *event, int *seq, void *workArg)
          }
          break;
      case 1:
-+        if (KEY_GetTrg() & FIELD_MENU_PAD_SELECT) {
++        /* Select opens Wonder Trade too, but only where the menu shows it */
++        if ((KEY_GetTrg() & FIELD_MENU_PAD_SELECT)
++            && ZONEDATA_CheckEventFlag(GAME_DATA_GetEventWork(GAMESYSTEM_GetGameData(GAME_EVENT_GetGameSystem(event))), FIELD_MENU_FLAG_POKEDEX)) {
 +            gameData = GAMESYSTEM_GetGameData(GAME_EVENT_GetGameSystem(event));
 +            GAME_DATA_SetFieldMenuCursor(gameData, FIELD_MENU_BUTTON_WONDER_TRADE);
 +            GAME_DATA_SetSubscreenType(gameData, 1);
@@ -150,7 +154,7 @@ diff --git a/src/game/ov010/event_field_menu.c b/src/game/ov010/event_field_menu
          linkState = FIELD_SUBSCREEN_GetPanelResult(FIELDMAP_GetSubscreen(work->fieldMap));
          if (linkState == 3) {
              work->state = 2;
-@@ -258,6 +273,12 @@ int EVENT_FIELD_MENU_Main(struct GameEvent *event, int *seq, void *workArg)
+@@ -258,6 +277,12 @@ int EVENT_FIELD_MENU_Main(struct GameEvent *event, int *seq, void *workArg)
          gameData = GAMESYSTEM_GetGameData(GAME_EVENT_GetGameSystem(event));
          selectedButton = FIELD_SUBSCREEN_GetMenuSelectedButton(FIELDMAP_GetSubscreen(work->fieldMap));
          GAME_DATA_SetFieldMenuCursor(gameData, selectedButton);
@@ -163,7 +167,7 @@ diff --git a/src/game/ov010/event_field_menu.c b/src/game/ov010/event_field_menu
          work->selectedButton = FIELD_SUBSCREEN_GetMenuSelectedButton(FIELDMAP_GetSubscreen(work->fieldMap));
          work->request.kind = EVENT_FIELD_MENU_GetProcKindOfButton(selectedButton);
          work->state = 5;
-@@ -301,6 +322,12 @@ int EVENT_FIELD_MENU_Main(struct GameEvent *event, int *seq, void *workArg)
+@@ -301,6 +326,12 @@ int EVENT_FIELD_MENU_Main(struct GameEvent *event, int *seq, void *workArg)
          break;
      case 8:
          return 1;
