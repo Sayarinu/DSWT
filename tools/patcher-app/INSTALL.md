@@ -35,7 +35,7 @@ https://github.com/Sayarinu/DSWT/wiki.
    `Platinum (1).nds`. Give the save file the matching name before opening
    the game in melonDS.
 
-The editor supports the 45 verified Wonder Trade ROMs from DSWT 0.6.0.
+The editor supports the 45 verified Wonder Trade ROMs from DSWT 0.7.0.
 Settings use UPR FVX 1.6.3. Drag a slider or use its adjacent number control
 where available. Choose **Misc. Tweaks** → **Forgettable HMs** to let Pokémon
 forget HM moves when learning a new move. Options follow each game's mechanics. Black 2 and White 2, for example, have a
