@@ -27,7 +27,9 @@ enum {
     CP_TILE_BUTTON = 32, /* nine tiles */
     CP_TILE_ICON = 48,   /* item, male, female, shiny, cursor */
     CP_TILE_SPINNER = 56, /* 2x2 */
-    CP_TILE_GAME_FRAME = 64, CP_TILE_GAME_BACKDROP = CP_TILE_GAME_FRAME + 9
+    CP_TILE_GAME_FRAME = 64, CP_TILE_GAME_BUTTON = CP_TILE_GAME_FRAME + 9,
+    CP_TILE_GAME_PANEL = CP_TILE_GAME_BUTTON + 2 * CP_THEME_BUTTON_ROWS * CP_THEME_BUTTON_COLS,
+    CP_TILE_GAME_CURSOR = CP_TILE_GAME_PANEL + 9, CP_TILE_GAME_BACKDROP = CP_TILE_GAME_CURSOR + 4
 };
 enum { CP_ICON_ITEM, CP_ICON_MALE, CP_ICON_FEMALE, CP_ICON_SHINY, CP_ICON_CURSOR };
 
@@ -40,10 +42,11 @@ enum {
     CP_PAL_BACKDROP = 9,  /* application.c backgroundPalette: backdrop, windows, cards */
     CP_PAL_ICON = 10,
     CP_PAL_SPINNER = 12,  /* entries 1-8 are the spinner's dots, turned by the front end */
-    CP_PAL_GAME_FRAME = 13, CP_PAL_GAME_BACKDROP = 14
+    CP_PAL_GAME_PANEL = 9, CP_PAL_GAME_CURSOR = 10, CP_PAL_GAME_FRAME = 13, CP_PAL_GAME_BACKDROP = 14, CP_PAL_GAME_HEADER = 15
 };
 /* Every palette slot's 16 colours (BGR555), the same on both screens. */
 extern const uint16_t CpRender_Palettes[16][16];
+void CpRender_Palette(const CpTradeTheme *, unsigned bank, uint16_t colors[16]);
 
 /* Colours of the text layer (CP_PAL_TEXT). */
 enum {

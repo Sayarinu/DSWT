@@ -17,14 +17,62 @@ static int HasFrame(unsigned base, unsigned bank)
     return 0;
 }
 
+static void InterfaceFont(void)
+{
+    enum { LAST = 0x188 }; /* é in the Gen IV font. */
+    Bytes glyphs = Filled(16 * LAST, 0x55);
+    MemoryReader memory;
+    MemoryReader_Init(&memory, &glyphs);
+    CpFont font = {.file = {&memory.reader, 0, glyphs.size}, .glyphCount = LAST,
+        .tilesWide = 1, .tilesHigh = 1, .maxWidth = 8, .maxHeight = 8};
+    int fallback = CpText_Width("가");
+    CpCanvas_InterfaceFont(&font);
+    assert(CpText_Width("Aéあ") == 24);
+    unsigned reads = memory.reads;
+    assert(CpCanvas_Text(&top.text, 0, 0, "Aéあ", (CpInk){1, 0}) == 24);
+    assert(CpCanvas_Get(&top.text, 8, 0) == 1 && memory.reads == reads);
+    char wrapped[32];
+    assert(CpText_Wrap(wrapped, sizeof(wrapped), "Aé あ", 16) == 2);
+    assert(!strcmp(wrapped, "Aé\nあ") && CpText_Width("가") == fallback);
+    CpCanvas_InterfaceFont(NULL);
+    free(glyphs.data);
+}
+
 static void Draw(void)
 {
     static CpUiDemo demo;
     CpUiDemo_Init(&demo, Companion_Language_en_US);
     CpUi ui = {.state = CP_UI_FRIEND, .message = Companion_Text_CreateCode};
     demo.model.tradeTheme = &theme;
+    theme.headerRows = 4;
+    theme.header[0] = 5;
+    theme.panelPalette[1] = 0x1234;
+    theme.buttonPalette[0][1] = 0x3456;
+    uint16_t colors[16];
+    CpRender_Palette(&theme, CP_PAL_GAME_PANEL, colors);
+    assert(colors[1] == 0x1234);
+    CpRender_Palette(&theme, CP_PAL_BUTTON, colors);
+    assert(colors[1] == 0x3456);
     CpRender_Draw(&ui, &demo.model, &top, &bottom);
     assert(top.theme == &theme && bottom.theme == &theme && HasFrame(CP_TILE_GAME_FRAME, CP_PAL_GAME_FRAME));
+    assert(top.map[0] == ((CP_TILE_GAME_BACKDROP + 5) | CP_PAL_GAME_HEADER << 12));
+    assert(bottom.map[5 * 32 + 7] == ((CP_TILE_GAME_BUTTON + CP_THEME_BUTTON_COLS * CP_THEME_BUTTON_ROWS) | CP_PAL_SELECTED << 12));
+    theme.hasCursor = 1;
+    ui.state = CP_UI_FRIEND_CODE;
+    CpKeyboard_Reset(&ui.keyboard, 10);
+    ui.keyboard.cursor = 1;
+    CpRender_Draw(&ui, &demo.model, &top, &bottom);
+    assert(bottom.map[3 * 32 + 2] == ((CP_TILE_GAME_BUTTON + 2) | CP_PAL_BUTTON << 12));
+    assert(CpCanvas_Get(&bottom.text, 4 * 8 + 1, 3 * 8 + 7) == CP_INK_CURSOR);
+    ui.state = CP_UI_PICKER;
+    demo.model.partyCount = 1;
+    ui.partyCursor = 0;
+    CpRender_Draw(&ui, &demo.model, &top, &bottom);
+    assert(top.theme == &theme && HasFrame(CP_TILE_GAME_PANEL, CP_PAL_GAME_PANEL));
+    ui.state = CP_UI_CONFIRM;
+    ui.selectedSlot = 0;
+    CpRender_Draw(&ui, &demo.model, &top, &bottom);
+    assert(top.theme == &theme && HasFrame(CP_TILE_GAME_PANEL, CP_PAL_GAME_PANEL));
     ui.state = CP_UI_MENU;
     ui.message = Companion_Text_AwaitingMatch;
     CpRender_Draw(&ui, &demo.model, &top, &bottom);
@@ -193,6 +241,7 @@ static void CheckMenuArchive(CpFamily family)
 
 int main(int argc, char **argv)
 {
+    InterfaceFont();
     CheckArchive();
     CheckMenuArchive(CP_FAMILY_HGSS);
     CheckMenuArchive(CP_FAMILY_BW);

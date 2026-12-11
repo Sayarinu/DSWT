@@ -162,13 +162,17 @@ static void SetPixel(CpGlyph *glyph, unsigned x, unsigned y, uint8_t value)
     *byte = (uint8_t)(*byte | (value & 3) << (6 - (x % 4) * 2));
 }
 
-static int NftrGlyph(const CpFont *font, uint16_t code, CpGlyph *out)
+static int NftrGlyph(const CpFont *font, uint16_t code, CpGlyph *out, int substitute)
 {
     uint8_t cell[3 + (16 * 16 * 2) / 8];
     uint16_t index;
     unsigned x, y;
 
-    if (NftrIndex(font, code, &index) != CP_OK) index = font->alternate;
+    int result = NftrIndex(font, code, &index);
+    if (result != CP_OK) {
+        if (!substitute) return result;
+        index = font->alternate;
+    }
     if (index >= font->glyphCount
         || CpRomFile_Read(&font->file, font->headerSize + (uint32_t)index * font->cellSize, cell,
                3u + ((unsigned)font->cellWidth * font->cellHeight * 2 + 7) / 8) != CP_OK) return CP_ERR_FORMAT;
@@ -214,7 +218,7 @@ int CpGame_Font(const CpGame *game, unsigned font, CpFont *out)
 int CpFont_Glyph(const CpFont *font, uint16_t code, CpGlyph *out)
 {
     uint32_t size = 16u * font->tilesWide * font->tilesHigh;
-    if (font->nftr) return NftrGlyph(font, code, out);
+    if (font->nftr) return NftrGlyph(font, code, out, 1);
     uint32_t glyph = (code >= 1 && code <= font->glyphCount ? code : CP_CHAR_QUESTION) - 1u;
     uint8_t width = font->maxWidth;
     uint32_t tile;
@@ -230,6 +234,13 @@ int CpFont_Glyph(const CpFont *font, uint16_t code, CpGlyph *out)
     out->tilesWide = font->tilesWide;
     out->tilesHigh = font->tilesHigh;
     return CP_OK;
+}
+
+int CpFont_FindGlyph(const CpFont *font, uint16_t code, CpGlyph *out)
+{
+    if (font->nftr) return NftrGlyph(font, code, out, 0);
+    if (!code || code > font->glyphCount) return CP_ERR_NOT_FOUND;
+    return CpFont_Glyph(font, code, out);
 }
 
 /* Tiles run left to right, then top to bottom. Each tile row is a 16-bit

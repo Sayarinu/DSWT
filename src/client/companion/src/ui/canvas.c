@@ -61,7 +61,7 @@ static const CompanionFontGlyph *Glyph(uint32_t codepoint)
         if (Companion_FontCodepoints[middle] < codepoint) low = middle + 1;
         else high = middle;
     }
-    return codepoint == '?' ? NULL : Glyph('?');
+    return NULL;
 }
 
 void CpCanvas_Clip(CpCanvas *canvas, int x, int y, int width, int height)
@@ -99,6 +99,7 @@ static int DrawGlyph(CpCanvas *canvas, int pen, int baseline, uint32_t codepoint
 {
     const CompanionFontGlyph *glyph = Glyph(codepoint);
     int left, top;
+    if (!glyph) glyph = Glyph('?');
     if (!glyph) return 0;
     if (canvas) {
         left = pen + glyph->x;
@@ -120,18 +121,67 @@ static int Baseline(void)
     return Companion_FontAscent - 1;
 }
 
+/* Text and its width/wrapping share the glyph cache during a frame. This keeps a
+ * cartridge read for each distinct letter from becoming a read for every pixel layout pass. */
+static const CpFont *sInterfaceFont;
+enum { GLYPH_CACHE_SIZE = 128 };
+static struct {
+    uint32_t codepoint;
+    CpGlyph glyph;
+    int loaded;
+} sGlyphs[GLYPH_CACHE_SIZE];
+
+void CpCanvas_InterfaceFont(const CpFont *font)
+{
+    sInterfaceFont = font;
+    if (font) memset(sGlyphs, 0, sizeof(sGlyphs));
+}
+
+static const CpGlyph *InterfaceGlyph(uint32_t codepoint)
+{
+    if (!sInterfaceFont || !codepoint || codepoint > 0xFFFF) return NULL;
+    unsigned slot = codepoint % GLYPH_CACHE_SIZE;
+    if (sGlyphs[slot].codepoint != codepoint) {
+        const CompanionFontGlyph *entry = Glyph(codepoint);
+        uint16_t code = (uint16_t)codepoint;
+        if (!sInterfaceFont->nftr) code = entry ? entry->gen4Code : 0;
+        sGlyphs[slot].codepoint = codepoint;
+        sGlyphs[slot].loaded = code && CpFont_FindGlyph(sInterfaceFont, code, &sGlyphs[slot].glyph) == CP_OK
+            && sGlyphs[slot].glyph.width;
+    }
+    return sGlyphs[slot].loaded ? &sGlyphs[slot].glyph : NULL;
+}
+
+static void DrawGameGlyph(CpCanvas *canvas, int x, int y, const CpGlyph *glyph, CpInk ink)
+{
+    for (unsigned gy = 0; gy < glyph->tilesHigh * 8u; gy++)
+        for (unsigned gx = 0; gx < glyph->tilesWide * 8u; gx++) {
+            uint8_t pixel = CpGlyph_Pixel(glyph, gx, gy);
+            if (pixel == 1) Ink(canvas, x + (int)gx, y + (int)gy, ink.fg);
+            else if (pixel == 2 && ink.shadow) Ink(canvas, x + (int)gx, y + (int)gy, ink.shadow);
+        }
+}
+
+static int InterfaceAdvance(CpCanvas *canvas, int x, int y, uint32_t codepoint, CpInk ink)
+{
+    const CpGlyph *glyph = InterfaceGlyph(codepoint);
+    if (!glyph) return DrawGlyph(canvas, x, y + Baseline(), codepoint, ink);
+    if (canvas) DrawGameGlyph(canvas, x, y, glyph, ink);
+    return glyph->width;
+}
+
 static int Draw(CpCanvas *canvas, int x, int y, const char *text, CpInk ink)
 {
-    int pen = x, widest = 0, baseline = y + Baseline();
+    int pen = x, widest = 0;
     while (*text) {
         uint32_t codepoint = NextCodepoint(&text);
         if (codepoint == '\n') {
             if (pen - x > widest) widest = pen - x;
             pen = x;
-            baseline += Companion_FontLineHeight;
+            y += Companion_FontLineHeight;
             continue;
         }
-        pen += DrawGlyph(canvas, pen, baseline, codepoint, ink);
+        pen += InterfaceAdvance(canvas, pen, y, codepoint, ink);
     }
     return pen - x > widest ? pen - x : widest;
 }
@@ -149,8 +199,8 @@ int CpText_Width(const char *text)
 
 static int Advance(uint32_t codepoint)
 {
-    const CompanionFontGlyph *glyph = Glyph(codepoint);
-    return glyph ? glyph->advance : 0;
+    CpInk none = {0, 0};
+    return InterfaceAdvance(NULL, 0, 0, codepoint, none);
 }
 
 static int IsSpace(uint32_t codepoint)
@@ -301,18 +351,11 @@ int CpCanvas_GameText(CpCanvas *canvas, int x, int y, const uint16_t *text, size
     size_t i;
     for (i = 0; i < capacity && text[i] != CP_CHAR_EOS; i++) {
         CpGlyph glyph;
-        unsigned gx, gy;
         if (!font || CpFont_Glyph(font, text[i], &glyph) != CP_OK) {
             pen += DrawGlyph(canvas, pen, y + Baseline(), GameToUnicode(text[i]), ink);
             continue;
         }
-        /* The game's glyphs carry their own shadow (2); fill (3) stays clear. */
-        for (gy = 0; gy < glyph.tilesHigh * 8u; gy++)
-            for (gx = 0; gx < glyph.tilesWide * 8u; gx++) {
-                uint8_t pixel = CpGlyph_Pixel(&glyph, gx, gy);
-                if (pixel == 1) Ink(canvas, pen + (int)gx, y + (int)gy, ink.fg);
-                else if (pixel == 2 && ink.shadow) Ink(canvas, pen + (int)gx, y + (int)gy, ink.shadow);
-            }
+        DrawGameGlyph(canvas, pen, y, &glyph, ink);
         pen += glyph.width;
     }
     return pen - x;

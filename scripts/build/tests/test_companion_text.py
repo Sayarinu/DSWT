@@ -34,6 +34,12 @@ class CompanionTextTests(unittest.TestCase):
         path.write_text(json.dumps({'messages': [message or self.message]}), encoding='utf-8')
         return path
 
+    def test_gen4_font_codes_cover_latin_kana_and_korean_labels(self):
+        for text, code in [('A', 0x12B), ('é', 0x188), ('ß', 0x17E), ('あ', 0x003),
+                           ('ワ', 0x09F), ('가', 0x401), ('아', 0x94A), ('🙂', 0)]:
+            with self.subTest(text=text):
+                self.assertEqual(self.tool.gen4_codepoint(ord(text)), code)
+
     def test_every_real_message_has_seven_languages(self):
         messages = self.tool.load_messages([ROOT / 'src/client/games/res/text/wonder_trade.json',
                                            ROOT / 'src/client/companion/res/text/companion.json'])

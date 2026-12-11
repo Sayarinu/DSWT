@@ -27,6 +27,8 @@ typedef struct CpInk {
     uint8_t fg, shadow;
 } CpInk;
 
+/* Set the ROM font for interface strings, their width and wrapping for this draw. NULL uses the built-in font. */
+void CpCanvas_InterfaceFont(const CpFont *);
 void CpCanvas_Clear(CpCanvas *);
 void CpCanvas_Fill(CpCanvas *, int x, int y, int width, int height, uint8_t colour);
 void CpCanvas_Pixel(CpCanvas *, int x, int y, uint8_t colour);
