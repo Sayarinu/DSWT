@@ -2,6 +2,7 @@
 #define CP_SAVE_IMAGE_H
 
 #include "file.h"
+#include "gts.h"
 
 /* The CP_SAVE_* layout constants are Platinum's (CpSaveLayout_Platinum). */
 enum {
@@ -144,6 +145,8 @@ CpSaveResult CpSaveImage_Load(CpSaveImage *image, const CpFile *file, uint32_t m
 CpSaveResult CpSaveImage_LoadAny(CpSaveImage *image, const CpFile *file);
 /* Gen 4: block 0 general, 1 PC. Gen 5: the body of block ID `block`. */
 unsigned char *CpSaveImage_Block(CpSaveImage *image, unsigned block);
+/* The local retail GTS record in the loaded copy. */
+CpGtsStatus CpSaveImage_GtsStatus(CpSaveImage *);
 /* The size of a block's body. */
 uint32_t CpSaveImage_BlockSize(const CpSaveImage *image, unsigned block);
 uint16_t CpSave_Crc16(uint16_t crc, const unsigned char *data, size_t size);

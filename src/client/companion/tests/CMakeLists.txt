@@ -155,6 +155,24 @@ add_test(NAME cp_journal_integration_test
     COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/journal/journal_integration_test.py"
         "$<TARGET_FILE:save_image_test>" "$<TARGET_FILE:journal_save_test>")
 
+foreach(gts_family platinum dp hgss bw b2w2)
+    set(target gts_save_${gts_family}_test)
+    add_executable(${target} save/gts_test.c "${CLIENT}/src/wonder_trade/pokemon_codec.c")
+    if(gts_family STREQUAL "bw")
+        target_compile_definitions(${target} PRIVATE FX5_GAME=0)
+    elseif(gts_family STREQUAL "b2w2")
+        target_compile_definitions(${target} PRIVATE FX5_GAME=1)
+    elseif(gts_family STREQUAL "dp")
+        target_compile_definitions(${target} PRIVATE FX_GAME=1)
+    elseif(gts_family STREQUAL "hgss")
+        target_compile_definitions(${target} PRIVATE FX_GAME=2)
+    endif()
+    target_compile_definitions(${target} PRIVATE WT_GAME_FAMILY=WT_FAMILY_GEN4)
+    target_compile_options(${target} PRIVATE -Wall -Wextra -Werror -pedantic -fsanitize=address,undefined)
+    target_link_libraries(${target} PRIVATE companion_save)
+    add_test(NAME ${target} COMMAND ${target})
+endforeach()
+
 # --- Screens (LUNE-872): state machine and renderer -------------------------
 # With the generated text tables (scripts/build/companion-text.py; the pinned font
 # downloads once into game/companion/font).

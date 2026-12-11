@@ -9,6 +9,7 @@
 #include "game/portrait.h"
 #include "game/party_icon.h"
 #include "platform/wifi_status.h"
+#include "save/gts.h"
 
 /* What the screens show and what they can ask for. The UI never touches the
  * save, the ROM or the network itself: a model owns them, publishes their
@@ -171,6 +172,7 @@ typedef struct CpUiModel {
      * be used (such as Companion_Text_SaveInGameFirst), or -1. */
     int loadMessage;
     uint8_t gameVersion, gameLanguage;
+    CpGtsStatus gtsStatus;
     /* The opened ROM's system font (CpGame_Font), to draw game-encoded names
      * as the game does; NULL draws them with the companion font. */
     const CpFont *font;

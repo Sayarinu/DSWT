@@ -74,15 +74,15 @@ typedef struct Held {
  * save_arrays.c) and pokeheartgold (src/save_arrays.c); HeartGold/SoulSilver
  * add the Pokéwalker's BoxPokemon (POKEWALKER + 4, all zeros when empty). */
 static const Held kHeldPlatinum[] = {
-    { 0x1654, 0 }, { 0x1740, 0 }, { 0x8080, 0x816C },
+    { 0x1654, 0 }, { 0x1740, 0 }, { CP_GTS_PT_SLOT, CP_GTS_PT_SLOT + CP_GTS_LISTED },
     { 0xC7F0, 0 }, { 0xC8DC, 0 }, { 0xC9C8, 0 }, { 0xCAB4, 0 }, { 0xCBA0, 0 }, { 0xCC8C, 0 }
 };
 static const Held kHeldDiamondPearl[] = {
-    { 0x141C, 0 }, { 0x1508, 0 }, { 0x73E8, 0x74D4 },
+    { 0x141C, 0 }, { 0x1508, 0 }, { CP_GTS_DP_SLOT, CP_GTS_DP_SLOT + CP_GTS_LISTED },
     { 0xBA28, 0 }, { 0xBB14, 0 }, { 0xBC00, 0 }, { 0xBCEC, 0 }, { 0xBDD8, 0 }, { 0xBEC4, 0 }
 };
 static const Held kHeldHeartGoldSoulSilver[] = {
-    { 0x15FC, 0 }, { 0x16E8, 0 }, { 0x6910, 0x69FC },
+    { 0x15FC, 0 }, { 0x16E8, 0 }, { CP_GTS_HGSS_SLOT, CP_GTS_HGSS_SLOT + CP_GTS_LISTED },
     { 0xB3C0, 0 }, { 0xB4AC, 0 }, { 0xB598, 0 }, { 0xB684, 0 }, { 0xB770, 0 }, { 0xB85C, 0 },
     { 0xE5E0, 0 }
 };

@@ -161,6 +161,38 @@ static void TestWifiMessages(void)
         }
 }
 
+static void TestLocalGtsStatus(void)
+{
+    static CpUiModel model;
+    CpUi ui = {0};
+    const int messages[] = { Companion_Text_GtsNoProfile, Companion_Text_GtsNoDeposit, Companion_Text_GtsDeposit };
+    const CpGtsStatus states[] = { CP_GTS_NO_PROFILE, CP_GTS_NO_DEPOSIT, CP_GTS_DEPOSIT };
+    char message[CP_RENDER_MESSAGE_MAX];
+    for (int language = 0; language < Companion_Language_Count; ++language) {
+        model.uiLanguage = language;
+        for (unsigned i = 0; i < sizeof(states) / sizeof(states[0]); ++i) {
+            model.gtsStatus = states[i];
+            ui.state = CP_UI_MENU;
+            ui.message = WonderTrade_Text_Choose;
+            CpRender_Draw(&ui, &model, &sTop, &sBottom);
+            CpRender_Message(&ui, &model, message, sizeof(message));
+            assert(strstr(message, Companion_Text[messages[i]][language]));
+            ui.state = CP_UI_PICKER;
+            ui.message = Companion_Text_GameCardParty;
+            for (unsigned v = 0; v < CP_VERSION_COUNT; ++v) {
+                if (!SupportedVersion(v)) continue;
+                model.gameVersion = v;
+                CpRender_Message(&ui, &model, message, sizeof(message));
+                assert(strstr(message, Companion_Text[messages[i]][language]));
+                if (CpRender_MessageLines(message, NULL) > WINDOW_H / 16) {
+                    fprintf(stderr, "card preview exceeds three lines: %s\n", message);
+                    assert(0);
+                }
+            }
+        }
+    }
+}
+
 int main(void)
 {
     static CpUiModel model;
@@ -168,6 +200,7 @@ int main(void)
     unsigned v, l, n;
     TestWrap();
     TestWifiMessages();
+    TestLocalGtsStatus();
     for (l = 0; l < sizeof(kLanguages); l++) {
         for (v = 0; v < CP_VERSION_COUNT; v++) {
             if (!SupportedVersion(v)) continue;
