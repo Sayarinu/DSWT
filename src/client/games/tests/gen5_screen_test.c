@@ -1,4 +1,5 @@
 #include "wonder_trade/gen5_screen.h"
+#include "wonder_trade/keyboard.h"
 #include "../src/wonder_trade/bw2/text.h"
 
 #include <assert.h>
@@ -40,10 +41,25 @@ int main(void)
     assert(WtGen5_TextLines(gWtText[WT_TEXT_PARTNER_OFFER]) + 4 <= WT_GEN5_MESSAGE_LINES);
     assert(WtGen5_TextLines(gWtText[WT_TEXT_CANNOT_RECEIVE_OFFER]) + 4 <= WT_GEN5_MESSAGE_LINES);
     assert(WtGen5_TextLines(gWtText[WT_TEXT_FRIEND_MODE]) + 4 <= WT_GEN5_MESSAGE_LINES);
-    for (unsigned i = 0; i < 16; ++i) {
-        const unsigned short *digit = gWtText[WT_TEXT_DIGIT_0 + i];
-        assert(digit[0] == (unsigned)"0123456789abcdef"[i] && !digit[1]);
+    CpKeyboard keyboard;
+    CpKeyboard_Reset(&keyboard, 10);
+    keyboard.hex = 1;
+    unsigned digits = 0;
+    for (int index = 0; index < CP_KEY_COUNT; ++index) {
+        CpKey key;
+        CpKeyboard_Key(&keyboard, index, &key);
+        assert(key.x + key.w <= WT_GEN5_SCREEN_COLUMNS);
+        assert(key.y + key.h <= WT_GEN5_SCREEN_ROWS);
+        int touched = CpKeyboard_Touch(&keyboard, key.x * 8 + key.w * 4, key.y * 8 + key.h * 4);
+        assert(touched == (CpKeyboard_Enabled(&keyboard, index) ? index : -1));
+        if (key.kind == CP_KEY_CHARACTER && touched == index) {
+            int digit = key.character <= '9' ? key.character - '0' : key.character - 'a' + 10;
+            assert(digit >= 0 && digit < 16);
+            digits |= 1u << digit;
+        }
     }
+    assert(digits == 0xffff);
+    assert(WtGen5_TextLines(gWtText[WT_TEXT_ENTER_CODE]) + 1 <= WT_GEN5_MESSAGE_LINES);
     /* A button holds one line of up to 23 characters. */
     for (unsigned i = 0; i < sizeof(labels) / sizeof(labels[0]); ++i) {
         int length = 0;

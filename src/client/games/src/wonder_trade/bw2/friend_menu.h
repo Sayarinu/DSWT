@@ -41,7 +41,7 @@ static void FriendCommand(WtApp *app, unsigned action)
     WtNetworkFriend command = {0};
     command.action = action;
     if (action != WT_FRIEND_INSPECT && action != WT_FRIEND_RECOVER) command.counter = app->roomCounter;
-    memcpy(command.code, action == WT_FRIEND_JOIN ? app->typedCode : app->room.code, sizeof(command.code));
+    memcpy(command.code, action == WT_FRIEND_JOIN ? (const u8 *)app->keyboard.text : app->room.code, sizeof(command.code));
     if (action == WT_FRIEND_CREATE || action == WT_FRIEND_JOIN) {
         u16 id;
         const u16 *name = RoomTrainer(app, &id);
@@ -71,8 +71,10 @@ static void FriendSelect(WtApp *app, int choice)
     switch (labels[choice]) {
     case WT_TEXT_CREATE_CODE: FriendCommand(app, WT_FRIEND_CREATE); break;
     case WT_TEXT_JOIN_CODE:
-        app->codeLength = 0;
-        Show(app, WT_APP_CODE_GROUP, WT_TEXT_ENTER_CODE);
+        CpKeyboard_Reset(&app->keyboard, WT_WIRE_FRIEND_CODE_SIZE);
+        app->keyboard.hex = 1;
+        app->keyboard.shown = 1;
+        Show(app, WT_APP_CODE_ENTRY, WT_TEXT_ENTER_CODE);
         break;
     case WT_TEXT_OFFER_FRIEND:
         if (Party(app)->count < 2) Show(app, WT_APP_MESSAGE, WT_TEXT_INELIGIBLE);
@@ -88,15 +90,6 @@ static void FriendSelect(WtApp *app, int choice)
     }
 }
 
-static void CodeDigit(WtApp *app, int choice)
-{
-    static const char digits[] = "0123456789abcdef";
-    if ((unsigned)choice >= 4 || app->codeLength >= sizeof(app->typedCode)) return;
-    app->typedCode[app->codeLength++] = (u8)digits[4 * app->codeGroup + (unsigned)choice];
-    if (app->codeLength == sizeof(app->typedCode)) Show(app, WT_APP_JOIN_CONFIRM, WT_TEXT_REVIEW_CODE);
-    else Show(app, WT_APP_CODE_GROUP, WT_TEXT_ENTER_CODE);
-}
-
 static u16 DisplayUnit(const u8 *source)
 {
     unsigned unit = source[0] | ((unsigned)source[1] << 8);
@@ -107,8 +100,8 @@ static u16 DisplayUnit(const u8 *source)
 static void DrawFriend(WtApp *app, int y)
 {
     u16 line[16];
-    const u8 *code = app->state == WT_APP_FRIEND ? app->room.code : app->typedCode;
-    unsigned length = app->state == WT_APP_FRIEND ? sizeof(app->room.code) : app->codeLength;
+    const u8 *code = app->state == WT_APP_FRIEND ? app->room.code : (const u8 *)app->keyboard.text;
+    unsigned length = app->state == WT_APP_FRIEND ? sizeof(app->room.code) : app->keyboard.length;
     if (app->state != WT_APP_FRIEND || code[0]) {
         for (unsigned i = 0; i < WT_WIRE_FRIEND_CODE_SIZE; ++i)
             line[i] = i < length ? code[i] : '_';
@@ -156,11 +149,6 @@ static int Actions(const WtApp *app, int labels[MAX_ACTIONS])
 {
     switch (app->state) {
     case WT_APP_FRIEND: return FriendActions(app, labels);
-    case WT_APP_CODE_GROUP: case WT_APP_CODE_DIGIT: {
-        int first = app->state == WT_APP_CODE_GROUP ? WT_TEXT_GROUP_0 : WT_TEXT_DIGIT_0 + app->codeGroup * 4;
-        for (int i = 0; i < 4; ++i) labels[i] = first + i;
-        return 4;
-    }
     case WT_APP_OPTIONS:
         labels[0] = WT_TEXT_INFO;
         labels[1] = WT_TEXT_CUSTOM_SETTINGS;
@@ -207,16 +195,11 @@ static int Actions(const WtApp *app, int labels[MAX_ACTIONS])
 
 static BOOL FriendBack(WtApp *app)
 {
-    if (app->state == WT_APP_CODE_DIGIT) {
-        Show(app, WT_APP_CODE_GROUP, WT_TEXT_ENTER_CODE);
+    if (app->state == WT_APP_JOIN_CONFIRM) {
+        Show(app, WT_APP_CODE_ENTRY, WT_TEXT_ENTER_CODE);
         return TRUE;
     }
-    if (app->state == WT_APP_JOIN_CONFIRM || (app->state == WT_APP_CODE_GROUP && app->codeLength)) {
-        --app->codeLength;
-        Show(app, WT_APP_CODE_GROUP, WT_TEXT_ENTER_CODE);
-        return TRUE;
-    }
-    if (app->state == WT_APP_CODE_GROUP || (app->state == WT_APP_CONFIRM && app->friendPicking)) {
+    if (app->state == WT_APP_CODE_ENTRY || (app->state == WT_APP_CONFIRM && app->friendPicking)) {
         ShowFriend(app);
         return TRUE;
     }
@@ -231,13 +214,6 @@ static BOOL FriendActivate(WtApp *app, int choice)
 {
     switch (app->state) {
     case WT_APP_FRIEND: FriendSelect(app, choice); break;
-    case WT_APP_CODE_GROUP:
-        if ((unsigned)choice < 4) {
-            app->codeGroup = (unsigned)choice;
-            Show(app, WT_APP_CODE_DIGIT, WT_TEXT_ENTER_CODE);
-        }
-        break;
-    case WT_APP_CODE_DIGIT: CodeDigit(app, choice); break;
     case WT_APP_JOIN_CONFIRM:
         if (choice == 0) FriendCommand(app, WT_FRIEND_JOIN);
         else FriendBack(app);

@@ -50,6 +50,7 @@ void GF_OVERLAY_Unload(s32 id);
 /* Input and sleep (arm9/key.h, arm9/touchpanel.h, arm9/ui.h). */
 u32 KEY_GetCont(void);
 u32 KEY_GetTrg(void);
+u32 TOUCHPANEL_GetPointTrg(u32 *x, u32 *y);
 u32 TOUCHPANEL_GetPointCont(u32 *x, u32 *y);
 void UI_SetKeepAwakeFlagsGlobal(u8 flags);
 void UI_ClearKeepAwakeFlagsGlobal(u8 flags);
@@ -132,6 +133,8 @@ u32 BMP_WIN_Delete(struct BmpWin *win);
 void BMP_WIN_TransferChars(struct BmpWin *win);
 void BMP_WIN_MakeScreen(struct BmpWin *win);
 struct Bmp *BMP_WIN_GetBmp(struct BmpWin *win);
+void BMP_WIN_ClearScreen(struct BmpWin *win);
+void BMP_FillRect(struct Bmp *bmp, u32 x, u32 y, u32 width, u16 height, u8 color);
 void BMP_Clear(struct Bmp *bmp, u8 value);
 /* The window frame: its characters and palette, and drawn around a window (0 transfers the screen at once). */
 void BMP_MENUWORK_LoadCharAndPltt(u32 layer, u32 tileOffset, u32 palette, u32 frameId, u16 heapId);

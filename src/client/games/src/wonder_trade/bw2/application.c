@@ -22,6 +22,7 @@
 #include "gfl/sound.h"
 #include "gfl/str.h"
 #include "gfl/tcb.h"
+#include "gfl/touchpanel.h"
 #include "nitro/gx.h"
 #include "pml/poke_party.h"
 #include "save/player_info.h"
@@ -36,6 +37,7 @@
 #include "wonder_trade/bw2/application.h"
 #include "wonder_trade/bw2/game_save.h"
 #include "wonder_trade/gen5_screen.h"
+#include "wonder_trade/keyboard.h"
 #include "wonder_trade/network.h"
 #include "wonder_trade/recovery.h"
 #include "text.h"
@@ -102,8 +104,7 @@ enum WtAppState {
     WT_APP_CUSTOM,
     WT_APP_OPTIONS,
     WT_APP_FRIEND,
-    WT_APP_CODE_GROUP,
-    WT_APP_CODE_DIGIT,
+    WT_APP_CODE_ENTRY,
     WT_APP_JOIN_CONFIRM,
     WT_APP_PICKER_FADE,
     WT_APP_PICKER,
@@ -125,17 +126,17 @@ enum WtAppState {
 struct WtApp {
     WonderTradeNetwork network;
     BOOL allowCustom, friendPicking, canReceivePreview;
-    unsigned roomAction, codeGroup, codeLength;
+    unsigned roomAction;
     uint64_t roomCounter;
     WtFriendView room;
-    u8 typedCode[WT_WIRE_FRIEND_CODE_SIZE];
+    CpKeyboard keyboard;
     WtGame game;
     /* The screen, from WT_SCREEN_HEAPID; font is NULL while it is closed. */
     Font *font;
     StrBuf *line;
     PrintQueue *queue;
     TCB *vblank;
-    BmpWin *titleWindow, *messageWindow;
+    BmpWin *titleWindow, *messageWindow, *keyboardWindow;
     AppTaskMenuRes *buttonRes;
     AppTaskMenu *buttons;
     int state, message, selectedSlot, fade;
@@ -232,9 +233,12 @@ static void Screen_Init(WtApp *app)
     GFL_BGSysSetBGEnabledB(GX_PLANEMASK_BG0 | GX_PLANEMASK_BG1, TRUE);
 }
 
+static void KeyboardClose(WtApp *app);
+
 static void Screen_Free(WtApp *app)
 {
     if (!app->font) return;
+    KeyboardClose(app);
     GX_SetMasterBrightness(-16);
     GXS_SetMasterBrightness(-16);
     if (app->buttons) AppTaskMenu_Free(app->buttons);
@@ -324,6 +328,19 @@ static u8 RoomLevel(WtApp *app, int slot)
 
 #include "friend_menu.h"
 
+#define KeyCreateWindow BmpWin_CreateDynamic
+#define KeyBitmap BmpWin_GetBitmap
+#define KeyFill GFL_BitmapFill
+#define KeyRect GFL_BitmapFillArea
+#define KeyWidth GFL_FontGetBlockWidth
+#define KeyLabel GFL_TextRendererDrawToBitmapEx
+#define KeyTouch GFL_HIDGetTouchPressedPoint
+#define KeyClearMap BmpWin_ClearScreen
+#define KeyFree BmpWin_Free
+#define KeyColor PRINT_COLOR
+#define KeyTransfer BmpWin_Transfer
+#define KeyFlushMap() GFL_BGSysQueueScrLoad(BG_BUTTONS)
+#include "code_keyboard.h"
 
 /* A button's text. */
 static StrBuf *Label(WtApp *app, int text)
@@ -342,6 +359,11 @@ static void Buttons(WtApp *app)
     int labels[MAX_ACTIONS], count, i;
     if (app->buttons) AppTaskMenu_Free(app->buttons);
     app->buttons = NULL;
+    if (app->state == WT_APP_CODE_ENTRY) {
+        KeyboardDraw(app);
+        return;
+    }
+    KeyboardClose(app);
     count = Actions(app, labels);
     if (count <= 0) return;
     for (i = 0; i < count; ++i) {
@@ -379,7 +401,7 @@ static void Draw(WtApp *app)
     BmpWin_Transfer(app->titleWindow);
     GFL_BitmapFill(BmpWin_GetBitmap(app->messageWindow), TEXT_BACKGROUND);
     y = Screen_Text(app, gWtText[app->message], 0, 0);
-    if (app->state == WT_APP_FRIEND || app->state == WT_APP_CODE_GROUP || app->state == WT_APP_CODE_DIGIT ||
+    if (app->state == WT_APP_FRIEND || app->state == WT_APP_CODE_ENTRY ||
         app->state == WT_APP_JOIN_CONFIRM) DrawFriend(app, y);
     if (app->state == WT_APP_RECEIVED && app->network.hasReceived) {
         Screen_Print(app, gWtText[WT_TEXT_RECEIVED], 32, 0, y);
@@ -552,6 +574,10 @@ static void Activate(WtApp *app, int choice)
 static void Input(WtApp *app)
 {
     u32 keys = GCTX_HIDGetPressedKeys();
+    if (app->state == WT_APP_CODE_ENTRY) {
+        KeyboardInput(app, keys);
+        return;
+    }
     if (app->buttons && AppTaskMenu_IsDecided(app->buttons)) {
         AppTaskMenu_Update(app->buttons);
         if (AppTaskMenu_IsFlashFinished(app->buttons)) Activate(app, AppTaskMenu_GetCursorPos(app->buttons));
