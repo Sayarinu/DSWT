@@ -116,7 +116,7 @@ int main(int argc, char **argv)
     demo.model.net = CP_UI_NET_RESPONSE;
     input.pressed = 0;
     CpUi_Frame(&ui, &demo.model, &input);
-    assert(ui.state == CP_UI_FRIEND);
+    assert(ui.state == CP_UI_FRIEND && ui.message == Companion_Text_FriendLobbyHelp);
     seen[ui.state] = 1;
     CpRender_Draw(&ui, &demo.model, &sTop, &sBottom);
     if (argc > 1) Dump(argv[1], dumps++, &ui);

@@ -38,19 +38,24 @@ PLACEHOLDER = re.compile(r'\{[a-z][a-z0-9_]*\}')
 
 
 def load_messages(paths):
-    messages, ids = [], set()
+    messages = {}
     for path in paths:
         document = json.loads(path.read_text(encoding='utf-8'))
         if not isinstance(document, dict) or not isinstance(document.get('messages'), list) or not document['messages']:
             raise ValueError(f'{path}: expected a nonempty messages list')
+        inherited = set(messages)
         for row in document['messages']:
             if not isinstance(row, dict) or not isinstance(row.get('id'), str) or not re.fullmatch(r'[A-Za-z][A-Za-z0-9_]*', row['id']):
                 raise ValueError(f'{path}: invalid string id')
             name = row['id']
-            if name in ids:
-                raise ValueError(f'{path}: duplicate string id {name}')
-            ids.add(name)
             placeholders = None
+            if row.get('override') is True:
+                if name not in inherited:
+                    raise ValueError(f'{path}: unknown or repeated override {name}')
+                inherited.remove(name)
+                placeholders = Counter(PLACEHOLDER.findall(messages[name][LANGUAGES[0]]))
+            elif name in messages:
+                raise ValueError(f'{path}: duplicate string id {name}')
             for language in LANGUAGES:
                 value = row.get(language)
                 if not isinstance(value, str) or not value.strip():
@@ -62,8 +67,8 @@ def load_messages(paths):
                 if '{' in remainder or '}' in remainder or (placeholders is not None and tokens != placeholders):
                     raise ValueError(f'{name}: placeholders differ or are malformed in {language}')
                 placeholders = tokens
-            messages.append(row)
-    return messages
+            messages[name] = row
+    return list(messages.values())
 
 
 def font_source(cache):
