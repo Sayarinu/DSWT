@@ -867,7 +867,9 @@ void CpRender_Draw(const CpUi *ui, const CpUiModel *model, CpScreen *top, CpScre
 {
     int tradeScreen = ui->state == CP_UI_MENU || ui->state == CP_UI_PINGING || ui->state == CP_UI_RECEIVED ||
         ui->state == CP_UI_FRIEND || ui->state == CP_UI_FRIEND_CODE || ui->friendPicking ||
-        (ui->state == CP_UI_SUMMARY && ui->summaryReturn == CP_UI_FRIEND);
+        ui->state == CP_UI_COLLECT_CONFIRM || ui->state == CP_UI_CANCEL_CONFIRM ||
+        (ui->state == CP_UI_MESSAGE && ui->messageReturn == CP_UI_MENU) ||
+        (ui->state == CP_UI_SUMMARY && (ui->summaryReturn == CP_UI_FRIEND || ui->summaryReturn == CP_UI_RECEIVED));
     top->theme = bottom->theme = tradeScreen ? model->tradeTheme : NULL;
     sLanguage = CpUi_Language(ui, model);
     DrawTop(ui, model, top);

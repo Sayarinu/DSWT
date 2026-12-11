@@ -29,6 +29,15 @@ static void Draw(void)
     ui.message = Companion_Text_AwaitingMatch;
     CpRender_Draw(&ui, &demo.model, &top, &bottom);
     assert(top.theme == &theme && bottom.theme == &theme);
+    ui.state = CP_UI_MESSAGE;
+    ui.message = WonderTrade_Text_Waiting;
+    ui.messageReturn = CP_UI_MENU;
+    CpRender_Draw(&ui, &demo.model, &top, &bottom);
+    assert(top.theme == &theme && bottom.theme == &theme);
+    ui.messageReturn = CP_UI_WIFI_LIST;
+    CpRender_Draw(&ui, &demo.model, &top, &bottom);
+    assert(!top.theme && !bottom.theme);
+    ui.state = CP_UI_MENU;
     demo.model.tradeTheme = NULL;
     CpRender_Draw(&ui, &demo.model, &top, &bottom);
     assert(!top.theme && !bottom.theme && HasFrame(CP_TILE_FRAME, CP_PAL_BACKDROP));
