@@ -22,10 +22,15 @@
 #include "wonder_trade/tls.h"
 
 struct WtGame { int unused; };
+static int sRoomTest, sRoomEncoded, sDropRoomReply, sRoomProcessing, sPreviewSlot = -1, sDepositSlot = -1;
+static WtWireRequest sRoomRequest;
+static unsigned char sDepositCode[WT_WIRE_FRIEND_CODE_SIZE];
 const WtGameConfig gWtGameConfig;
 
 static OSTick sTick;
 static OSThread sMainThread;
+static int sDeferWake;
+static OSThread *sDeferredThread;
 static int sSocketsOpened, sSocketsClosed, sTlsOpened, sTlsClosed, sExchanges, sKeepAliveRequests;
 static int sServerKeepsAlive = 1, sDropNextKeepAlive, sDropKeepAlives;
 static unsigned char *sTlsState;
@@ -41,7 +46,15 @@ void OS_CreateThread(OSThread *thread, void (*function)(void *), void *arg, void
     thread->function = function; thread->arg = arg;
     thread->stackBottom = (u32)stack; thread->stackTop = thread->stackBottom - size;
 }
-void OS_WakeupThreadDirect(OSThread *thread) { thread->function(thread->arg); thread->terminated = TRUE; }
+void OS_WakeupThreadDirect(OSThread *thread)
+{
+    if (sDeferWake) {
+        sDeferredThread = thread;
+        return;
+    }
+    thread->function(thread->arg);
+    thread->terminated = TRUE;
+}
 BOOL OS_IsThreadTerminated(OSThread *thread) { return thread->terminated; }
 void OS_JoinThread(OSThread *thread) { (void)thread; }
 u32 OS_GetThreadPriority(OSThread *thread) { (void)thread; return 16; }
@@ -84,7 +97,15 @@ int WtGame_WirelessActive(void) { return 0; }
 void WtGame_WirelessRelease(void) {}
 uint32_t WtGame_EnrollVariant(void) { return 0; }
 int WtGame_Inventory(void *game, enum WtInventoryStep step, WtJournalEntry *entry, unsigned slot)
-{ (void)game; (void)step; (void)entry; (void)slot; return 0; }
+{
+    (void)game;
+    if (sRoomTest) {
+        assert(step == WT_INVENTORY_PREPARE_REMOVE);
+        sPreviewSlot = slot;
+        entry->outgoing[0] = 0x5a;
+    }
+    return 0;
+}
 int WtGame_Checkpoint(WtGame *game) { (void)game; return 0; }
 int WtGame_CanLeave(WtGame *game, const WtJournalEntry *entry) { (void)game; (void)entry; return 1; }
 int WtGame_CanHold(void *game, const unsigned char pokemon[WT_POKEMON_SIZE]) { (void)game; (void)pokemon; return 1; }
@@ -126,13 +147,18 @@ int WtEngine_Open(WtEngine *engine, WtJournalIO journal, WtEngineIO io)
 { memset(engine, 0, sizeof(*engine)); (void)journal; engine->io = io; return 0; }
 void WtEngine_Close(WtEngine *engine) { (void)engine; }
 int WtEngine_Enroll(WtEngine *engine, uint32_t build) { (void)engine; (void)build; return 0; }
-int WtEngine_Deposit(WtEngine *engine, unsigned slot) { (void)engine; (void)slot; return 0; }
+int WtEngine_Deposit(WtEngine *engine, unsigned slot)
+{
+    sDepositSlot = slot;
+    memcpy(sDepositCode, engine->friendCode, sizeof(sDepositCode));
+    return 0;
+}
 int WtEngine_SetCustomPreference(WtEngine *engine, enum WtCustomPreference preference) { (void)engine; (void)preference; return 0; }
 /* Set to make the next trade action find a collected delivery the save
  * already holds, as Resume reports it: RECEIVED, held, nothing to send. */
 static int sHeldDelivery;
 
-/* Every trade action is one status check: one request and its reply. */
+/* A room visit reconciles the save before doing any room work. */
 int WtEngine_Request(WtEngine *engine, unsigned operation)
 {
     (void)operation;
@@ -142,7 +168,7 @@ int WtEngine_Request(WtEngine *engine, unsigned operation)
         return 1;
     }
     memset(engine->frame, 0, sizeof(engine->frame));
-    engine->frame[5] = WT_OP_STATUS;
+    engine->frame[5] = sRoomTest && !engine->synchronized ? WT_OP_RECONCILE : WT_OP_STATUS;
     engine->frameSize = 32;
     return 0;
 }
@@ -152,11 +178,30 @@ static int sUnknownSave;
 int WtEngine_Reply(WtEngine *engine, const unsigned char *body, size_t size)
 {
     (void)body; (void)size;
-    if (!sUnknownSave) return 0;
+    if (!sUnknownSave) {
+        if (sRoomTest) {
+            assert(engine->frame[5] == WT_OP_RECONCILE || engine->frame[5] == WT_OP_STATUS);
+            engine->synchronized = 1;
+        }
+        return 0;
+    }
     engine->blocked = 1;
     engine->unknownSave = 1;
     return -1;
 }
+int WtWire_Encode(const WtWireRequest *request, WtWireHash hash, unsigned char *bytes, size_t capacity, size_t *size)
+{
+    (void)hash;
+    assert(request->operation == WT_OP_FRIEND && capacity >= WT_WIRE_REQUEST_HEADER_SIZE);
+    sRoomRequest = *request;
+    ++sRoomEncoded;
+    *size = WT_WIRE_REQUEST_HEADER_SIZE;
+    memset(bytes, 0, *size);
+    bytes[WT_WIRE_REQUEST_OPERATION] = request->operation;
+    memcpy(bytes + WT_WIRE_REQUEST_ID, request->requestID, sizeof(request->requestID));
+    return 0;
+}
+
 int WtWire_CheckRequest(const unsigned char *frame, size_t size, WtWireHash hash) { (void)frame; (void)size; (void)hash; return 0; }
 int WtWire_Decode(const unsigned char *request, size_t requestSize, const unsigned char *packet, size_t packetSize,
     WtWireHash hash, WtWireReply *reply)
@@ -164,6 +209,16 @@ int WtWire_Decode(const unsigned char *request, size_t requestSize, const unsign
     (void)request; (void)requestSize; (void)packet; (void)packetSize; (void)hash;
     memset(reply, 0, sizeof(*reply));
     reply->result = WT_RESULT_OK;
+    reply->operation = request[WT_WIRE_REQUEST_OPERATION];
+    if (reply->operation == WT_OP_FRIEND) {
+        if (sRoomProcessing) {
+            --sRoomProcessing;
+            reply->result = WT_RESULT_PROCESSING;
+            return 0;
+        }
+        memcpy(reply->body.room.code, "123456789a", WT_WIRE_FRIEND_CODE_SIZE);
+        reply->nextCounter = 8;
+    }
     return 0;
 }
 
@@ -211,6 +266,10 @@ int WtHttp_ExchangeVisit(WtHttpExchange *exchange, WtHttpIO io, const char *auth
     ++sExchanges;
     if (keepAlive) ++sKeepAliveRequests;
     memset(exchange, 0, sizeof(*exchange));
+    if (sDropRoomReply && request && request[WT_WIRE_REQUEST_OPERATION] == WT_OP_FRIEND) {
+        sDropRoomReply = 0;
+        return -1;
+    }
     if (keepAlive && sDropNextKeepAlive) {
         sDropNextKeepAlive = 0;
         return -1;
@@ -343,6 +402,45 @@ static void TestUnknownSaveIsReported(WtGame *game)
     Disconnect(&network);
 }
 
+static void TestFriendRoom(WtGame *game)
+{
+    WonderTradeNetwork network;
+    WtNetworkFriend command = { .action = WT_FRIEND_CREATE, .counter = 7 };
+    sRoomTest = 1;
+    Connect(&network, game);
+    sDropRoomReply = 1;
+    sRoomProcessing = 1;
+    sDeferWake = 1;
+    assert(WonderTradeNetwork_Friend(&network, &command));
+    command.counter = 999;
+    command.action = WT_FRIEND_CANCEL;
+    sDeferWake = 0;
+    OS_WakeupThreadDirect(sDeferredThread);
+    Settle(&network, WT_NET_RESPONSE);
+    assert(sRoomEncoded == 1 && sExchanges == 4 && sDepositSlot == -1);
+    assert(sRoomRequest.body.room.action == WT_FRIEND_CREATE && sRoomRequest.counter == 7);
+    assert(network.reply.operation == WT_OP_FRIEND && network.reply.nextCounter == 8);
+    memcpy(command.code, network.reply.body.room.code, sizeof(command.code));
+    command.action = WT_FRIEND_OFFER;
+    command.counter = network.reply.nextCounter;
+    command.slot = 2;
+    command.level = 48;
+    assert(WonderTradeNetwork_Friend(&network, &command));
+    Settle(&network, WT_NET_RESPONSE);
+    assert(sPreviewSlot == 2 && sDepositSlot == -1 && sRoomRequest.counter == 8);
+    assert(sRoomRequest.body.room.pokemon[0] == 0x5a && sRoomRequest.body.room.level == 48);
+    assert(sRoomRequest.body.room.slot == 2 && !memcmp(sRoomRequest.body.room.code, "123456789a", sizeof(command.code)));
+    command.action = WT_NETWORK_CONFIRM_FRIEND;
+    memset(command.code, 0, sizeof(command.code));
+    assert(!WonderTradeNetwork_Friend(&network, &command));
+    memcpy(command.code, network.reply.body.room.code, sizeof(command.code));
+    assert(WonderTradeNetwork_Friend(&network, &command));
+    Settle(&network, WT_NET_RESPONSE);
+    assert(sDepositSlot == 2 && !memcmp(sDepositCode, "123456789a", sizeof(sDepositCode)));
+    Disconnect(&network);
+    sRoomTest = 0;
+}
+
 int main(void)
 {
     WtGame game;
@@ -352,5 +450,6 @@ int main(void)
     TestCloseOnlyServer(&game);
     TestHeldDeliveryIsReported(&game);
     TestUnknownSaveIsReported(&game);
+    TestFriendRoom(&game);
     return 0;
 }

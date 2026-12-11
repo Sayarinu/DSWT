@@ -59,6 +59,7 @@ typedef struct WonderTradeTransport {
     BOOL trading;
     int slot;
     unsigned action;
+    WtNetworkFriend roomCommand;
     BOOL completed, returned, rejected, waiting, superseded, needsEntropy, hasReceived, refused, held;
     unsigned char refusal; /* Why the server refused or returned the offer, if it said. */
     WtReceivedPokemon received;
@@ -289,7 +290,8 @@ static int WonderTradeNetwork_OneExchange(WonderTradeTransport *transport)
         result = WtWire_Decode(transport->request, transport->requestSize,
             transport->http.body, transport->http.bodySize, WtFlash_Hash, &transport->reply) == 0 ? 0 : -18;
         if (result == 0 && transport->trading) {
-            result = WtEngine_Reply(&transport->engine, transport->http.body, transport->http.bodySize);
+            if (transport->request[WT_WIRE_REQUEST_OPERATION] != WT_OP_FRIEND)
+                result = WtEngine_Reply(&transport->engine, transport->http.body, transport->http.bodySize);
             if (result >= 0) transport->visitSupported = transport->http.response.visitSupported;
         }
     } else {
@@ -316,6 +318,53 @@ static int WonderTradeNetwork_PrepareJournal(WonderTradeTransport *transport, Wt
     }
     WtJournal_Close(&transport->seed);
     return result;
+}
+
+static int WonderTradeNetwork_RoomCommand(WonderTradeTransport *transport)
+{
+    WtEngine *engine = &transport->engine;
+    const WtNetworkFriend *friend = &transport->roomCommand;
+    WtWireRequest command;
+    unsigned char frame[WT_WIRE_REQUEST_MAX];
+    size_t size;
+    int result;
+    memset(&command, 0, sizeof(command));
+    command.operation = WT_OP_FRIEND;
+    command.counter = friend->counter;
+    command.body.room.action = friend->action;
+    memcpy(command.body.room.code, friend->code, sizeof(command.body.room.code));
+    if (friend->action == WT_FRIEND_CREATE || friend->action == WT_FRIEND_JOIN) {
+        command.body.room.allowCustom = engine->depositAllowCustom;
+        memcpy(command.body.room.trainer, friend->trainer, sizeof(command.body.room.trainer));
+    }
+    if (friend->action == WT_FRIEND_OFFER) {
+        WtJournalEntry preview = {0};
+        if (WonderTradeNetwork_Inventory(transport, WT_INVENTORY_PREPARE_REMOVE, &preview, friend->slot) != 0)
+            return -32;
+        command.body.room.slot = friend->slot;
+        command.body.room.level = friend->level;
+        memcpy(command.body.room.pokemon, preview.outgoing, sizeof(command.body.room.pokemon));
+    }
+    if (WonderTradeNetwork_Random(transport, command.requestID, sizeof(command.requestID)) != 0) return -31;
+    memcpy(command.saveID, engine->entry.saveID, sizeof(command.saveID));
+    memcpy(command.credential, engine->entry.credential, sizeof(command.credential));
+    result = WtWire_Encode(&command, WtFlash_Hash, frame, sizeof(frame), &size);
+    mbedtls_platform_zeroize(&command, sizeof(command));
+    if (result != 0) return -18;
+    for (unsigned attempt = 0; !transport->cancel; ++attempt) {
+        memcpy(transport->request, frame, size);
+        transport->requestSize = size;
+        result = WonderTradeNetwork_OneExchange(transport);
+        if (result < 0 || transport->reply.result != WT_RESULT_PROCESSING) break;
+        if (attempt == WT_ENGINE_PROCESSING_RETRIES) {
+            result = -100 - WT_RESULT_PROCESSING;
+            break;
+        }
+        transport->phase = WT_TRANSPORT_SAVING;
+        for (unsigned tick = 0; tick < WT_ENGINE_PROCESSING_WAIT_MS / 50 && !transport->cancel; ++tick) OS_Sleep(50);
+    }
+    mbedtls_platform_zeroize(frame, sizeof(frame));
+    return transport->cancel ? -15 : result;
 }
 
 static int WonderTradeNetwork_RunTrade(WonderTradeTransport *transport)
@@ -362,7 +411,13 @@ static int WonderTradeNetwork_RunTrade(WonderTradeTransport *transport)
         /* A restored superseded copy stays fenced behind the other copy's history. */
         if (transport->superseded && engine->entry.phase == WT_JOURNAL_IDLE) { result = 0; break; }
         if (engine->entry.phase == WT_JOURNAL_IDLE && engine->synchronized) {
+            if (transport->roomCommand.action && transport->roomCommand.action != WT_NETWORK_CONFIRM_FRIEND) {
+                result = WonderTradeNetwork_RoomCommand(transport);
+                break;
+            }
             if (transport->slot < 0) { result = 0; break; }
+            if (transport->roomCommand.action)
+                memcpy(engine->friendCode, transport->roomCommand.code, sizeof(engine->friendCode));
             transport->phase = WT_TRANSPORT_SAVING;
             result = WtGame_Checkpoint(transport->game);
             transport->phase = WT_TRANSPORT_CONNECTING;
@@ -585,7 +640,7 @@ static void WonderTradeNetwork_StartWireless(WonderTradeNetwork *network)
     network->deadline = OS_GetTick() + OS_SecondsToTicks(30);
 }
 
-static BOOL WonderTradeNetwork_BeginRequest(WonderTradeNetwork *network, const unsigned char *frame, size_t size, BOOL trading, int slot, unsigned action)
+static BOOL WonderTradeNetwork_BeginRequest(WonderTradeNetwork *network, const unsigned char *frame, size_t size, BOOL trading, int slot, unsigned action, const WtNetworkFriend *friend)
 {
     WonderTradeTransport *transport;
     mbedtls_platform_zeroize(&network->reply, sizeof(network->reply));
@@ -614,6 +669,7 @@ static BOOL WonderTradeNetwork_BeginRequest(WonderTradeNetwork *network, const u
     transport->visitSupported = network->visitSupported;
     transport->slot = slot;
     transport->action = action;
+    if (friend) transport->roomCommand = *friend;
     if (trading) network->canLeave = FALSE;
     if (size) memcpy(transport->request, frame, size);
     network->error = 0;
@@ -636,12 +692,12 @@ void WonderTradeNetwork_Start(WonderTradeNetwork *network, WtGame *game)
      * same request again on a new connection in close mode. */
     network->visitSupported = TRUE;
     network->canLeave = WtRecovery_CanWrite();
-    WonderTradeNetwork_BeginRequest(network, NULL, 0, TRUE, -1, WT_NETWORK_READ_CUSTOM);
+    WonderTradeNetwork_BeginRequest(network, NULL, 0, TRUE, -1, WT_NETWORK_READ_CUSTOM, NULL);
 }
 
 void WonderTradeNetwork_Ping(WonderTradeNetwork *network)
 {
-    WonderTradeNetwork_BeginRequest(network, NULL, 0, FALSE, -1, 0);
+    WonderTradeNetwork_BeginRequest(network, NULL, 0, FALSE, -1, 0, NULL);
 }
 
 BOOL WonderTradeNetwork_Exchange(WonderTradeNetwork *network, const unsigned char *frame, size_t size)
@@ -650,23 +706,37 @@ BOOL WonderTradeNetwork_Exchange(WonderTradeNetwork *network, const unsigned cha
         mbedtls_platform_zeroize(&network->reply, sizeof(network->reply));
         return FALSE;
     }
-    return WonderTradeNetwork_BeginRequest(network, frame, size, FALSE, -1, 0);
+    return WonderTradeNetwork_BeginRequest(network, frame, size, FALSE, -1, 0, NULL);
 }
 
 BOOL WonderTradeNetwork_Trade(WonderTradeNetwork *network, int slot)
 {
-    return WonderTradeNetwork_BeginRequest(network, NULL, 0, TRUE, slot, 0);
+    return WonderTradeNetwork_BeginRequest(network, NULL, 0, TRUE, slot, 0, NULL);
+}
+
+BOOL WonderTradeNetwork_Friend(WonderTradeNetwork *network, const WtNetworkFriend *friend)
+{
+    if (!friend || friend->action < WT_FRIEND_CREATE || friend->action > WT_NETWORK_CONFIRM_FRIEND) return FALSE;
+    if (friend->action == WT_NETWORK_CONFIRM_FRIEND) {
+        if (friend->slot >= 6) return FALSE;
+        for (unsigned i = 0; i < sizeof(friend->code); ++i) {
+            unsigned c = friend->code[i];
+            if (!(c >= '0' && c <= '9') && !(c >= 'a' && c <= 'f')) return FALSE;
+        }
+    }
+    return WonderTradeNetwork_BeginRequest(network, NULL, 0, TRUE,
+        friend->action == WT_NETWORK_CONFIRM_FRIEND ? friend->slot : -1, 0, friend);
 }
 
 BOOL WonderTradeNetwork_SetCustom(WonderTradeNetwork *network, BOOL allow)
 {
     return WonderTradeNetwork_BeginRequest(network, NULL, 0, TRUE, -1,
-        allow ? WT_NETWORK_CUSTOM_ON : WT_NETWORK_CUSTOM_OFF);
+        allow ? WT_NETWORK_CUSTOM_ON : WT_NETWORK_CUSTOM_OFF, NULL);
 }
 
 BOOL WonderTradeNetwork_Collect(WonderTradeNetwork *network, BOOL cancel)
 {
-    return WonderTradeNetwork_BeginRequest(network, NULL, 0, TRUE, -1, cancel ? WT_OP_CANCEL : WT_OP_COLLECT);
+    return WonderTradeNetwork_BeginRequest(network, NULL, 0, TRUE, -1, cancel ? WT_OP_CANCEL : WT_OP_COLLECT, NULL);
 }
 
 void WonderTradeNetwork_Close(WonderTradeNetwork *network)

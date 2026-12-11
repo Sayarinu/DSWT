@@ -75,6 +75,16 @@ BOOL WonderTradeNetwork_Exchange(WonderTradeNetwork *network, const unsigned cha
 BOOL WonderTradeNetwork_Trade(WonderTradeNetwork *, int slot);
 BOOL WonderTradeNetwork_Collect(WonderTradeNetwork *, BOOL cancel);
 BOOL WonderTradeNetwork_SetCustom(WonderTradeNetwork *, BOOL allow);
+/* Room commands share the save reconciliation worker. Confirmation binds
+ * the existing journaled deposit to the reviewed room. */
+typedef struct WtNetworkFriend {
+    unsigned action;
+    uint64_t counter;
+    unsigned char code[WT_WIRE_FRIEND_CODE_SIZE], trainer[WT_WIRE_FRIEND_TRAINER_SIZE];
+    unsigned char slot, level;
+} WtNetworkFriend;
+enum { WT_NETWORK_CONFIRM_FRIEND = WT_FRIEND_RECOVER + 1 };
+BOOL WonderTradeNetwork_Friend(WonderTradeNetwork *, const WtNetworkFriend *);
 void WonderTradeNetwork_Close(WonderTradeNetwork *network);
 
 #endif
