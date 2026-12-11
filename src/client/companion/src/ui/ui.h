@@ -81,6 +81,7 @@ typedef struct CpUiInput {
 #define CP_GRID_WIDTH 112
 #define CP_GAME_NAV_Y 64
 #define CP_GAME_ACTION_Y 120
+#define CP_GAME_PAL_PAD_Y 160
 #define CP_SUMMARY_NAV_Y 160
 int CpUi_SourceRows(const CpUiModel *);
 int CpUi_SourceLabel(const CpUiModel *, int index);
@@ -111,7 +112,7 @@ typedef struct CpUi {
     /* Where MESSAGE's Back goes. */
     CpUiState messageReturn;
     /* BOOT is checking a chosen save rather than looking for saves. */
-    int loading;
+    enum { CP_UI_LOAD_NONE, CP_UI_LOAD_TRADE, CP_UI_LOAD_PAL_PAD } loading;
     int touchBlocked;
     /* model->canLeave when last drawn. */
     int shownCanLeave;
@@ -135,6 +136,7 @@ typedef struct CpUi {
     CpKeyboard keyboard;
 } CpUi;
 
+int CpUi_HasPalPad(const CpUi *, const CpUiModel *);
 int CpUi_SummaryHasMoves(const CpUi *, const CpUiModel *);
 
 /* Start at BOOT and ask the model for its saves. */

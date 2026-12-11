@@ -18,7 +18,7 @@
 #include "wonder_trade/pokemon_codec.h"
 #include "wonder_trade/recovery.h"
 
-enum { JOB_NONE, JOB_SCAN, JOB_LOAD, JOB_VISIT };
+enum { JOB_NONE, JOB_SCAN, JOB_LOAD, JOB_VISIT, JOB_PAL_PAD };
 
 /* Offsets in a canonical (decrypted, unshuffled) Generation IV Pokémon. */
 enum {
@@ -956,6 +956,7 @@ static void Unload(void *context)
     memset(&model->room, 0, sizeof(model->room));
     memset(&app->roomSession, 0, sizeof(app->roomSession));
     app->loaded = app->needsProvision = app->backedUp = app->leaveProven = 0;
+    model->palPadCode = 0;
     model->partyCount = 0;
     memset(model->party, 0, sizeof(model->party));
     model->loadMessage = -1;
@@ -980,6 +981,35 @@ static void Load(void *context, unsigned index)
     if (model->saves[index].status != CP_UI_SAVE_READY) { model->loadMessage = Companion_Text_SaveUnsupported; return; }
     model->busy = 1;
     if (Start(app, JOB_LOAD, LoadJob, NULL) != 0) model->busy = 0;
+}
+
+static int ReadPalPadJob(void *arg)
+{
+    CpApp *app = arg;
+    const CpAppPlatform *platform = app->platform;
+    const CpAppSave *save = &app->saves[app->index];
+    CpRomInfo rom = save->info;
+    if (rom.family != CP_FAMILY_PLATINUM) return -1;
+    if (app->model.saves[app->index].gameCard) {
+        if (platform->gameCard(platform->arg, &rom, &app->platformFile) != CP_OK
+            || rom.buildCode != save->info.buildCode) return -1;
+    } else {
+        if (!platform->openSaveReadOnly || platform->openSaveReadOnly(platform->arg, save->path, &app->platformFile) != 0) return -1;
+        app->saveOpen = 1;
+    }
+    uint32_t magic = rom.language == CP_LANGUAGE_KOREAN ? CP_SAVE_MAGIC_KOREAN : CP_SAVE_MAGIC_INTERNATIONAL;
+    return CpSaveImage_Load(&gCpAppImage, &app->file, magic) == CP_SAVE_OK ? 0 : -1;
+}
+
+static void ReadPalPad(void *context, unsigned index)
+{
+    CpApp *app = context;
+    if (app->job) return;
+    Unload(app);
+    app->model.loadMessage = Companion_Text_SaveError;
+    if (index >= app->model.saveCount || app->model.saves[index].status != CP_UI_SAVE_READY) return;
+    app->index = index;
+    app->model.busy = Start(app, JOB_PAL_PAD, ReadPalPadJob, NULL) == 0;
 }
 
 /* ---- Wi-Fi ------------------------------------------------------------------ */
@@ -1353,6 +1383,14 @@ static void Finish(CpApp *app, int job, int result)
         model->canLeave = 1;
         model->net = CP_UI_NET_CLOSED;
         break;
+    case JOB_PAL_PAD:
+        model->busy = 0;
+        if (result == 0) {
+            model->palPadCode = CpSaveImage_PalPadCode(&gCpAppImage);
+            model->loadMessage = model->palPadCode ? Companion_Text_YourPalPadCode : Companion_Text_NoPalPadCode;
+        }
+        CloseFiles(app);
+        break;
     case JOB_VISIT:
         if (model->saves[app->index].writableCard && app->platformFile.sync(app->platformFile.arg) != 0) {
             app->visitCanLeave = 0;
@@ -1496,6 +1534,7 @@ void CpApp_Init(CpApp *app, const CpAppPlatform *platform, CompanionLanguage uiL
     app->model.customPreference = ReadCustom(app);
     app->model.storeCustom = StoreCustom;
     app->model.friendTrade = FriendTrade;
+    app->model.readPalPad = ReadPalPad;
     app->model.loadMessage = -1;
     app->model.canLeave = 1;
     app->model.tradePhase = WT_JOURNAL_IDLE;

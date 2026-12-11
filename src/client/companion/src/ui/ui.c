@@ -597,6 +597,8 @@ static void Back(CpUi *ui, CpUiModel *model)
         } else if (ui->state == CP_UI_MESSAGE && ui->messageReturn == CP_UI_SAVE_PICKER) {
             model->ops->unload(model->context);
             ShowSaves(ui, model);
+        } else if (ui->state == CP_UI_MESSAGE && ui->messageReturn == CP_UI_GAME_LIST) {
+            Show(ui, CP_UI_GAME_LIST, Companion_Text_SavePickerHint);
         } else if (ui->state == CP_UI_MESSAGE && ui->messageReturn == CP_UI_PICKER) {
             Show(ui, CP_UI_PICKER, ui->friendPicking ? Companion_Text_OfferFriend : WonderTrade_Text_Choose);
         } else if (!model->needsEntropy) {
@@ -853,6 +855,13 @@ static void SourceInput(CpUi *ui, CpUiModel *model, const CpUiInput *input)
     }
 }
 
+int CpUi_HasPalPad(const CpUi *ui, const CpUiModel *model)
+{
+    if (!model->readPalPad || (unsigned)ui->listCursor >= model->saveCount) return 0;
+    const CpUiSave *save = &model->saves[ui->listCursor];
+    return save->status == CP_UI_SAVE_READY && save->version == CP_VERSION_PLATINUM;
+}
+
 static void GameListInput(CpUi *ui, CpUiModel *model, const CpUiInput *input)
 {
     int count = (int)model->saveCount;
@@ -865,6 +874,8 @@ static void GameListInput(CpUi *ui, CpUiModel *model, const CpUiInput *input)
             keys = col ? CP_UI_KEY_DOWN : CP_UI_KEY_UP;
         else if (input->touchY >= CP_GAME_ACTION_Y && input->touchY < CP_GAME_ACTION_Y + CP_SOURCE_HEIGHT)
             keys = col ? CP_UI_KEY_B : CP_UI_KEY_A;
+        else if (col == 0 && input->touchY >= CP_GAME_PAL_PAD_Y && input->touchY < CP_GAME_PAL_PAD_Y + 24)
+            keys = CP_UI_KEY_Y;
     }
     if (!count || (keys & (CP_UI_KEY_B | CP_UI_KEY_X))) {
         ShowSaves(ui, model);
@@ -875,9 +886,14 @@ static void GameListInput(CpUi *ui, CpUiModel *model, const CpUiInput *input)
         ui->listTop = count > CP_SOURCE_ROWS ? count - CP_SOURCE_ROWS : 0;
         ui->dirty = 1;
     }
-    if (keys & CP_UI_KEY_A) {
+    if ((keys & CP_UI_KEY_Y) && CpUi_HasPalPad(ui, model)) {
         ui->sounds++;
-        ui->loading = 1;
+        ui->loading = CP_UI_LOAD_PAL_PAD;
+        model->readPalPad(model->context, (unsigned)ui->listCursor);
+        Show(ui, CP_UI_BOOT, WonderTrade_Text_CheckingSave);
+    } else if (keys & CP_UI_KEY_A) {
+        ui->sounds++;
+        ui->loading = CP_UI_LOAD_TRADE;
         model->ops->load(model->context, (unsigned)ui->listCursor);
         Show(ui, CP_UI_BOOT, WonderTrade_Text_CheckingSave);
     } else if (keys & (CP_UI_KEY_UP | CP_UI_KEY_DOWN)) {
@@ -1039,6 +1055,9 @@ void CpUi_Frame(CpUi *ui, CpUiModel *model, const CpUiInput *input)
         if (!ui->loading) {
             if (model->needsLanguage) Show(ui, CP_UI_LANGUAGE, Companion_Text_Language);
             else FirstSettings(ui, model);
+        } else if (ui->loading == CP_UI_LOAD_PAL_PAD) {
+            ui->loading = 0;
+            ShowMessage(ui, model->loadMessage, CP_UI_GAME_LIST);
         } else {
             ui->loading = 0;
             if (model->loadMessage >= 0) ShowMessage(ui, model->loadMessage, CP_UI_SAVE_PICKER);

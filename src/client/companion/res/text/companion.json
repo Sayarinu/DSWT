@@ -23,6 +23,36 @@
       "ko_KR": "리포트를 찾을 수 없습니다"
     },
     {
+      "id": "Companion_Text_PalPad",
+      "en_US": "Pal Pad",
+      "fr_FR": "Registre Ami",
+      "de_DE": "Adressbuch",
+      "it_IT": "Blocco Amici",
+      "es_ES": "Bloc amigos",
+      "ja_JP": "ともだちてちょう",
+      "ko_KR": "친구수첩"
+    },
+    {
+      "id": "Companion_Text_YourPalPadCode",
+      "en_US": "Your Pal Pad friend code\n{code}\nUse it in Platinum’s Wi-Fi Club.",
+      "fr_FR": "Ton code ami\n{code}\nPour le Club Wi-Fi de Platine.",
+      "de_DE": "Dein Freundescode\n{code}\nFür den Wi-Fi-Klub in Platin.",
+      "it_IT": "Il tuo codice amico\n{code}\nPer il Wi-Fi Club di Platino.",
+      "es_ES": "Tu código de amigo\n{code}\nPara el Club Wi-Fi de Platino.",
+      "ja_JP": "ともだちコード\n{code}\nプラチナの Wi-Fiクラブで つかいます。",
+      "ko_KR": "친구코드\n{code}\n플라티나의 Wi-Fi 클럽에서 사용하세요."
+    },
+    {
+      "id": "Companion_Text_NoPalPadCode",
+      "en_US": "This save has no usable Pal Pad friend code.",
+      "fr_FR": "Cette sauvegarde ne contient aucun code ami utilisable.",
+      "de_DE": "Dieser Spielstand enthält keinen gültigen Freundescode.",
+      "it_IT": "Questo salvataggio non ha un codice amico valido.",
+      "es_ES": "Esta partida no tiene un código de amigo válido.",
+      "ja_JP": "このセーブデータには つかえる ともだちコードが ありません。",
+      "ko_KR": "이 저장 데이터에는 사용할 수 있는 친구코드가 없습니다."
+    },
+    {
       "id": "Companion_Text_SavePickerHint",
       "en_US": "Use the D-pad to choose.\nPress A to confirm.",
       "fr_FR": "Choisissez avec la manette +.\nAppuyez sur A pour confirmer.",

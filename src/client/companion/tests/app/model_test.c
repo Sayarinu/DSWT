@@ -145,17 +145,27 @@ static int SaveSize(void *arg, uint32_t *size)
     return 0;
 }
 
-static int OpenSave(void *arg, const char *path, CpPlatformFile *out)
+static int OpenSaveMode(void *arg, const char *path, int writable, CpPlatformFile *out)
 {
     (void)arg;
     assert(fake.saveFd < 0);
-    fake.saveFd = open(path, O_RDWR);
+    fake.saveFd = open(path, writable ? O_RDWR : O_RDONLY);
     if (fake.saveFd < 0) return -1;
     out->arg = &fake;
     out->readAt = SaveRead; out->writeAt = SaveWrite; out->sync = SaveSync; out->size = SaveSize;
     out->readDurable = SaveDurable;
     memset(fake.cached, 0, sizeof(fake.cached));
     return 0;
+}
+
+static int OpenSave(void *arg, const char *path, CpPlatformFile *out)
+{
+    return OpenSaveMode(arg, path, 1, out);
+}
+
+static int OpenSaveReadOnly(void *arg, const char *path, CpPlatformFile *out)
+{
+    return OpenSaveMode(arg, path, 0, out);
 }
 
 static void CloseSave(void *arg)
@@ -625,6 +635,7 @@ static void Setup(void)
     platform.arg = &fake;
     platform.root = fake.root;
     platform.list = List;
+    platform.openSaveReadOnly = OpenSaveReadOnly;
     platform.openSave = OpenSave; platform.closeSave = CloseSave;
     platform.openRom = OpenRom; platform.closeRom = CloseRom;
     platform.start = Start; platform.finished = Finished; platform.cancel = Cancel;
@@ -1082,7 +1093,19 @@ static void ScreensDriveTheModel(void)
     assert(ui.state == CP_UI_GAME_LIST);
     input.pressed = CP_UI_KEY_DOWN;
     for (int step = 0; step < target; ++step) CpUi_Frame(&ui, model, &input);
-    assert(ui.listCursor == target);
+    assert(ui.listCursor == target && CpUi_HasPalPad(&ui, model));
+    static unsigned char beforeRead[CP_SAVE_FILE_SIZE], afterRead[CP_SAVE_FILE_SIZE];
+    ReadFile("roms/nds/pt/Second.sav", beforeRead, sizeof(beforeRead));
+    input.pressed = CP_UI_KEY_Y; CpUi_Frame(&ui, model, &input);
+    assert(ui.state == CP_UI_BOOT && model->busy);
+    input.pressed = 0; CpUi_Frame(&ui, model, &input);
+    assert(ui.state == CP_UI_MESSAGE && ui.message == Companion_Text_NoPalPadCode);
+    assert(!app.loaded && model->net == CP_UI_NET_CLOSED && fake.saveFd < 0);
+    ReadFile("roms/nds/pt/Second.sav", afterRead, sizeof(afterRead));
+    assert(!memcmp(beforeRead, afterRead, sizeof(beforeRead)));
+    input.pressed = CP_UI_KEY_B; CpUi_Frame(&ui, model, &input);
+    assert(ui.state == CP_UI_GAME_LIST && ui.listCursor == target);
+    puts("PASS Pal Pad: offline from game picker, read-only save access, back to same game");
     input.pressed = CP_UI_KEY_A; CpUi_Frame(&ui, model, &input); input.pressed = 0;
     for (frame = 0; frame < 4; ++frame) CpUi_Frame(&ui, model, &input);
     for (frame = 0; frame < 8; ++frame) CpUi_Frame(&ui, model, &input);

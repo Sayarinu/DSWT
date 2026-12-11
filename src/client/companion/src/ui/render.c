@@ -193,6 +193,14 @@ void CpRender_Message(const CpUi *ui, const CpUiModel *model, char *out, size_t 
         CpText_Replace(out, size, T(ui->message), "{code}", ui->state == CP_UI_FRIEND_CODE ? ui->keyboard.text : code);
         return;
     }
+    if (ui->message == Companion_Text_YourPalPadCode) {
+        char code[15];
+        uint64_t number = model->palPadCode;
+        snprintf(code, sizeof(code), "%04u-%04u-%04u", (unsigned)(number / 100000000 % 10000),
+            (unsigned)(number / 10000 % 10000), (unsigned)(number % 10000));
+        CpText_Replace(out, size, T(ui->message), "{code}", code);
+        return;
+    }
     stem[0] = 0;
     if (ui->listCursor >= 0 && ui->listCursor < (int)model->saveCount)
         SaveStem(stem, sizeof(stem), model->saves[ui->listCursor].name);
@@ -755,6 +763,8 @@ static void DrawSources(const CpUi *ui, const CpUiModel *model, CpScreen *bottom
         DrawButton(bottom, CP_GRID_LEFT, CP_GAME_NAV_Y, CP_GRID_WIDTH, CP_SOURCE_HEIGHT, T(Companion_Text_PreviousGame), CP_PAL_BUTTON);
         DrawButton(bottom, CP_GRID_LEFT + CP_GRID_STEP, CP_GAME_NAV_Y, CP_GRID_WIDTH, CP_SOURCE_HEIGHT, T(Companion_Text_NextGame), CP_PAL_BUTTON);
         ActionButton(bottom, CP_GRID_LEFT, CP_GAME_ACTION_Y, CP_GRID_WIDTH, CP_SOURCE_HEIGHT, "A", T(WonderTrade_Text_ConfirmAction), CP_PAL_BUTTON);
+        if (CpUi_HasPalPad(ui, model))
+            ActionButton(bottom, CP_GRID_LEFT, CP_GAME_PAL_PAD_Y, CP_GRID_WIDTH, 24, "Y", T(Companion_Text_PalPad), CP_PAL_BUTTON);
         ActionButton(bottom, CP_GRID_LEFT + CP_GRID_STEP, CP_GAME_ACTION_Y, CP_GRID_WIDTH, CP_SOURCE_HEIGHT, "B", T(WonderTrade_Text_Back), CP_PAL_BUTTON);
         return;
     }

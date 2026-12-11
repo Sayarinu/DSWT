@@ -160,6 +160,8 @@ typedef struct CpUiModel {
     unsigned char customPreference;
     void (*friendTrade)(void *, unsigned action, const unsigned char *code, int slot);
     WtFriendView room;
+    void (*readPalPad)(void *, unsigned index);
+    uint64_t palPadCode;
     int (*storeCustom)(void *, int allow);
     /* A scan or load is running. */
     int busy;
