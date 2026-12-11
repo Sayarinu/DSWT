@@ -1,5 +1,6 @@
 #include "game/trade_theme.h"
 
+#include <stdlib.h>
 #include <string.h>
 #include "game/nitrofs.h"
 
@@ -39,17 +40,21 @@ static int Unpack10(const uint8_t *src, unsigned size, uint8_t *dst, unsigned li
 
 enum { RESOURCE_MAX = CP_THEME_MAX_TILES * 32 + 128 };
 
+typedef struct ThemeScratch {
+    uint8_t data[RESOURCE_MAX], packed[RESOURCE_MAX];
+} ThemeScratch;
+
 static int Member(const CpNarc *arc, unsigned index, const char *magic, const char *block,
-                  uint8_t data[RESOURCE_MAX], unsigned *blockEnd)
+                  ThemeScratch *scratch, unsigned *blockEnd)
 {
     CpRomFile member;
-    uint8_t header[4];
+    uint8_t header[4], *data = scratch->data;
     if (CpNarc_Member(arc, index, &member) || CpRomFile_Read(&member, 0, header, 4)) return CP_ERR_IO;
     unsigned size = member.size;
     if (header[0] == 0x10) {
-        uint8_t packed[RESOURCE_MAX];
+        uint8_t *packed = scratch->packed;
         size = CpLe32(header) >> 8;
-        if (size > RESOURCE_MAX || member.size > sizeof(packed) ||
+        if (size > RESOURCE_MAX || member.size > RESOURCE_MAX ||
             CpRomFile_Read(&member, 0, packed, member.size) || Unpack10(packed, member.size, data, size))
             return CP_ERR_FORMAT;
     } else if (size > RESOURCE_MAX || CpRomFile_Read(&member, 0, data, size)) return CP_ERR_IO;
@@ -61,11 +66,11 @@ static int Member(const CpNarc *arc, unsigned index, const char *magic, const ch
     return CP_OK;
 }
 
-static int Tiles(const CpNarc *arc, unsigned index, uint8_t *out, unsigned capacity, unsigned *count)
+static int Tiles(ThemeScratch *scratch, const CpNarc *arc, unsigned index, uint8_t *out, unsigned capacity, unsigned *count)
 {
-    uint8_t data[RESOURCE_MAX];
+    const uint8_t *data = scratch->data;
     unsigned end;
-    if (Member(arc, index, "RGCN", "RAHC", data, &end) || end < 48 ||
+    if (Member(arc, index, "RGCN", "RAHC", scratch, &end) || end < 48 ||
         CpLe32(data + 28) != 3 || CpLe32(data + 44) != 24) return CP_ERR_FORMAT;
     unsigned bytes = CpLe32(data + 40);
     if (!bytes || bytes % 32 || bytes > end - 48) return CP_ERR_FORMAT;
@@ -75,22 +80,22 @@ static int Tiles(const CpNarc *arc, unsigned index, uint8_t *out, unsigned capac
     return CP_OK;
 }
 
-static int Palette(const CpNarc *arc, unsigned index, uint16_t palette[16])
+static int Palette(ThemeScratch *scratch, const CpNarc *arc, unsigned index, uint16_t palette[16])
 {
-    uint8_t data[RESOURCE_MAX];
+    const uint8_t *data = scratch->data;
     unsigned end;
-    if (Member(arc, index, "RLCN", "TTLP", data, &end) || end < 72 ||
+    if (Member(arc, index, "RLCN", "TTLP", scratch, &end) || end < 72 ||
         CpLe32(data + 24) != 3 || CpLe32(data + 36) != 16 ||
         CpLe32(data + 32) < 32 || CpLe32(data + 32) > end - 40) return CP_ERR_FORMAT;
     for (unsigned i = 0; i < 16; ++i) palette[i] = CpLe16(data + 40 + i * 2);
     return CP_OK;
 }
 
-static int Backdrop(const CpNarc *arc, unsigned index, unsigned tiles, uint16_t *map)
+static int Backdrop(ThemeScratch *scratch, const CpNarc *arc, unsigned index, unsigned tiles, uint16_t *map)
 {
-    uint8_t data[RESOURCE_MAX];
+    const uint8_t *data = scratch->data;
     unsigned end;
-    if (Member(arc, index, "RCSN", "NRCS", data, &end) || end < 36 ||
+    if (Member(arc, index, "RCSN", "NRCS", scratch, &end) || end < 36 ||
         CpLe16(data + 24) != 256 || CpLe16(data + 26) < 192 ||
         CpLe32(data + 32) < CP_THEME_MAP_SIZE * 2 || CpLe32(data + 32) > end - 36) return CP_ERR_FORMAT;
     for (unsigned i = 0; i < CP_THEME_MAP_SIZE; ++i) {
@@ -108,12 +113,17 @@ int CpTradeTheme_Load(const CpReader *reader, CpFamily family, CpTradeTheme *out
     out->tileCount = 0;
     if ((unsigned)family >= sizeof(files) / sizeof(*files) || !files[family].window) return CP_ERR_UNSUPPORTED;
     const ThemeFiles *art = &files[family];
-    if (CpNarc_OpenPath(reader, art->background, &background) || CpNarc_OpenPath(reader, art->window, &window) ||
-        Tiles(&background, art->tiles, out->tiles, sizeof(out->tiles), &tiles) ||
-        Backdrop(&background, art->map, tiles, out->backdrop) ||
-        Palette(&background, art->colors, out->backdropPalette) ||
-        Tiles(&window, art->frame, out->frame, sizeof(out->frame), &frameTiles) || frameTiles != 9 ||
-        Palette(&window, art->frameColors, out->framePalette)) return CP_ERR_FORMAT;
+    if (CpNarc_OpenPath(reader, art->background, &background) || CpNarc_OpenPath(reader, art->window, &window))
+        return CP_ERR_FORMAT;
+    ThemeScratch *scratch = malloc(sizeof(*scratch));
+    if (!scratch) return CP_ERR_IO;
+    int failed = Tiles(scratch, &background, art->tiles, out->tiles, sizeof(out->tiles), &tiles) ||
+        Backdrop(scratch, &background, art->map, tiles, out->backdrop) ||
+        Palette(scratch, &background, art->colors, out->backdropPalette) ||
+        Tiles(scratch, &window, art->frame, out->frame, sizeof(out->frame), &frameTiles) || frameTiles != 9 ||
+        Palette(scratch, &window, art->frameColors, out->framePalette);
+    free(scratch);
+    if (failed) return CP_ERR_FORMAT;
     out->tileCount = tiles;
     return CP_OK;
 }
