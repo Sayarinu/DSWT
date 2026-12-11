@@ -35,7 +35,7 @@ ARM7ELF := $(BUILDDIR)/arm7.elf
 CLIENT			:= ../core
 CORE_SOURCES		:= $(addprefix $(CLIENT)/src/wonder_trade/,\
 			   engine.c wire.c http.c tls.c seed.c \
-			   recovery.c entropy.c pokemon_codec.c boot.c session.c)
+			   recovery.c entropy.c pokemon_codec.c boot.c session.c keyboard.c)
 JOURNAL_SOURCE		:= $(CLIENT)/src/wonder_trade/journal.c
 
 # The same Mbed TLS sources and include paths as the ROM builds
