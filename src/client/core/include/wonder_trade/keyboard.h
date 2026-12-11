@@ -1,9 +1,9 @@
-#ifndef COMPANION_UI_KEYBOARD_H
-#define COMPANION_UI_KEYBOARD_H
+#ifndef WONDER_TRADE_KEYBOARD_H
+#define WONDER_TRADE_KEYBOARD_H
 
 #include <stdint.h>
 
-/* The Wi-Fi password keyboard on the bottom screen: four rows of ten
+/* The touchscreen keyboard for Wi-Fi passwords and hexadecimal trade codes: four rows of ten
  * character keys in three layers (lower case, upper case, symbols), a row of
  * Shift, Symbols, Space, Delete and Show/Hide, and the Connect and Back
  * buttons. Every key is a box of whole tiles, drawn with the screens' button
@@ -15,7 +15,7 @@
 
 enum CpKeyKind {
     CP_KEY_CHARACTER, CP_KEY_SHIFT, CP_KEY_SYMBOLS, CP_KEY_SPACE, CP_KEY_DELETE,
-    CP_KEY_SHOW, CP_KEY_JOIN, CP_KEY_BACK
+    CP_KEY_SHOW, CP_KEY_JOIN, CP_KEY_BACK, CP_KEY_NONE
 };
 enum { CP_KEYS_LOWER, CP_KEYS_UPPER, CP_KEYS_SYMBOLS };
 
@@ -25,8 +25,6 @@ enum {
     CP_KEY_INDEX_SHIFT = 40, CP_KEY_INDEX_SYMBOLS, CP_KEY_INDEX_SPACE, CP_KEY_INDEX_DELETE,
     CP_KEY_INDEX_SHOW, CP_KEY_INDEX_JOIN, CP_KEY_INDEX_BACK, CP_KEY_COUNT
 };
-
-enum { CP_HEX_COLUMNS = 4, CP_HEX_DELETE = 16, CP_HEX_CONFIRM, CP_HEX_BACK, CP_HEX_COUNT };
 
 typedef struct CpKey {
     uint8_t x, y, w, h; /* in tiles on the bottom screen */
@@ -39,7 +37,7 @@ typedef struct CpKeyboard {
     unsigned length, max; /* bytes typed, and at most */
     uint8_t layer;        /* CP_KEYS_* */
     uint8_t shown;        /* show the text rather than dots */
-    uint8_t hex;          /* Friend-code layout. */
+    uint8_t hex;          /* Trade codes accept hexadecimal digits and store them in lower case. */
     int cursor;           /* the highlighted key */
 } CpKeyboard;
 

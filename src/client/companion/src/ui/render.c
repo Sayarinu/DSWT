@@ -768,13 +768,12 @@ static void DrawSources(const CpUi *ui, const CpUiModel *model, CpScreen *bottom
     }
 }
 
-/* The password keyboard (ui/keyboard.h) in the buttons' tiles and palettes. */
+/* The keyboard in the buttons' tiles and palettes. */
 static void DrawKeyboard(const CpUi *ui, CpScreen *bottom)
 {
     const CpKeyboard *keyboard = &ui->keyboard;
     int index;
-    int count = keyboard->hex ? CP_HEX_COUNT : CP_KEY_COUNT;
-    for (index = 0; index < count; index++) {
+    for (index = 0; index < CP_KEY_COUNT; index++) {
         CpKey key;
         char character[2] = { 0, 0 };
         const char *label = character;

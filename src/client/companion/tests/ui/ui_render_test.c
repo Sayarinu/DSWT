@@ -126,6 +126,12 @@ int main(int argc, char **argv)
     assert(ui.state == CP_UI_FRIEND_CODE);
     seen[ui.state] = 1;
     CpRender_Draw(&ui, &demo.model, &sTop, &sBottom);
+    for (int i = 0; i < CP_KEY_COUNT; ++i) {
+        CpKey key;
+        CpKeyboard_Key(&ui.keyboard, i, &key);
+        unsigned palette = sBottom.map[key.y * 32 + key.x] >> 12;
+        assert((palette == CP_PAL_DISABLED) == !CpKeyboard_Enabled(&ui.keyboard, i));
+    }
     if (argc > 1) Dump(argv[1], dumps++, &ui);
     for (unsigned i = 0; i < WT_WIRE_FRIEND_CODE_SIZE; ++i) {
         input.pressed = CP_UI_KEY_A;
@@ -135,13 +141,13 @@ int main(int argc, char **argv)
             CpUi_Frame(&ui, &demo.model, &input);
         }
     }
-    assert(!strcmp(ui.keyboard.text, "0123012301") && ui.keyboard.cursor == CP_HEX_CONFIRM);
+    assert(!strcmp(ui.keyboard.text, "1234567890") && ui.keyboard.cursor == CP_KEY_INDEX_JOIN);
     CpRender_Draw(&ui, &demo.model, &sTop, &sBottom);
     if (argc > 1) Dump(argv[1], dumps++, &ui);
     input.pressed = CP_UI_KEY_A;
     CpUi_Frame(&ui, &demo.model, &input);
     assert(friendAction == WT_FRIEND_JOIN);
-    memcpy(demo.model.room.code, "0123012301", WT_WIRE_FRIEND_CODE_SIZE);
+    memcpy(demo.model.room.code, "1234567890", WT_WIRE_FRIEND_CODE_SIZE);
     demo.model.room.paired = 1;
     uint16_t trainerName[8];
     CpGameText_FromAscii(trainerName, 8, "DAWN");
