@@ -1,4 +1,4 @@
-#include "ui/keyboard.h"
+#include "wonder_trade/keyboard.h"
 
 #include <string.h>
 
@@ -43,8 +43,16 @@ void CpKeyboard_Reset(CpKeyboard *keyboard, unsigned max)
     keyboard->cursor = 0;
 }
 
+static int HexDigit(int character)
+{
+    if (character >= 'A' && character <= 'F') return character - 'A' + 'a';
+    if ((character >= 'a' && character <= 'f') || (character >= '0' && character <= '9')) return character;
+    return -1;
+}
+
 int CpKeyboard_Insert(CpKeyboard *keyboard, int character)
 {
+    if (keyboard->hex) character = HexDigit(character);
     if (character < 0x20 || character > 0x7E || keyboard->length >= keyboard->max) return -1;
     keyboard->text[keyboard->length++] = (char)character;
     keyboard->text[keyboard->length] = 0;
@@ -74,23 +82,6 @@ static int Row(int index)
 void CpKeyboard_Key(const CpKeyboard *keyboard, int index, CpKey *out)
 {
     memset(out, 0, sizeof(*out));
-    if (keyboard && keyboard->hex) {
-        if (index < 0 || index >= CP_HEX_COUNT) return;
-        if (index < CP_HEX_DELETE) {
-            out->x = 2 + 7 * (index % CP_HEX_COLUMNS);
-            out->y = KEYS_TOP + 4 * (index / CP_HEX_COLUMNS);
-            out->w = 7;
-            out->character = "0123456789abcdef"[index];
-        } else {
-            static const unsigned char actions[] = {CP_KEY_DELETE, CP_KEY_JOIN, CP_KEY_BACK};
-            out->x = 1 + 10 * (index - CP_HEX_DELETE);
-            out->y = ACTION_ROW;
-            out->w = 10;
-            out->kind = actions[index - CP_HEX_DELETE];
-        }
-        out->h = KEY_SIZE;
-        return;
-    }
     if (index < 0 || index >= CP_KEY_COUNT) return;
     if (index < CP_KEY_CHARACTERS) {
         out->x = (uint8_t)(KEYS_LEFT + (index % 10) * KEY_SIZE);
@@ -109,18 +100,24 @@ void CpKeyboard_Key(const CpKeyboard *keyboard, int index, CpKey *out)
 
 int CpKeyboard_Enabled(const CpKeyboard *keyboard, int index)
 {
-    if (!keyboard || !keyboard->hex) return index >= 0 && index < CP_KEY_COUNT;
-    if (index < 0 || index >= CP_HEX_COUNT) return 0;
-    if (index < CP_HEX_DELETE) return keyboard->length < keyboard->max;
-    if (index == CP_HEX_DELETE) return keyboard->length != 0;
-    if (index == CP_HEX_CONFIRM) return keyboard->length == keyboard->max;
-    return 1;
+    CpKey key;
+    if (index < 0 || index >= CP_KEY_COUNT) return 0;
+    if (!keyboard || !keyboard->hex) return 1;
+    CpKeyboard_Key(keyboard, index, &key);
+    switch (key.kind) {
+    case CP_KEY_CHARACTER: return keyboard->length < keyboard->max && HexDigit(key.character) >= 0;
+    case CP_KEY_SHIFT: return keyboard->length < keyboard->max;
+    case CP_KEY_DELETE: return keyboard->length != 0;
+    case CP_KEY_JOIN: return keyboard->length == keyboard->max;
+    case CP_KEY_BACK: return 1;
+    default: return 0;
+    }
 }
 
 int CpKeyboard_Touch(const CpKeyboard *keyboard, int x, int y)
 {
-    int index, count = keyboard && keyboard->hex ? CP_HEX_COUNT : CP_KEY_COUNT;
-    for (index = 0; index < count; ++index) {
+    int index;
+    for (index = 0; index < CP_KEY_COUNT; ++index) {
         CpKey key;
         if (!CpKeyboard_Enabled(keyboard, index)) continue;
         CpKeyboard_Key(keyboard, index, &key);
@@ -130,22 +127,20 @@ int CpKeyboard_Touch(const CpKeyboard *keyboard, int x, int y)
 }
 
 /* The first key of a row and how many it has. */
-static void RowSpan(int hex, int row, int *first, int *count)
+static void RowSpan(int row, int *first, int *count)
 {
-    if (hex) { *first = row * CP_HEX_COLUMNS; *count = row == 4 ? CP_HEX_COUNT - CP_HEX_DELETE : CP_HEX_COLUMNS; }
-    else if (row < 4) { *first = row * 10; *count = 10; }
+    if (row < 4) { *first = row * 10; *count = 10; }
     else if (row == 4) { *first = CP_KEY_CHARACTERS; *count = CP_KEY_INDEX_JOIN - CP_KEY_CHARACTERS; }
     else { *first = CP_KEY_INDEX_JOIN; *count = CP_KEY_COUNT - CP_KEY_INDEX_JOIN; }
 }
 
 int CpKeyboard_Move(const CpKeyboard *keyboard, int index, int dx, int dy)
 {
-    int hex = keyboard && keyboard->hex;
-    int rows = hex ? 5 : ROWS, row = hex ? index / CP_HEX_COLUMNS : Row(index);
+    int row = Row(index);
     int first, count;
     CpKey key;
-    if (!CpKeyboard_Enabled(keyboard, index)) return hex && keyboard->length == keyboard->max ? CP_HEX_CONFIRM : 0;
-    RowSpan(hex, row, &first, &count);
+    if (!CpKeyboard_Enabled(keyboard, index)) return keyboard && keyboard->hex && keyboard->length == keyboard->max ? CP_KEY_INDEX_JOIN : 0;
+    RowSpan(row, &first, &count);
     if (dx) {
         do { index = first + (index - first + dx + count) % count; } while (!CpKeyboard_Enabled(keyboard, index));
         return index;
@@ -153,10 +148,10 @@ int CpKeyboard_Move(const CpKeyboard *keyboard, int index, int dx, int dy)
     if (!dy) return index;
     CpKeyboard_Key(keyboard, index, &key);
     int centre = key.x * 2 + key.w;
-    for (int n = 0; n < rows; ++n) {
+    for (int n = 0; n < ROWS; ++n) {
         int best = -1, bestDistance = 1 << 30;
-        row = (row + dy + rows) % rows;
-        RowSpan(hex, row, &first, &count);
+        row = (row + dy + ROWS) % ROWS;
+        RowSpan(row, &first, &count);
         for (int i = first; i < first + count; ++i) {
             if (!CpKeyboard_Enabled(keyboard, i)) continue;
             CpKeyboard_Key(keyboard, i, &key);
@@ -172,6 +167,7 @@ int CpKeyboard_Move(const CpKeyboard *keyboard, int index, int dx, int dy)
 enum CpKeyKind CpKeyboard_Press(CpKeyboard *keyboard, int index)
 {
     CpKey key;
+    if (!CpKeyboard_Enabled(keyboard, index)) return CP_KEY_NONE;
     CpKeyboard_Key(keyboard, index, &key);
     switch (key.kind) {
     case CP_KEY_CHARACTER:
