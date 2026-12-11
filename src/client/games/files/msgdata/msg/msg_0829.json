@@ -560,6 +560,116 @@
       "es_ES": "Esta partida está registrada en otro\nservidor del Intercambio Prodigioso\ny aquí no puede intercambiar.",
       "ja_JP": "この　レポ－トは　べつの\nミラクルこうかん　サ－バ－に\nとうろく　されているので\nここでは　こうかん　できません",
       "ko_KR": "이 리포트는 다른\n미라클교환 서버에\n등록되어 있어서\n여기서 교환할 수 없습니다"
+    },
+    {
+      "id": "WonderTrade_Text_FriendTrade",
+      "en_US": "Friend Trade",
+      "fr_FR": "Échange entre amis",
+      "de_DE": "Freundestausch",
+      "it_IT": "Scambio con amici",
+      "es_ES": "Intercambio con amigos",
+      "ja_JP": "ともだちとこうかん",
+      "ko_KR": "친구와 교환"
+    },
+    {
+      "id": "WonderTrade_Text_CreateCode",
+      "en_US": "Create a code",
+      "fr_FR": "Créer un code",
+      "de_DE": "Code erstellen",
+      "it_IT": "Crea un codice",
+      "es_ES": "Crear código",
+      "ja_JP": "コ－ドをつくる",
+      "ko_KR": "코드 만들기"
+    },
+    {
+      "id": "WonderTrade_Text_JoinCode",
+      "en_US": "Enter a code",
+      "fr_FR": "Saisir un code",
+      "de_DE": "Code eingeben",
+      "it_IT": "Inserisci codice",
+      "es_ES": "Introducir código",
+      "ja_JP": "コ－ドをいれる",
+      "ko_KR": "코드 입력"
+    },
+    {
+      "id": "WonderTrade_Text_OfferFriend",
+      "en_US": "Choose Pokémon",
+      "fr_FR": "Choisir un Pokémon",
+      "de_DE": "Pokémon wählen",
+      "it_IT": "Scegli Pokémon",
+      "es_ES": "Elegir Pokémon",
+      "ja_JP": "ポケモンをえらぶ",
+      "ko_KR": "포켓몬 고르기"
+    },
+    {
+      "id": "WonderTrade_Text_CheckStatus",
+      "en_US": "Check status",
+      "fr_FR": "Vérifier",
+      "de_DE": "Status prüfen",
+      "it_IT": "Controlla",
+      "es_ES": "Comprobar",
+      "ja_JP": "かくにん",
+      "ko_KR": "상태 확인"
+    },
+    {
+      "id": "WonderTrade_Text_CheckFriendCode",
+      "en_US": "Check the code, generation\nand Custom Trade setting.",
+      "fr_FR": "Vérifiez le code, la génération\net le mode personnalisé.",
+      "de_DE": "Prüft Code, Generation und\nEinstellung für eigene Pokémon.",
+      "it_IT": "Verifica codice, generazione\ne modalità di scambio.",
+      "es_ES": "Revisa el código, la generación\ny el modo de intercambio.",
+      "ja_JP": "コ－ドと　せだいと\nカスタムせっていを　かくにん！",
+      "ko_KR": "코드와 세대, 커스텀 교환\n설정을 확인하세요."
+    },
+    {
+      "id": "WonderTrade_Text_FriendMode",
+      "en_US": "Custom Trade settings differ.",
+      "fr_FR": "Les modes sont différents.",
+      "de_DE": "Andere Tausch-Einstellung.",
+      "it_IT": "Modalità di scambio diversa.",
+      "es_ES": "El modo de intercambio difiere.",
+      "ja_JP": "カスタムせっていが　ちがいます。",
+      "ko_KR": "커스텀 교환 설정이 다릅니다."
+    },
+    {
+      "id": "WonderTrade_Text_FriendPreview",
+      "en_US": "Show this Pokémon?",
+      "fr_FR": "Montrer ce Pokémon ?",
+      "de_DE": "Dieses Pokémon zeigen?",
+      "it_IT": "Mostrare questo Pokémon?",
+      "es_ES": "¿Mostrar este Pokémon?",
+      "ja_JP": "このポケモンを　みせますか？",
+      "ko_KR": "이 포켓몬을 보여 줄까요?"
+    },
+    {
+      "id": "WonderTrade_Text_FriendCode",
+      "en_US": "Trade code",
+      "fr_FR": "Code d’échange",
+      "de_DE": "Tauschcode",
+      "it_IT": "Codice di scambio",
+      "es_ES": "Código de intercambio",
+      "ja_JP": "こうかんコ－ド",
+      "ko_KR": "교환 코드"
+    },
+    {
+      "id": "WonderTrade_Text_FriendCodeInput",
+      "en_US": "A: Enter   B: Erase",
+      "fr_FR": "A : Saisir   B : Effacer",
+      "de_DE": "A: Eingabe   B: Löschen",
+      "it_IT": "A: Inserisci   B: Elimina",
+      "es_ES": "A: Introducir   B: Borrar",
+      "ja_JP": "Ａ：にゅうりょく　Ｂ：けす",
+      "ko_KR": "A: 입력   B: 지우기"
+    },
+    {
+      "id": "WonderTrade_Text_PartnerOffer",
+      "en_US": "Friend’s offer",
+      "fr_FR": "Offre de l’ami",
+      "de_DE": "Angebot des Freundes",
+      "it_IT": "Offerta dell’amico",
+      "es_ES": "Oferta de tu amigo",
+      "ja_JP": "あいての　ポケモン",
+      "ko_KR": "친구가 제시한 포켓몬"
     }
   ]
 }
