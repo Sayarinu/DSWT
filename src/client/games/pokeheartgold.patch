@@ -125,7 +125,7 @@ diff --git a/main.lsf.in b/main.lsf.in
 +    Library libwonder_trade_tls_resident.a
 @@ -710,0 +717 @@ Overlay OVY_27
 +    Object src/wonder_trade/hgss/menu_icon.c
-@@ -1431,0 +1439,23 @@ Overlay OVY_128
+@@ -1431,0 +1439,24 @@ Overlay OVY_128
 +
 +# Wonder Trade runs with the field unloaded and the Wi-Fi libraries (OVY_0)
 +# loaded, like the other Wi-Fi applications after OVY_0. It must end before
@@ -136,6 +136,7 @@ diff --git a/main.lsf.in b/main.lsf.in
 +{
 +    After OVY_0
 +    Object src/wonder_trade/hgss/application.c
++    Object src/wonder_trade/keyboard.c
 +    Object src/wonder_trade/network.c
 +    Object src/wonder_trade/tls.c
 +    Object src/wonder_trade/http.c

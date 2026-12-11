@@ -670,6 +670,36 @@
       "es_ES": "Oferta de tu amigo",
       "ja_JP": "あいての　ポケモン",
       "ko_KR": "친구가 제시한 포켓몬"
+    },
+    {
+      "id": "WonderTrade_Text_KeyDelete",
+      "en_US": "Delete",
+      "fr_FR": "Effacer",
+      "de_DE": "Löschen",
+      "it_IT": "Cancella",
+      "es_ES": "Borrar",
+      "ja_JP": "けす",
+      "ko_KR": "지우기"
+    },
+    {
+      "id": "WonderTrade_Text_KeySpace",
+      "en_US": "Space",
+      "fr_FR": "Espace",
+      "de_DE": "Leertaste",
+      "it_IT": "Spazio",
+      "es_ES": "Espacio",
+      "ja_JP": "くうはく",
+      "ko_KR": "스페이스"
+    },
+    {
+      "id": "WonderTrade_Text_KeyHide",
+      "en_US": "Hide",
+      "fr_FR": "Masquer",
+      "de_DE": "Verbergen",
+      "it_IT": "Nascondi",
+      "es_ES": "Ocultar",
+      "ja_JP": "かくす",
+      "ko_KR": "숨기기"
     }
   ]
 }

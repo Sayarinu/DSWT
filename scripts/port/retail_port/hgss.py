@@ -60,7 +60,7 @@ ASM = "asm/overlay_27.s"
 MESSAGE_NARC = 0x1B  # NARC_msgdata_msg, the message archive's number
 PORT_PATCH = RETAIL / "heartgold-port.patch"  # port-only source changes
 # Sources of the wonder_trade overlay (main.lsf.in); everything else is resident.
-OVERLAY_SOURCES = ("application.c", "network.c", "tls.c", "http.c", "wire.c", "seed.c", "journal.c",
+OVERLAY_SOURCES = ("application.c", "keyboard.c", "network.c", "tls.c", "http.c", "wire.c", "seed.c", "journal.c",
                    "engine.c", "pokemon_codec.c", "game_save.c", "flash.c", "boot.c")
 OVERLAY_SOURCE_PATHS = tuple(f"src/wonder_trade/{'hgss/' if name in ('application.c', 'game_save.c') else ''}{name}"
                              for name in OVERLAY_SOURCES)
