@@ -168,7 +168,7 @@ add_custom_command(
     VERBATIM)
 add_library(companion_ui STATIC "${COMPANION_TEXT_DIR}/companion_text.c"
     "${COMPANION_SRC}/ui/ui.c" "${COMPANION_SRC}/ui/canvas.c" "${COMPANION_SRC}/ui/render.c"
-    "${COMPANION_SRC}/ui/demo.c" "${COMPANION_SRC}/ui/keyboard.c" "${COMPANION_SRC}/platform/wifi_status.c"
+    "${COMPANION_SRC}/ui/demo.c" "${CLIENT}/src/wonder_trade/keyboard.c" "${COMPANION_SRC}/platform/wifi_status.c"
     "${COMPANION_SRC}/game/text.c" "${COMPANION_SRC}/game/gamedata.c"
     "${COMPANION_SRC}/game/nitrofs.c" "${COMPANION_SRC}/game/rom.c")
 target_include_directories(companion_ui PUBLIC "${COMPANION_SRC}" "${CLIENT}/include" "${COMPANION_TEXT_DIR}")

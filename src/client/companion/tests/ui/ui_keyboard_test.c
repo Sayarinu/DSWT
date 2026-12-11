@@ -6,7 +6,7 @@
 #include <string.h>
 
 #include "ui/canvas.h"
-#include "ui/keyboard.h"
+#include "wonder_trade/keyboard.h"
 #include "ui/render.h"
 
 static int KeyOf(const CpKeyboard *keyboard, char character)
@@ -224,9 +224,9 @@ static void HexNavigation(void)
     CpKeyboard_Reset(&keyboard, 10);
     keyboard.hex = 1;
     for (keyboard.length = 0; keyboard.length <= keyboard.max; ++keyboard.length) {
-        int queue[CP_HEX_COUNT], reached[CP_HEX_COUNT] = {0};
+        int queue[CP_KEY_COUNT], reached[CP_KEY_COUNT] = {0};
         int head = 0, tail = 0;
-        queue[tail++] = keyboard.length == keyboard.max ? CP_HEX_CONFIRM : 0;
+        queue[tail++] = keyboard.length == keyboard.max ? CP_KEY_INDEX_JOIN : 0;
         reached[queue[0]] = 1;
         while (head < tail) {
             int from = queue[head++];
@@ -237,10 +237,16 @@ static void HexNavigation(void)
                 if (!reached[to]) { reached[to] = 1; queue[tail++] = to; }
             }
         }
-        for (int i = 0; i < CP_HEX_COUNT; ++i) {
+        for (int i = 0; i < CP_KEY_COUNT; ++i) {
             CpKey key;
             CpKeyboard_Key(&keyboard, i, &key);
-            if (i < CP_HEX_DELETE) assert(key.character == "0123456789abcdef"[i]);
+            CpKey passwordKey;
+            CpKeyboard_Key(NULL, i, &passwordKey);
+            assert(!memcmp(&key, &passwordKey, sizeof(key)));
+            if (i < CP_KEY_CHARACTERS) {
+                int isHex = strchr("0123456789abcdef", key.character) != NULL;
+                assert(CpKeyboard_Enabled(&keyboard, i) == (isHex && keyboard.length < keyboard.max));
+            }
             assert(reached[i] == CpKeyboard_Enabled(&keyboard, i));
             assert(CpKeyboard_Touch(&keyboard, key.x*8+4, key.y*8+4) == (reached[i] ? i : -1));
         }
@@ -250,6 +256,17 @@ static void HexNavigation(void)
 int main(void)
 {
     HexNavigation();
+    CpKeyboard code;
+    CpKeyboard_Reset(&code, 10);
+    code.hex = 1;
+    CpKeyboard_Press(&code, KeyOf(&code, 'g'));
+    CpKeyboard_Press(&code, CP_KEY_INDEX_SPACE);
+    CpKeyboard_Press(&code, CP_KEY_INDEX_SYMBOLS);
+    assert(!code.length && code.layer == CP_KEYS_LOWER);
+    CpKeyboard_Press(&code, CP_KEY_INDEX_SHIFT);
+    CpKeyboard_Press(&code, KeyOf(&code, 'F'));
+    assert(!strcmp(code.text, "f"));
+    assert(CpKeyboard_Insert(&code, 'g') != 0);
     TestMasking();
     TestLayout();
     TestEditing();
