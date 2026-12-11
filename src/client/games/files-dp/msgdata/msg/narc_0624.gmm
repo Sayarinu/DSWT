@@ -660,4 +660,34 @@
 		<language name="Japanese">あいての　ポケモン</language>
 		<language name="Korean">친구가 제시한 포켓몬</language>
 	</row>
+	<row id="WonderTrade_Text_KeySpace" index="66">
+		<attribute name="window_context_name">used</attribute>
+		<language name="English">Space</language>
+		<language name="French">Espace</language>
+		<language name="German">Leertaste</language>
+		<language name="Italian">Spazio</language>
+		<language name="Spanish">Espacio</language>
+		<language name="Japanese">くうはく</language>
+		<language name="Korean">스페이스</language>
+	</row>
+	<row id="WonderTrade_Text_KeyDelete" index="67">
+		<attribute name="window_context_name">used</attribute>
+		<language name="English">Delete</language>
+		<language name="French">Effacer</language>
+		<language name="German">Löschen</language>
+		<language name="Italian">Cancella</language>
+		<language name="Spanish">Borrar</language>
+		<language name="Japanese">けす</language>
+		<language name="Korean">지우기</language>
+	</row>
+	<row id="WonderTrade_Text_KeyHide" index="68">
+		<attribute name="window_context_name">used</attribute>
+		<language name="English">Hide</language>
+		<language name="French">Masquer</language>
+		<language name="German">Verbergen</language>
+		<language name="Italian">Nascondi</language>
+		<language name="Spanish">Ocultar</language>
+		<language name="Japanese">かくす</language>
+		<language name="Korean">숨기기</language>
+	</row>
 </body>

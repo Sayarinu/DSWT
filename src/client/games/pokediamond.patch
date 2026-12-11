@@ -58,7 +58,7 @@ diff --git a/arm9/Makefile b/arm9/Makefile
 diff --git a/arm9/arm9.lsf b/arm9/arm9.lsf
 --- a/arm9/arm9.lsf
 +++ b/arm9/arm9.lsf
-@@ -613,0 +614,18 @@ Static arm9
+@@ -613,0 +614,19 @@ Static arm9
 +    Object boot.o
 +    Object engine.o
 +    Object entropy.o
@@ -66,6 +66,7 @@ diff --git a/arm9/arm9.lsf b/arm9/arm9.lsf
 +    Object flash.o
 +    Object http.o
 +    Object journal.o
++    Object keyboard.o
 +    Object network.o
 +    Object pokemon_codec.o
 +    Object recovery.o
