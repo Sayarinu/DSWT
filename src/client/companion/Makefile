@@ -13,7 +13,7 @@ ARM_NONE_EABI_PATH	?= $(WONDERFUL_TOOLCHAIN)/toolchain/gcc-arm-none-eabi/bin/
 
 NAME			:= dswt
 GAME_TITLE		:= DSWT
-GAME_ICON		:= $(BLOCKSDS)/sys/icon.gif
+GAME_ICON		:= res/icon.png
 
 BUILDDIR		?= build
 ROM			?= $(BUILDDIR)/$(NAME).nds
