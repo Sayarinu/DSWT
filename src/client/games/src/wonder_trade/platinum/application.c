@@ -13,8 +13,10 @@
 #include "wonder_trade/flash.h"
 #include "wonder_trade/recovery.h"
 #include "wonder_trade/platinum/game_save.h"
+#include "wonder_trade/keyboard.h"
 #include "wonder_trade/menu_input.h"
 
+#include "constants/charcode.h"
 #include "bag.h"
 #include "bg_window.h"
 #include "font.h"
@@ -46,6 +48,8 @@ enum WonderTradeAppState {
     WT_APP_CONNECTING,
     WT_APP_MENU,
     WT_APP_CUSTOM,
+    WT_APP_FRIEND,
+    WT_APP_CODE,
     WT_APP_PICKER_FADE,
     WT_APP_PICKER,
     WT_APP_TRADE_FADE,
@@ -73,6 +77,12 @@ typedef struct WonderTradeApp {
     FieldSystem *fieldSystem;
     WonderTradeNetwork network;
     BOOL allowCustom;
+    unsigned roomAction;
+    WtFriendView room;
+    uint64_t roomCounter;
+    BOOL friendPicking;
+    BOOL canReceivePreview;
+    CpKeyboard keyboard;
     BgConfig *bgConfig;
     Window title, message, details, body, subTitle, preview;
     Window actions[WT_MENU_MAX_ACTIONS];
@@ -120,6 +130,7 @@ static const ApplicationManagerTemplate sWonderTradeSequenceTemplate = {
 /* Background palette slots, 32 bytes each. The main screen's 0-2 hold the GTS palettes. */
 #define WT_PALETTE_SIZE 32
 #define WT_SUB_BACKDROP_PALETTE 0
+#define WT_DISABLED_KEY_PALETTE 2
 #define WT_BUTTON_PALETTE 1
 #define WT_SELECTED_PALETTE 3
 #define WT_PREVIEW_PALETTE 4
@@ -145,16 +156,34 @@ static const ApplicationManagerTemplate sWonderTradeSequenceTemplate = {
 #define WT_FRAME_TILE (WT_PREVIEW_TILE + 10 * 10)
 #define WT_MESSAGE_TILE 970
 #define WT_SUB_TITLE_TILE 1
+#define WT_PLATINUM_MENU_TOP 32
 #define WT_ACTION_TILE 61
 #define WT_ACTION_TILES ((WT_MENU_WIDTH / 8) * (WT_MENU_HEIGHT / 8))
 
 static int WonderTrade_Actions(const WonderTradeApp *app, int labels[WT_MENU_MAX_ACTIONS])
 {
     switch (app->state) {
+    case WT_APP_FRIEND: {
+        int n = 0;
+        if (!app->room.code[0]) {
+            labels[n++] = WonderTrade_Text_CreateCode;
+            labels[n++] = WonderTrade_Text_JoinCode;
+        } else {
+            if (app->room.allowCustom == (app->network.customPreference == WT_CUSTOM_ON)) {
+                if (app->room.paired && !app->room.slot) labels[n++] = WonderTrade_Text_OfferFriend;
+                if (app->canReceivePreview && app->room.slot) labels[n++] = WonderTrade_Text_ConfirmAction;
+                labels[n++] = WonderTrade_Text_CheckStatus;
+            }
+            labels[n++] = WonderTrade_Text_CancelOffer;
+        }
+        labels[n++] = WonderTrade_Text_Back;
+        return n;
+    }
     case WT_APP_MENU:
         labels[0] = app->network.tradePhase == WT_JOURNAL_IDLE ? WonderTrade_Text_Trade : WonderTrade_Text_Collect;
         labels[1] = app->network.tradePhase == WT_JOURNAL_IDLE ? WonderTrade_Text_Info : WonderTrade_Text_CancelOffer;
-        labels[2] = WonderTrade_Text_CustomSettings;
+        labels[2] = app->network.tradePhase == WT_JOURNAL_IDLE && app->fieldSystem
+            ? WonderTrade_Text_FriendTrade : WonderTrade_Text_CustomSettings;
         labels[3] = WonderTrade_Text_Exit;
         return 4;
     case WT_APP_CUSTOM:
@@ -174,6 +203,11 @@ static int WonderTrade_Actions(const WonderTradeApp *app, int labels[WT_MENU_MAX
         labels[1] = WonderTrade_Text_Exit;
         return 2;
     case WT_APP_MESSAGE:
+        if (app->statusMessage == WonderTrade_Text_Explanation) {
+            labels[0] = WonderTrade_Text_CustomSettings;
+            labels[1] = WonderTrade_Text_Back;
+            return 2;
+        }
         labels[0] = WonderTrade_Text_Back;
         return 1;
     case WT_APP_RECOVERY:
@@ -198,6 +232,9 @@ static void WonderTrade_VBlank(void *arg)
 
 static void WonderTrade_InitGraphics(WonderTradeApp *app)
 {
+    static const u16 disabledKeyPalette[16] = {
+        0, GX_RGB(12,12,12), GX_RGB(22,22,22), GX_RGB(26,26,26)
+    };
     const GXBanks banks = {
         GX_VRAM_BG_128_A, GX_VRAM_BGEXTPLTT_NONE, GX_VRAM_SUB_BG_128_C, GX_VRAM_SUB_BGEXTPLTT_NONE, GX_VRAM_OBJ_64_E, GX_VRAM_OBJEXTPLTT_NONE, GX_VRAM_SUB_OBJ_16_I, GX_VRAM_SUB_OBJEXTPLTT_NONE, GX_VRAM_TEX_0_B, GX_VRAM_TEXPLTT_01_FG
     };
@@ -280,11 +317,14 @@ static void WonderTrade_InitGraphics(WonderTradeApp *app)
         memcpy(app->buttonTilemap + previous + 32 * (WT_MENU_SPACING / 8),
             app->buttonTilemap + previous, (WT_MENU_WIDTH / 8) * sizeof(u16));
     }
+    memmove(app->buttonTilemap, app->buttonTilemap + 32, sizeof(app->buttonTilemap) - 32 * sizeof(u16));
+    memset(app->buttonTilemap + 23 * 32, 0, 32 * sizeof(u16));
     Graphics_LoadPalette(NARC_INDEX_GRAPHIC__WORLDTRADE, WT_GTS_PALETTE, PAL_LOAD_MAIN_BG, 0, WT_GTS_PALETTE_COUNT * WT_PALETTE_SIZE, HEAP_ID_WONDER_TRADE);
     Bg_LoadPalette(BG_LAYER_MAIN_1, backgroundPalette, sizeof(backgroundPalette), WT_BACKDROP_PALETTE * WT_PALETTE_SIZE);
     Bg_LoadPalette(BG_LAYER_SUB_1, backgroundPalette, sizeof(backgroundPalette), WT_SUB_BACKDROP_PALETTE * WT_PALETTE_SIZE);
     Bg_LoadPalette(BG_LAYER_SUB_2, buttonPalette, sizeof(buttonPalette), WT_BUTTON_PALETTE * WT_PALETTE_SIZE);
     Bg_LoadPalette(BG_LAYER_SUB_2, selectedPalette, sizeof(selectedPalette), WT_SELECTED_PALETTE * WT_PALETTE_SIZE);
+    Bg_LoadPalette(BG_LAYER_SUB_0, disabledKeyPalette, sizeof(disabledKeyPalette), WT_DISABLED_KEY_PALETTE * WT_PALETTE_SIZE);
     Font_LoadScreenIndicatorsPalette(PAL_LOAD_MAIN_BG, WT_TEXT_PALETTE * WT_PALETTE_SIZE, HEAP_ID_WONDER_TRADE);
     Font_LoadScreenIndicatorsPalette(PAL_LOAD_SUB_BG, WT_SUB_TEXT_PALETTE * WT_PALETTE_SIZE, HEAP_ID_WONDER_TRADE);
     LoadStandardWindowGraphics(app->bgConfig, BG_LAYER_MAIN_0, WT_FRAME_TILE, WT_FRAME_PALETTE, STANDARD_WINDOW_SYSTEM, HEAP_ID_WONDER_TRADE);
@@ -296,7 +336,7 @@ static void WonderTrade_InitGraphics(WonderTradeApp *app)
     Window_Add(app->bgConfig, &app->subTitle, BG_LAYER_SUB_0, 2, 1, 28, 2, WT_SUB_TEXT_PALETTE, WT_SUB_TITLE_TILE);
     for (int i = 0; i < WT_MENU_MAX_ACTIONS; i++) {
         Window_Add(app->bgConfig, &app->actions[i], BG_LAYER_SUB_0,
-            WT_MENU_LEFT / 8, (WT_MENU_TOP + i * WT_MENU_SPACING) / 8,
+            WT_MENU_LEFT / 8, (WT_PLATINUM_MENU_TOP + i * WT_MENU_SPACING) / 8,
             WT_MENU_WIDTH / 8, WT_MENU_HEIGHT / 8, WT_SUB_TEXT_PALETTE, WT_ACTION_TILE + i * WT_ACTION_TILES);
     }
     Window_Add(app->bgConfig, &app->preview, BG_LAYER_MAIN_0, 21, 4, 10, 10, WT_PREVIEW_PALETTE, WT_PREVIEW_TILE);
@@ -341,12 +381,31 @@ static void WonderTrade_Print(WonderTradeApp *app, Window *window, int message, 
     String_Free(text);
 }
 
-static void WonderTrade_PrintChars(Window *window, const charcode_t *chars, int x, int y)
+static void WonderTrade_PrintColoredChars(Window *window, const charcode_t *chars, int x, int y, u32 color)
 {
     String *text = String_Init(MON_NAME_LEN + TRAINER_NAME_LEN + 2, HEAP_ID_WONDER_TRADE);
     String_CopyChars(text, chars);
-    Text_AddPrinterWithParamsAndColor(window, FONT_SYSTEM, text, x, y, TEXT_SPEED_NO_TRANSFER, TEXT_COLOR(15, 2, 0), NULL);
+    Text_AddPrinterWithParamsAndColor(window, FONT_SYSTEM, text, x, y, TEXT_SPEED_NO_TRANSFER, color, NULL);
     String_Free(text);
+}
+
+static void WonderTrade_PrintChars(Window *window, const charcode_t *chars, int x, int y)
+{
+    WonderTrade_PrintColoredChars(window, chars, x, y, TEXT_COLOR(15, 2, 0));
+}
+
+static charcode_t HexGlyph(unsigned value)
+{
+    return value < 10 ? CHAR_0 + value : CHAR_a + value - 10;
+}
+
+static void DrawCode(Window *window, const unsigned char *code, int length)
+{
+    charcode_t chars[WT_WIRE_FRIEND_CODE_SIZE + 1];
+    for (int i = 0; i < WT_WIRE_FRIEND_CODE_SIZE; ++i)
+        chars[i] = i >= length ? CHAR_UNDERSCORE : HexGlyph(code[i] <= '9' ? code[i] - '0' : code[i] - 'a' + 10);
+    chars[WT_WIRE_FRIEND_CODE_SIZE] = CHAR_EOS;
+    WonderTrade_PrintColoredChars(window, chars, 4, 24, TEXT_COLOR(1, 2, 15));
 }
 
 static void WonderTrade_PrintNumber(Window *window, int value, int y)
@@ -410,6 +469,34 @@ static void WonderTrade_DrawPokemon(WonderTradeApp *app)
         WonderTrade_PrintChars(&app->details, nickname, 0, 32);
         WonderTrade_Print(app, &app->details, WonderTrade_Text_Level, 0, 64, TEXT_COLOR(15, 2, 0));
         WonderTrade_PrintLevel(&app->details, Pokemon_GetValue(mon, MON_DATA_LEVEL, NULL), 48, 64);
+    } else if (app->state == WT_APP_FRIEND) {
+        const WtFriendView *room = &app->room;
+        BoxPokemon box;
+        charcode_t trainer[TRAINER_NAME_LEN + 1];
+        if (WtPokemon_Encode(room->pokemon, (unsigned char *)&box) == 0) {
+            int id = BoxPokemon_GetValue(&box, MON_DATA_SPECIES, NULL);
+            MessageLoader_GetSpeciesName(id, HEAP_ID_WONDER_TRADE, species);
+            BuildPokemonSpriteTemplate(&sprite, id, BoxPokemon_GetGender(&box), FACE_FRONT,
+                Pokemon_IsPersonalityShiny(BoxPokemon_GetValue(&box, MON_DATA_OT_ID, NULL),
+                    BoxPokemon_GetValue(&box, MON_DATA_PERSONALITY, NULL)), BoxPokemon_GetForm(&box),
+                BoxPokemon_GetValue(&box, MON_DATA_PERSONALITY, NULL));
+            WonderTrade_Preview(app, &sprite);
+            WonderTrade_PrintChars(&app->details, species, 0, 16);
+        }
+        for (int i = 0; i < TRAINER_NAME_LEN; ++i) {
+            unsigned glyph = room->trainer[2 * i] | (room->trainer[2 * i + 1] << 8);
+            if (!glyph) {
+                trainer[i] = CHAR_EOS;
+                break;
+            }
+            /* Ordinary and Korean character ranges in the Platinum message bank. */
+            trainer[i] = glyph <= CHAR_WIDE_UNDERSCORE || (glyph >= 0x0401 && glyph <= 0x0d65)
+                ? glyph : CHAR_QUESTION;
+        }
+        trainer[TRAINER_NAME_LEN] = CHAR_EOS;
+        WonderTrade_PrintChars(&app->details, trainer, 0, 40);
+        WonderTrade_Print(app, &app->details, WonderTrade_Text_Level, 0, 64, TEXT_COLOR(15, 2, 0));
+        WonderTrade_PrintLevel(&app->details, room->level, 48, 64);
     } else {
         const WtReceivedPokemon *received = &app->network.received;
         MessageLoader_GetSpeciesName(received->species, HEAP_ID_WONDER_TRADE, species);
@@ -425,12 +512,75 @@ static void WonderTrade_DrawPokemon(WonderTradeApp *app)
     Window_ScheduleCopyToVRAM(&app->details);
 }
 
+static charcode_t KeyGlyph(char ch)
+{
+    if (ch >= '0' && ch <= '9') return CHAR_0 + ch - '0';
+    if (ch >= 'a' && ch <= 'z') return CHAR_a + ch - 'a';
+    if (ch >= 'A' && ch <= 'Z') return CHAR_A + ch - 'A';
+    switch (ch) {
+    case '-': return CHAR_MINUS;
+    case '_': return CHAR_UNDERSCORE;
+    case '.': return CHAR_PERIOD;
+    case '@': return CHAR_AT_SIGN;
+    default: return CHAR_SPACE;
+    }
+}
+
+/* The keyboard replaces the menu, so its labels can reuse the menu's character tiles. */
+static void DrawKeyboard(WonderTradeApp *app, const CpKeyboard *previous)
+{
+    int tile = WT_ACTION_TILE;
+    for (int i = 0; i < CP_KEY_COUNT; ++i) {
+        CpKey key;
+        Window window = {0};
+        BOOL enabled = CpKeyboard_Enabled(&app->keyboard, i);
+        BOOL selected = enabled && i == app->keyboard.cursor;
+        int palette = enabled ? (selected ? WT_SELECTED_PALETTE : WT_BUTTON_PALETTE) : WT_DISABLED_KEY_PALETTE;
+        int fill = enabled ? 1 : 3, edge = enabled ? 11 : 1;
+        u32 color = TEXT_COLOR(edge, enabled ? 10 : 2, fill);
+        CpKeyboard_Key(&app->keyboard, i, &key);
+        int keyTile = tile;
+        tile += key.w * key.h;
+        if (previous && previous->layer == app->keyboard.layer
+            && (previous->cursor == i) == (app->keyboard.cursor == i)
+            && CpKeyboard_Enabled(previous, i) == enabled) continue;
+        Window_Add(app->bgConfig, &window, BG_LAYER_SUB_0, key.x, key.y, key.w, key.h, palette, keyTile);
+        Window_FillTilemap(&window, 0);
+        Window_FillRectWithColor(&window, edge, 1, 1, key.w * 8 - 2, key.h * 8 - 2);
+        Window_FillRectWithColor(&window, fill, 3, 3, key.w * 8 - 6, key.h * 8 - 6);
+        if (key.kind == CP_KEY_CHARACTER) {
+            charcode_t chars[] = {KeyGlyph(key.character), CHAR_EOS};
+            WonderTrade_PrintColoredChars(&window, chars, key.w * 4 - 4, 4, color);
+        } else if (key.kind == CP_KEY_SHIFT || key.kind == CP_KEY_SYMBOLS) {
+            charcode_t chars[] = {CHAR_HASH, CHAR_PLUS, CHAR_EQUALS, CHAR_EOS};
+            if (key.kind == CP_KEY_SHIFT) {
+                int first = app->keyboard.layer == CP_KEYS_UPPER ? CHAR_a : CHAR_A;
+                for (int j = 0; j < 3; ++j) chars[j] = first + j;
+            }
+            WonderTrade_PrintColoredChars(&window, chars, key.w * 4 - 10, 4, color);
+        } else {
+            int label;
+            switch (key.kind) {
+            case CP_KEY_SPACE: label = WonderTrade_Text_KeySpace; break;
+            case CP_KEY_DELETE: label = WonderTrade_Text_KeyDelete; break;
+            case CP_KEY_SHOW: label = WonderTrade_Text_KeyHide; break;
+            case CP_KEY_JOIN: label = WonderTrade_Text_ConfirmAction; break;
+            default: label = WonderTrade_Text_Back; break;
+            }
+            WonderTrade_Print(app, &window, label, -1, 4, color);
+        }
+        Window_ScheduleCopyToVRAM(&window);
+        Window_Remove(&window);
+    }
+}
+
 static void WonderTrade_Draw(WonderTradeApp *app)
 {
     int labels[WT_MENU_MAX_ACTIONS];
     int count = WonderTrade_Actions(app, labels);
     BOOL preview = (app->state == WT_APP_CONFIRM && app->selectedSlot >= 0
         && app->selectedSlot < Party_GetCurrentCount(&app->partySnapshot))
+        || (app->state == WT_APP_FRIEND && app->canReceivePreview)
         || (app->state == WT_APP_MESSAGE && app->statusMessage == WonderTrade_Text_Completed && app->network.hasReceived);
     BOOL fullText = app->state == WT_APP_ERROR || app->state == WT_APP_RECOVERY
         || app->statusMessage == WonderTrade_Text_Explanation || app->statusMessage == WonderTrade_Text_Diagnostics;
@@ -463,7 +613,18 @@ static void WonderTrade_Draw(WonderTradeApp *app)
         Window_FillTilemap(&app->message, 15);
         Window_DrawMessageBoxWithScrollCursor(&app->message, TRUE, WT_MESSAGE_TILE, WT_MESSAGE_PALETTE);
         WonderTrade_Print(app, &app->message, app->statusMessage, 0, 0, TEXT_COLOR(1, 2, 15));
+        if (app->state == WT_APP_CODE)
+            DrawCode(&app->message, (const unsigned char *)app->keyboard.text, app->keyboard.length);
+        else if (app->state == WT_APP_FRIEND && app->room.code[0] && !app->room.level)
+            DrawCode(&app->message, app->room.code, WT_WIRE_FRIEND_CODE_SIZE);
         Window_ScheduleCopyToVRAM(&app->message);
+    }
+    if (app->state == WT_APP_CODE) {
+        Bg_ClearTilemap(app->bgConfig, BG_LAYER_SUB_2);
+        DrawKeyboard(app, NULL);
+        Bg_ScheduleTilemapTransfer(app->bgConfig, BG_LAYER_MAIN_0);
+        Bg_ScheduleTilemapTransfer(app->bgConfig, BG_LAYER_SUB_2);
+        return;
     }
     Window_FillTilemap(&app->subTitle, 0);
     WonderTrade_Print(app, &app->subTitle, WonderTrade_Text_Title, 0, 2, TEXT_COLOR(15, 2, 0));
@@ -471,7 +632,7 @@ static void WonderTrade_Draw(WonderTradeApp *app)
     if (app->cursor >= count) app->cursor = 0;
     Bg_LoadTilemapBuffer(app->bgConfig, BG_LAYER_SUB_2, app->buttonTilemap, sizeof(app->buttonTilemap));
     for (int i = 0; i < WT_MENU_MAX_ACTIONS; i++) {
-        int y = (WT_MENU_TOP + i * WT_MENU_SPACING) / 8;
+        int y = (WT_PLATINUM_MENU_TOP + i * WT_MENU_SPACING) / 8;
         if (i >= count) {
             Bg_FillTilemapRect(app->bgConfig, BG_LAYER_SUB_2, 0, WT_MENU_LEFT / 8, y, WT_MENU_WIDTH / 8, WT_MENU_HEIGHT / 8, 0);
             continue;
@@ -502,6 +663,7 @@ static int WonderTrade_RefusalText(unsigned refusal, int fallback)
 
 static void WonderTrade_Show(WonderTradeApp *app, int state, int message)
 {
+    if (state == WT_APP_MENU) app->friendPicking = FALSE;
     if (state == WT_APP_MENU && app->network.customPreference == WT_CUSTOM_UNSET) {
         app->allowCustom = FALSE;
         state = WT_APP_CUSTOM;
@@ -512,6 +674,48 @@ static void WonderTrade_Show(WonderTradeApp *app, int state, int message)
     app->cursor = 0;
     app->touchBlocked = TRUE;
     WonderTrade_Draw(app);
+}
+
+static void ShowRoom(WonderTradeApp *app)
+{
+    int text = WonderTrade_Text_FriendTrade;
+    app->friendPicking = FALSE;
+    if (app->room.code[0]) {
+        text = WonderTrade_Text_FriendCode;
+        if (app->room.level) text = app->canReceivePreview ? WonderTrade_Text_PartnerOffer : WonderTrade_Text_CannotHold;
+        if (app->room.allowCustom != (app->network.customPreference == WT_CUSTOM_ON)) text = WonderTrade_Text_FriendMode;
+    }
+    WonderTrade_Show(app, WT_APP_FRIEND, text);
+}
+
+static void RoomCommand(WonderTradeApp *app, unsigned action)
+{
+    WtNetworkFriend command = {0};
+    command.action = action;
+    if (action != WT_FRIEND_INSPECT && action != WT_FRIEND_RECOVER) command.counter = app->roomCounter;
+    memcpy(command.code, action == WT_FRIEND_JOIN ? (const unsigned char *)app->keyboard.text : app->room.code, sizeof(command.code));
+    if (action == WT_FRIEND_CREATE || action == WT_FRIEND_JOIN) {
+        TrainerInfo *player = SaveData_GetTrainerInfo(app->fieldSystem->saveData);
+        for (int i = 0; i < TRAINER_NAME_LEN && player->name[i] != CHAR_EOS; ++i) {
+            command.trainer[2 * i] = (u8)player->name[i];
+            command.trainer[2 * i + 1] = (u8)(player->name[i] >> 8);
+        }
+        command.trainer[14] = (u8)player->id;
+        command.trainer[15] = (u8)(player->id >> 8);
+    } else if (action == WT_FRIEND_OFFER) {
+        command.slot = app->selectedSlot;
+        command.level = Pokemon_GetValue(Party_GetPokemonBySlotIndex(&app->partySnapshot, app->selectedSlot), MON_DATA_LEVEL, NULL);
+    } else if (action == WT_NETWORK_CONFIRM_FRIEND) {
+        command.slot = app->room.slot - 1;
+    }
+    app->friendPicking = FALSE;
+    app->roomAction = action;
+    if (WonderTradeNetwork_Friend(&app->network, &command))
+        WonderTrade_Show(app, WT_APP_PINGING, WonderTrade_Text_Pinging);
+    else {
+        app->roomAction = 0;
+        WonderTrade_Show(app, WT_APP_ERROR, WonderTrade_Text_PingError);
+    }
 }
 
 static void WonderTrade_Close(WonderTradeApp *app)
@@ -547,6 +751,7 @@ static void WonderTrade_FinishPicker(WonderTradeApp *app)
     WonderTrade_InitGraphics(app);
 
     if (slot < 0 || slot >= Party_GetCurrentCount(&app->partySnapshot)) {
+        if (app->friendPicking) ShowRoom(app);
         return;
     }
 
@@ -561,7 +766,7 @@ static void WonderTrade_FinishPicker(WonderTradeApp *app)
     }
 
     app->selectedSlot = slot;
-    WonderTrade_Show(app, WT_APP_CONFIRM, WonderTrade_Text_Confirm);
+    WonderTrade_Show(app, WT_APP_CONFIRM, app->friendPicking ? WonderTrade_Text_FriendPreview : WonderTrade_Text_Confirm);
 }
 
 /* Play the trade animation before a received Pokémon's card. FALSE leaves the
@@ -694,7 +899,11 @@ static void WonderTrade_Back(WonderTradeApp *app)
         WonderTrade_Show(app, WT_APP_MENU, app->network.tradePhase == WT_JOURNAL_IDLE ? WonderTrade_Text_Choose : WonderTrade_Text_Queued);
         return;
     }
-    if (app->state == WT_APP_CONFIRM) {
+    if (app->state == WT_APP_CODE || (app->state == WT_APP_CONFIRM && app->friendPicking)) {
+        ShowRoom(app);
+    } else if (app->state == WT_APP_FRIEND) {
+        WonderTrade_Show(app, WT_APP_MENU, WonderTrade_Text_Choose);
+    } else if (app->state == WT_APP_CONFIRM) {
         app->selectedSlot = -1;
         WonderTrade_Show(app, WT_APP_MENU, WonderTrade_Text_Choose);
     } else if (app->state == WT_APP_COLLECT_CONFIRM || app->state == WT_APP_CANCEL_CONFIRM) {
@@ -709,6 +918,30 @@ static void WonderTrade_Back(WonderTradeApp *app)
 static void WonderTrade_Activate(WonderTradeApp *app, int choice)
 {
     switch (app->state) {
+    case WT_APP_FRIEND: {
+        int labels[WT_MENU_MAX_ACTIONS];
+        WonderTrade_Actions(app, labels);
+        switch (labels[choice]) {
+        case WonderTrade_Text_CreateCode: RoomCommand(app, WT_FRIEND_CREATE); break;
+        case WonderTrade_Text_JoinCode:
+            CpKeyboard_Reset(&app->keyboard, WT_WIRE_FRIEND_CODE_SIZE);
+            app->keyboard.hex = TRUE;
+            app->keyboard.shown = TRUE;
+            WonderTrade_Show(app, WT_APP_CODE, WonderTrade_Text_FriendCodeInput);
+            break;
+        case WonderTrade_Text_OfferFriend:
+            app->friendPicking = TRUE;
+            WonderTrade_StartPicker(app);
+            break;
+        case WonderTrade_Text_ConfirmAction:
+            RoomCommand(app, WT_NETWORK_CONFIRM_FRIEND);
+            break;
+        case WonderTrade_Text_CheckStatus: RoomCommand(app, WT_FRIEND_INSPECT); break;
+        case WonderTrade_Text_CancelOffer: RoomCommand(app, WT_FRIEND_CANCEL); break;
+        default: WonderTrade_Back(app); break;
+        }
+        break;
+    }
     case WT_APP_RECOVERY:
         WonderTradeNetwork_Start(&app->network, &app->game);
         WonderTrade_Show(app, WT_APP_CONNECTING, WonderTrade_Text_Connecting);
@@ -722,6 +955,8 @@ static void WonderTrade_Activate(WonderTradeApp *app, int choice)
     case WT_APP_CANCEL_CONFIRM:
         if (choice == 1) {
             WonderTrade_Back(app);
+        } else if (app->state == WT_APP_CONFIRM && app->friendPicking) {
+            RoomCommand(app, WT_FRIEND_OFFER);
         } else {
             if (app->state == WT_APP_CONFIRM) WonderTradeNetwork_Trade(&app->network, app->selectedSlot);
             else WonderTradeNetwork_Collect(&app->network, app->state == WT_APP_CANCEL_CONFIRM);
@@ -729,7 +964,10 @@ static void WonderTrade_Activate(WonderTradeApp *app, int choice)
         }
         break;
     case WT_APP_MESSAGE:
-        WonderTrade_Back(app);
+        if (app->statusMessage == WonderTrade_Text_Explanation && choice == 0) {
+            app->allowCustom = app->network.customPreference == WT_CUSTOM_ON;
+            WonderTrade_Show(app, WT_APP_CUSTOM, WonderTrade_Text_CustomExplanation);
+        } else WonderTrade_Back(app);
         break;
     case WT_APP_ERROR:
         if (choice == 0) {
@@ -755,6 +993,8 @@ static void WonderTrade_Activate(WonderTradeApp *app, int choice)
             if (app->network.tradePhase == WT_JOURNAL_IDLE) WonderTrade_Show(app, WT_APP_MESSAGE,
                 JOY_HELD(PAD_BUTTON_SELECT) ? WonderTrade_Text_Diagnostics : WonderTrade_Text_Explanation);
             else WonderTrade_Show(app, WT_APP_CANCEL_CONFIRM, WonderTrade_Text_ConfirmCancel);
+        } else if (choice == 2 && app->network.tradePhase == WT_JOURNAL_IDLE && app->fieldSystem) {
+            RoomCommand(app, WT_FRIEND_RECOVER);
         } else if (choice == 2) {
             app->allowCustom = app->network.customPreference == WT_CUSTOM_ON;
             WonderTrade_Show(app, WT_APP_CUSTOM, WonderTrade_Text_CustomExplanation);
@@ -763,12 +1003,58 @@ static void WonderTrade_Activate(WonderTradeApp *app, int choice)
     }
 }
 
+static void KeyboardInput(WonderTradeApp *app)
+{
+    CpKeyboard *keyboard = &app->keyboard;
+    CpKeyboard previous = *keyboard;
+    u32 keys = gSystem.pressedKeys;
+    int index = -1;
+    if (!gSystem.touchHeld) app->touchBlocked = FALSE;
+    else if (!app->touchBlocked && gSystem.touchPressed)
+        index = CpKeyboard_Touch(keyboard, gSystem.touchX, gSystem.touchY);
+    if (index < 0) {
+        if ((keys & PAD_BUTTON_X) || ((keys & PAD_BUTTON_B) && !keyboard->length)) {
+            ShowRoom(app);
+            return;
+        }
+        if (keys & PAD_BUTTON_B) index = CP_KEY_INDEX_DELETE;
+        else if (keys & PAD_BUTTON_A) index = keyboard->cursor;
+    }
+    if (index >= 0 && CpKeyboard_Enabled(keyboard, index)) {
+        enum CpKeyKind action = CpKeyboard_Press(keyboard, index);
+        if (action == CP_KEY_JOIN) {
+            RoomCommand(app, WT_FRIEND_JOIN);
+            return;
+        }
+        if (action == CP_KEY_BACK) {
+            ShowRoom(app);
+            return;
+        }
+        keyboard->cursor = CpKeyboard_Move(keyboard, (keys & PAD_BUTTON_B) ? keyboard->cursor : index, 0, 0);
+    } else {
+        int dx = (keys & PAD_KEY_LEFT) ? -1 : (keys & PAD_KEY_RIGHT) ? 1 : 0;
+        int dy = (keys & PAD_KEY_UP) ? -1 : (keys & PAD_KEY_DOWN) ? 1 : 0;
+        if (!dx && !dy) return;
+        keyboard->cursor = CpKeyboard_Move(keyboard, keyboard->cursor, dx, dy);
+    }
+    if (keyboard->length != previous.length) {
+        Window_FillRectWithColor(&app->message, 15, 4, 24, 100, 16);
+        DrawCode(&app->message, (const unsigned char *)keyboard->text, keyboard->length);
+        Window_ScheduleCopyToVRAM(&app->message);
+    }
+    DrawKeyboard(app, &previous);
+}
+
 static void WonderTrade_HandleInput(WonderTradeApp *app)
 {
     int labels[WT_MENU_MAX_ACTIONS];
     int count = WonderTrade_Actions(app, labels);
+    if (app->state == WT_APP_CODE) {
+        KeyboardInput(app);
+        return;
+    }
     int touched = WtMenu_Touch(&app->touchBlocked, gSystem.touchPressed, gSystem.touchHeld,
-        gSystem.touchX, gSystem.touchY, count);
+        gSystem.touchX, gSystem.touchY + WT_MENU_TOP - WT_PLATINUM_MENU_TOP, count);
     if (app->state != WT_APP_RECOVERY && JOY_NEW(PAD_BUTTON_B | PAD_BUTTON_X)) {
         if (app->state == WT_APP_MESSAGE && JOY_NEW(PAD_BUTTON_X)) WonderTrade_Close(app);
         else WonderTrade_Back(app);
@@ -851,6 +1137,8 @@ static BOOL WonderTrade_Main(ApplicationManager *appMan, int *state)
         WonderTrade_HandleInput(app);
         if (app->state == WT_APP_CLOSING) return FALSE;
         if (app->network.state == WT_NET_ERROR) {
+            app->roomAction = 0;
+            app->friendPicking = FALSE;
             WonderTrade_Show(app, WT_APP_ERROR, app->network.error == WT_NET_ERROR_UNKNOWN_SAVE ? WonderTrade_Text_UnknownSave
                 : app->state == WT_APP_CONNECTING ? WonderTrade_Text_ConnectionError : WonderTrade_Text_PingError);
         } else if (app->network.state == WT_NET_CUSTOM) {
@@ -860,8 +1148,22 @@ static BOOL WonderTrade_Main(ApplicationManager *appMan, int *state)
             WonderTradeNetwork_Trade(&app->network, -1);
             WonderTrade_Show(app, WT_APP_PINGING, WonderTrade_Text_Pinging);
         } else if (app->network.state == WT_NET_RESPONSE) {
+            unsigned roomAction = app->roomAction;
+            app->roomAction = 0;
             app->selectedSlot = -1;
-            if (app->network.needsEntropy) WonderTrade_Show(app, WT_APP_MESSAGE, WonderTrade_Text_KeepPlaying);
+            if (roomAction && app->network.reply.operation == WT_OP_FRIEND) {
+                const WtWireReply *reply = &app->network.reply;
+                if (reply->result == WT_RESULT_OK) {
+                    app->roomCounter = reply->nextCounter;
+                    app->room = reply->body.room;
+                    app->canReceivePreview = app->room.level && WtGame_CanHold(&app->game, app->room.pokemon);
+                    ShowRoom(app);
+                } else {
+                    int text = reply->result == WT_RESULT_NOT_FOUND ? WonderTrade_Text_CheckFriendCode
+                        : reply->result == WT_RESULT_ILLEGAL_POKEMON ? WonderTrade_Text_Rejected : WonderTrade_Text_PingError;
+                    WonderTrade_Show(app, WT_APP_MESSAGE, text);
+                }
+            } else if (app->network.needsEntropy) WonderTrade_Show(app, WT_APP_MESSAGE, WonderTrade_Text_KeepPlaying);
             else if (!app->fieldSystem && app->network.canLeave) WonderTrade_Close(app);
             else if (app->network.completed && app->network.returned)
                 WonderTrade_Show(app, WT_APP_MESSAGE, WonderTrade_RefusalText(app->network.refusal, WonderTrade_Text_Returned));

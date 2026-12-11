@@ -1,7 +1,7 @@
 #ifndef COMPANION_UI_UI_H
 #define COMPANION_UI_UI_H
 
-#include "ui/keyboard.h"
+#include "wonder_trade/keyboard.h"
 #include "ui/model.h"
 
 /* The companion's screens as a state machine, after the patched game's
