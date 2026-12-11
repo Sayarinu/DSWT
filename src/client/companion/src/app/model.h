@@ -71,6 +71,7 @@ typedef struct CpApp {
     CpJournalStore store;
     CpGame game;
     CpFont font;
+    CpTradeTheme tradeTheme;
     CpPartyIcons icons;
     WtGame adapter;
     CpAdapterData romData;

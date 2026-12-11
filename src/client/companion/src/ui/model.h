@@ -6,6 +6,7 @@
 #include "companion_text.h"
 #include "wonder_trade/wire.h"
 #include "game/text.h"
+#include "game/trade_theme.h"
 #include "game/portrait.h"
 #include "game/party_icon.h"
 #include "platform/wifi_status.h"
@@ -174,6 +175,7 @@ typedef struct CpUiModel {
     /* The opened ROM's system font (CpGame_Font), to draw game-encoded names
      * as the game does; NULL draws them with the companion font. */
     const CpFont *font;
+    const CpTradeTheme *tradeTheme;
     int recovery; /* the journal needs recovery before anything else */
     unsigned partyCount;
     CpUiPokemon party[CP_UI_PARTY_MAX];

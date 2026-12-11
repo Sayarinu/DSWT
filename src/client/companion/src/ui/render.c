@@ -90,7 +90,8 @@ static void Box(CpScreen *screen, unsigned base, int x, int y, int w, int h, uns
 /* A white text window with the frame around it, as Window_DrawStandardFrame. */
 static void Window(CpScreen *screen, int x, int y, int w, int h)
 {
-    Box(screen, CP_TILE_FRAME, x - 1, y - 1, w + 2, h + 2, CP_PAL_BACKDROP);
+    Box(screen, screen->theme ? CP_TILE_GAME_FRAME : CP_TILE_FRAME, x - 1, y - 1, w + 2, h + 2,
+        screen->theme ? CP_PAL_GAME_FRAME : CP_PAL_BACKDROP);
     CpCanvas_Fill(&screen->text, x * 8, y * 8, w * 8, h * 8, CP_INK_FILL);
 }
 
@@ -117,7 +118,7 @@ static void StatusMark(CpCanvas *canvas, int x, int y, int shiny)
     }
 }
 
-static void Header(CpScreen *screen)
+static void Header(CpScreen *screen, const CpFont *font)
 {
     int x;
     CpCanvas_Fill(&screen->text, 0, 0, CP_CANVAS_WIDTH, 24, 0);
@@ -126,7 +127,12 @@ static void Header(CpScreen *screen)
         Put(screen, x, 1, ENTRY(CP_TILE_HEADER, CP_PAL_BACKDROP));
         Put(screen, x, 2, ENTRY(CP_TILE_HEADER_EDGE, CP_PAL_BACKDROP));
     }
-    CpCanvas_Text(&screen->text, TITLE_X * 8, TITLE_Y * 8, "DSWT", (CpInk){CP_INK_TITLE, CP_INK_STRIPE});
+    CpInk ink = {CP_INK_TITLE, CP_INK_STRIPE};
+    if (screen->theme && font) {
+        uint16_t title[] = {'D', 'S', 'W', 'T', CP_CHAR_EOS};
+        if (!font->nftr) CpGameText_FromAscii(title, 5, "DSWT");
+        CpCanvas_GameText(&screen->text, TITLE_X * 8, TITLE_Y * 8, title, 5, font, ink);
+    } else CpCanvas_Text(&screen->text, TITLE_X * 8, TITLE_Y * 8, "DSWT", ink);
 }
 
 static void Clear(CpScreen *screen)
@@ -859,9 +865,13 @@ static void DrawBottom(const CpUi *ui, const CpUiModel *model, CpScreen *bottom)
 
 void CpRender_Draw(const CpUi *ui, const CpUiModel *model, CpScreen *top, CpScreen *bottom)
 {
+    int tradeScreen = ui->state == CP_UI_MENU || ui->state == CP_UI_PINGING || ui->state == CP_UI_RECEIVED ||
+        ui->state == CP_UI_FRIEND || ui->state == CP_UI_FRIEND_CODE || ui->friendPicking ||
+        (ui->state == CP_UI_SUMMARY && ui->summaryReturn == CP_UI_FRIEND);
+    top->theme = bottom->theme = tradeScreen ? model->tradeTheme : NULL;
     sLanguage = CpUi_Language(ui, model);
     DrawTop(ui, model, top);
     DrawBottom(ui, model, bottom);
-    Header(top);
-    Header(bottom);
+    Header(top, model->font);
+    Header(bottom, model->font);
 }
