@@ -11,6 +11,8 @@ int main(void)
     static const int labels[] = {
         WT_TEXT_TRADE, WT_TEXT_INFO, WT_TEXT_EXIT, WT_TEXT_RETRY, WT_TEXT_BACK, WT_TEXT_CANCEL, WT_TEXT_COLLECT,
         WT_TEXT_CANCEL_OFFER, WT_TEXT_CONFIRM_ACTION, WT_TEXT_RECOVERY_ACTION,
+        WT_TEXT_FRIEND_TRADE, WT_TEXT_CREATE_CODE, WT_TEXT_JOIN_CODE, WT_TEXT_OFFER_FRIEND,
+        WT_TEXT_CHECK_STATUS, WT_TEXT_OPTIONS,
     };
     assert(WT_GEN5_TITLE_Y + WT_GEN5_TITLE_HEIGHT <= WT_GEN5_BAR_ROWS);
     assert(WT_GEN5_TITLE_X + WT_GEN5_TITLE_WIDTH <= WT_GEN5_SCREEN_COLUMNS);
@@ -34,6 +36,14 @@ int main(void)
     assert(WtGen5_TextLines(gWtText[WT_TEXT_COMPLETED]) + 2 <= WT_GEN5_MESSAGE_LINES);
     assert(WtGen5_TextLines(gWtText[WT_TEXT_CONNECTION_ERROR]) + 1 <= WT_GEN5_MESSAGE_LINES);
     assert(WtGen5_TextLines(gWtText[WT_TEXT_PING_ERROR]) + 1 <= WT_GEN5_MESSAGE_LINES);
+    /* A room adds the code, trainer, nickname, and species/level rows. */
+    assert(WtGen5_TextLines(gWtText[WT_TEXT_PARTNER_OFFER]) + 4 <= WT_GEN5_MESSAGE_LINES);
+    assert(WtGen5_TextLines(gWtText[WT_TEXT_CANNOT_RECEIVE_OFFER]) + 4 <= WT_GEN5_MESSAGE_LINES);
+    assert(WtGen5_TextLines(gWtText[WT_TEXT_FRIEND_MODE]) + 4 <= WT_GEN5_MESSAGE_LINES);
+    for (unsigned i = 0; i < 16; ++i) {
+        const unsigned short *digit = gWtText[WT_TEXT_DIGIT_0 + i];
+        assert(digit[0] == (unsigned)"0123456789abcdef"[i] && !digit[1]);
+    }
     /* A button holds one line of up to 23 characters. */
     for (unsigned i = 0; i < sizeof(labels) / sizeof(labels[0]); ++i) {
         int length = 0;

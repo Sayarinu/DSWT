@@ -251,6 +251,7 @@ typedef char WtPartySizeCheck[sizeof(WtParty) == 0x534 && sizeof(WtPartyPokemon)
 #define WT_PARAM_IS_NICKNAMED 0x75
 #define WT_PARAM_OT_NAME_RAW 0x8E
 #define WT_PARAM_OT_GENDER 0x9A
+#define WT_PARAM_LEVEL 0x9E
 #define WT_PARAM_HP 0xA0
 #define WT_PARAM_EGG_OR_BAD_EGG 0xAA
 #define WT_PERSONAL_FRIENDSHIP 22
@@ -313,6 +314,7 @@ void GAME_DATA_WriteToSave(struct GameData *gd);
 struct MyStatus *MYSTATUS_Create(int heapId);
 const u16 *MYSTATUS_GetName(const struct MyStatus *status);
 void MYSTATUS_CopyName(u16 *dest, const u16 *src);
+u16 MYSTATUS_GetIdLow16(const struct MyStatus *status);
 void MYSTATUS_SetSex(struct MyStatus *status, u32 sex);
 u32 POKETRADE_PROC_StartRequest8(void *proc, u32 *seq, void *procWork, void *work);
 u32 POKETRADE_PROC_Main(void *proc, u32 *seq, void *procWork, void *work);

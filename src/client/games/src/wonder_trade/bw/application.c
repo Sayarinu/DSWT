@@ -89,6 +89,11 @@ enum WtAppState {
     WT_APP_PINGING,
     WT_APP_MENU,
     WT_APP_CUSTOM,
+    WT_APP_OPTIONS,
+    WT_APP_FRIEND,
+    WT_APP_CODE_GROUP,
+    WT_APP_CODE_DIGIT,
+    WT_APP_JOIN_CONFIRM,
     WT_APP_PICKER_FADE,
     WT_APP_PICKER,
     WT_APP_CONFIRM,
@@ -108,7 +113,11 @@ enum WtAppState {
 
 struct WtApp {
     WonderTradeNetwork network;
-    BOOL allowCustom;
+    BOOL allowCustom, friendPicking, canReceivePreview;
+    unsigned roomAction, codeGroup, codeLength;
+    uint64_t roomCounter;
+    WtFriendView room;
+    u8 typedCode[WT_WIRE_FRIEND_CODE_SIZE];
     WtGame game;
     /* The screen, from WT_SCREEN_HEAPID; font is NULL while it is closed. */
     struct GfFont *font;
@@ -298,44 +307,6 @@ static void Number(u16 *out, unsigned value)
     out[i] = 0;
 }
 
-static int Actions(const WtApp *app, int labels[MAX_ACTIONS])
-{
-    switch (app->state) {
-    case WT_APP_MENU:
-        labels[0] = app->network.tradePhase == WT_JOURNAL_IDLE ? WT_TEXT_TRADE : WT_TEXT_COLLECT;
-        labels[1] = app->network.tradePhase == WT_JOURNAL_IDLE ? WT_TEXT_INFO : WT_TEXT_CANCEL_OFFER;
-        labels[2] = WT_TEXT_CUSTOM_SETTINGS;
-        labels[3] = WT_TEXT_EXIT;
-        return 4;
-    case WT_APP_CUSTOM:
-        labels[0] = app->allowCustom ? WT_TEXT_CUSTOM_ON : WT_TEXT_CUSTOM_OFF;
-        labels[1] = WT_TEXT_CONFIRM_ACTION;
-        labels[2] = WT_TEXT_BACK;
-        return 3;
-    case WT_APP_CONFIRM: case WT_APP_COLLECT_CONFIRM: case WT_APP_CANCEL_CONFIRM:
-        labels[0] = WT_TEXT_CONFIRM_ACTION;
-        labels[1] = WT_TEXT_BACK;
-        return 2;
-    case WT_APP_ERROR:
-        labels[0] = WT_TEXT_RETRY;
-        if (!app->network.canLeave) return 1;
-        labels[1] = WT_TEXT_EXIT;
-        return 2;
-    case WT_APP_MESSAGE: case WT_APP_RECEIVED:
-        labels[0] = WT_TEXT_BACK;
-        return 1;
-    case WT_APP_RECOVERY:
-        labels[0] = WT_TEXT_RECOVERY_ACTION;
-        return 1;
-    case WT_APP_CONNECTING: case WT_APP_PINGING:
-        if (!app->network.canLeave || app->boot) return 0;
-        labels[0] = WT_TEXT_CANCEL;
-        return 1;
-    default:
-        return 0;
-    }
-}
-
 static WtParty *Party(const WtApp *app)
 {
     return POKEPARTY_GetSaveData(app->game.save);
@@ -346,6 +317,21 @@ static int PartyCount(const WtApp *app)
     int count = Party(app)->count;
     return count < WT_PARTY_SIZE ? count : WT_PARTY_SIZE;
 }
+
+static const u16 *RoomTrainer(WtApp *app, u16 *id)
+{
+    struct MyStatus *player = GAME_DATA_GetMyStatus(app->gameData);
+    *id = MYSTATUS_GetIdLow16(player);
+    return MYSTATUS_GetName(player);
+}
+
+static u8 RoomLevel(WtApp *app, int slot)
+{
+    return (u8)POKE_TOOL_GetPartyValue(&Party(app)->members[slot], WT_PARAM_LEVEL, 0);
+}
+
+#include "../bw2/friend_menu.h"
+
 
 /* A button's text. */
 static struct Strbuf *Label(int text)
@@ -404,6 +390,8 @@ static void Draw(WtApp *app)
     Screen_Transfer(app->titleWindow, BG_TEXT);
     BMP_Clear(BMP_WIN_GetBmp(app->messageWindow), TEXT_BACKGROUND);
     y = Screen_Text(app, gWtText[app->message], 0, 0);
+    if (app->state == WT_APP_FRIEND || app->state == WT_APP_CODE_GROUP || app->state == WT_APP_CODE_DIGIT ||
+        app->state == WT_APP_JOIN_CONFIRM) DrawFriend(app, y);
     if (app->state == WT_APP_RECEIVED && app->network.hasReceived) {
         Screen_Print(app, gWtText[WT_TEXT_RECEIVED], 32, 0, y);
         Screen_Print(app, app->network.received.nickname, WT_GAME_NAME_LENGTH, 100, y);
@@ -466,6 +454,7 @@ static void Connect(WtApp *app)
 
 static void Back(WtApp *app)
 {
+    if (FriendBack(app)) return;
     if (app->state == WT_APP_CUSTOM && app->network.customPreference != WT_CUSTOM_UNSET) {
         Show(app, WT_APP_MENU, app->network.tradePhase == WT_JOURNAL_IDLE ? WT_TEXT_CHOOSE : WT_TEXT_QUEUED);
         return;
@@ -491,7 +480,7 @@ static void Pick(WtApp *app, int slot)
         Show(app, WT_APP_MESSAGE, WT_TEXT_DUPLICATE);
     } else {
         app->selectedSlot = slot;
-        Show(app, WT_APP_CONFIRM, WT_TEXT_CONFIRM);
+        Show(app, WT_APP_CONFIRM, app->friendPicking ? WT_TEXT_STAGE_OFFER : WT_TEXT_CONFIRM);
     }
 }
 
@@ -546,11 +535,13 @@ static void Picker_Update(WtApp *app)
     Screen_Init(app);
     app->fade = WT_FADE_FRAMES;
     if (slot >= 0 && slot < PartyCount(app)) Pick(app, slot);
+    else if (app->friendPicking) ShowFriend(app);
     else Show(app, WT_APP_MENU, WT_TEXT_CHOOSE);
 }
 
 static void Activate(WtApp *app, int choice)
 {
+    if (FriendActivate(app, choice)) return;
     switch (app->state) {
     case WT_APP_RECOVERY:
         Connect(app);
@@ -562,6 +553,10 @@ static void Activate(WtApp *app, int choice)
         if (choice == 1) {
             Back(app);
         } else {
+            if (app->state == WT_APP_CONFIRM && app->friendPicking) {
+                FriendCommand(app, WT_FRIEND_OFFER);
+                break;
+            }
             if (app->state == WT_APP_CONFIRM) WonderTradeNetwork_Trade(&app->network, app->selectedSlot);
             else WonderTradeNetwork_Collect(&app->network, app->state == WT_APP_CANCEL_CONFIRM);
             Show(app, WT_APP_PINGING, WT_TEXT_PINGING);
@@ -586,6 +581,12 @@ static void Activate(WtApp *app, int choice)
         } else Back(app);
         break;
     case WT_APP_MENU:
+        app->friendPicking = FALSE;
+        if (app->gameData && app->network.tradePhase == WT_JOURNAL_IDLE && (choice == 1 || choice == 2)) {
+            if (choice == 1) FriendCommand(app, WT_FRIEND_RECOVER);
+            else Show(app, WT_APP_OPTIONS, WT_TEXT_OPTIONS);
+            break;
+        }
         if (choice == 0) {
             if (app->network.tradePhase == WT_JOURNAL_IDLE) Picker_Start(app);
             else Show(app, WT_APP_COLLECT_CONFIRM, WT_TEXT_CONFIRM_COLLECT);
@@ -807,6 +808,7 @@ BOOL WtApp_Update(WtApp *app)
         Input(app);
         if (app->state == WT_APP_CLOSING) return FALSE;
         if (app->network.state == WT_NET_ERROR) {
+            app->roomAction = 0;
             Show(app, WT_APP_ERROR, app->network.error == WT_NET_ERROR_UNKNOWN_SAVE ? WT_TEXT_UNKNOWN_SAVE
                 : app->state == WT_APP_CONNECTING ? WT_TEXT_CONNECTION_ERROR : WT_TEXT_PING_ERROR);
         } else if (app->network.state == WT_NET_CUSTOM) {
@@ -816,7 +818,7 @@ BOOL WtApp_Update(WtApp *app)
             WonderTradeNetwork_Trade(&app->network, -1);
             Show(app, WT_APP_PINGING, WT_TEXT_PINGING);
         } else if (app->network.state == WT_NET_RESPONSE) {
-            Responded(app);
+            if (!FriendResponse(app)) Responded(app);
         }
         return FALSE;
     }
