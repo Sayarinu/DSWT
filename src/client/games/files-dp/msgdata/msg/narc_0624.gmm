@@ -550,4 +550,144 @@
 		<language name="Japanese">この　レポ－トは　べつの\nミラクルこうかん　サ－バ－に\nとうろく　されているので\nここでは　こうかん　できません</language>
 		<language name="Korean">이 리포트는 다른\n미라클교환 서버에\n등록되어 있어서\n여기서 교환할 수 없습니다</language>
 	</row>
+	<row id="WonderTrade_Text_FriendTrade" index="55">
+		<attribute name="window_context_name">used</attribute>
+		<language name="English">Friend Trade</language>
+		<language name="French">Échange entre amis</language>
+		<language name="German">Freundestausch</language>
+		<language name="Italian">Scambio con amici</language>
+		<language name="Spanish">Intercambio con amigos</language>
+		<language name="Japanese">ともだちとこうかん</language>
+		<language name="Korean">친구와 교환</language>
+	</row>
+	<row id="WonderTrade_Text_CreateCode" index="56">
+		<attribute name="window_context_name">used</attribute>
+		<language name="English">Create a code</language>
+		<language name="French">Créer un code</language>
+		<language name="German">Code erstellen</language>
+		<language name="Italian">Crea un codice</language>
+		<language name="Spanish">Crear código</language>
+		<language name="Japanese">コ－ドをつくる</language>
+		<language name="Korean">코드 만들기</language>
+	</row>
+	<row id="WonderTrade_Text_JoinCode" index="57">
+		<attribute name="window_context_name">used</attribute>
+		<language name="English">Enter a code</language>
+		<language name="French">Saisir un code</language>
+		<language name="German">Code eingeben</language>
+		<language name="Italian">Inserisci codice</language>
+		<language name="Spanish">Introducir código</language>
+		<language name="Japanese">コ－ドをいれる</language>
+		<language name="Korean">코드 입력</language>
+	</row>
+	<row id="WonderTrade_Text_OfferFriend" index="58">
+		<attribute name="window_context_name">used</attribute>
+		<language name="English">Choose Pokémon</language>
+		<language name="French">Choisir un Pokémon</language>
+		<language name="German">Pokémon wählen</language>
+		<language name="Italian">Scegli Pokémon</language>
+		<language name="Spanish">Elegir Pokémon</language>
+		<language name="Japanese">ポケモンをえらぶ</language>
+		<language name="Korean">포켓몬 고르기</language>
+	</row>
+	<row id="WonderTrade_Text_CheckStatus" index="59">
+		<attribute name="window_context_name">used</attribute>
+		<language name="English">Check status</language>
+		<language name="French">Vérifier</language>
+		<language name="German">Status prüfen</language>
+		<language name="Italian">Controlla</language>
+		<language name="Spanish">Comprobar</language>
+		<language name="Japanese">かくにん</language>
+		<language name="Korean">상태 확인</language>
+	</row>
+	<row id="WonderTrade_Text_CheckFriendCode" index="60">
+		<attribute name="window_context_name">used</attribute>
+		<language name="English">Check the code, generation\nand Custom Trade setting.</language>
+		<language name="French">Vérifiez le code, la génération\net le mode personnalisé.</language>
+		<language name="German">Prüft Code, Generation und\nEinstellung für eigene Pokémon.</language>
+		<language name="Italian">Verifica codice, generazione\ne modalità di scambio.</language>
+		<language name="Spanish">Revisa el código, la generación\ny el modo de intercambio.</language>
+		<language name="Japanese">コ－ドと　せだいと\nカスタムせっていを　かくにん！</language>
+		<language name="Korean">코드와 세대, 커스텀 교환\n설정을 확인하세요.</language>
+	</row>
+	<row id="WonderTrade_Text_FriendMode" index="61">
+		<attribute name="window_context_name">used</attribute>
+		<language name="English">Custom Trade settings differ.</language>
+		<language name="French">Les modes sont différents.</language>
+		<language name="German">Andere Tausch-Einstellung.</language>
+		<language name="Italian">Modalità di scambio diversa.</language>
+		<language name="Spanish">El modo de intercambio difiere.</language>
+		<language name="Japanese">カスタムせっていが　ちがいます。</language>
+		<language name="Korean">커스텀 교환 설정이 다릅니다.</language>
+	</row>
+	<row id="WonderTrade_Text_FriendPreview" index="62">
+		<attribute name="window_context_name">used</attribute>
+		<language name="English">Show this Pokémon?</language>
+		<language name="French">Montrer ce Pokémon ?</language>
+		<language name="German">Dieses Pokémon zeigen?</language>
+		<language name="Italian">Mostrare questo Pokémon?</language>
+		<language name="Spanish">¿Mostrar este Pokémon?</language>
+		<language name="Japanese">このポケモンを　みせますか？</language>
+		<language name="Korean">이 포켓몬을 보여 줄까요?</language>
+	</row>
+	<row id="WonderTrade_Text_FriendCode" index="63">
+		<attribute name="window_context_name">used</attribute>
+		<language name="English">Trade code</language>
+		<language name="French">Code d’échange</language>
+		<language name="German">Tauschcode</language>
+		<language name="Italian">Codice di scambio</language>
+		<language name="Spanish">Código de intercambio</language>
+		<language name="Japanese">こうかんコ－ド</language>
+		<language name="Korean">교환 코드</language>
+	</row>
+	<row id="WonderTrade_Text_FriendCodeInput" index="64">
+		<attribute name="window_context_name">used</attribute>
+		<language name="English">A: Enter   B: Erase</language>
+		<language name="French">A : Saisir   B : Effacer</language>
+		<language name="German">A: Eingabe   B: Löschen</language>
+		<language name="Italian">A: Inserisci   B: Elimina</language>
+		<language name="Spanish">A: Introducir   B: Borrar</language>
+		<language name="Japanese">Ａ：にゅうりょく　Ｂ：けす</language>
+		<language name="Korean">A: 입력   B: 지우기</language>
+	</row>
+	<row id="WonderTrade_Text_PartnerOffer" index="65">
+		<attribute name="window_context_name">used</attribute>
+		<language name="English">Friend’s offer</language>
+		<language name="French">Offre de l’ami</language>
+		<language name="German">Angebot des Freundes</language>
+		<language name="Italian">Offerta dell’amico</language>
+		<language name="Spanish">Oferta de tu amigo</language>
+		<language name="Japanese">あいての　ポケモン</language>
+		<language name="Korean">친구가 제시한 포켓몬</language>
+	</row>
+	<row id="WonderTrade_Text_KeySpace" index="66">
+		<attribute name="window_context_name">used</attribute>
+		<language name="English">Space</language>
+		<language name="French">Espace</language>
+		<language name="German">Leertaste</language>
+		<language name="Italian">Spazio</language>
+		<language name="Spanish">Espacio</language>
+		<language name="Japanese">くうはく</language>
+		<language name="Korean">스페이스</language>
+	</row>
+	<row id="WonderTrade_Text_KeyDelete" index="67">
+		<attribute name="window_context_name">used</attribute>
+		<language name="English">Delete</language>
+		<language name="French">Effacer</language>
+		<language name="German">Löschen</language>
+		<language name="Italian">Cancella</language>
+		<language name="Spanish">Borrar</language>
+		<language name="Japanese">けす</language>
+		<language name="Korean">지우기</language>
+	</row>
+	<row id="WonderTrade_Text_KeyHide" index="68">
+		<attribute name="window_context_name">used</attribute>
+		<language name="English">Hide</language>
+		<language name="French">Masquer</language>
+		<language name="German">Verbergen</language>
+		<language name="Italian">Nascondi</language>
+		<language name="Spanish">Ocultar</language>
+		<language name="Japanese">かくす</language>
+		<language name="Korean">숨기기</language>
+	</row>
 </body>
