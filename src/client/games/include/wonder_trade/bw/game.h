@@ -50,6 +50,7 @@ void GF_OVERLAY_Unload(s32 id);
 /* Input and sleep (arm9/key.h, arm9/touchpanel.h, arm9/ui.h). */
 u32 KEY_GetCont(void);
 u32 KEY_GetTrg(void);
+u32 TOUCHPANEL_GetPointTrg(u32 *x, u32 *y);
 u32 TOUCHPANEL_GetPointCont(u32 *x, u32 *y);
 void UI_SetKeepAwakeFlagsGlobal(u8 flags);
 void UI_ClearKeepAwakeFlagsGlobal(u8 flags);
@@ -132,6 +133,8 @@ u32 BMP_WIN_Delete(struct BmpWin *win);
 void BMP_WIN_TransferChars(struct BmpWin *win);
 void BMP_WIN_MakeScreen(struct BmpWin *win);
 struct Bmp *BMP_WIN_GetBmp(struct BmpWin *win);
+void BMP_WIN_ClearScreen(struct BmpWin *win);
+void BMP_FillRect(struct Bmp *bmp, u32 x, u32 y, u32 width, u16 height, u8 color);
 void BMP_Clear(struct Bmp *bmp, u8 value);
 /* The window frame: its characters and palette, and drawn around a window (0 transfers the screen at once). */
 void BMP_MENUWORK_LoadCharAndPltt(u32 layer, u32 tileOffset, u32 palette, u32 frameId, u16 heapId);
@@ -251,6 +254,7 @@ typedef char WtPartySizeCheck[sizeof(WtParty) == 0x534 && sizeof(WtPartyPokemon)
 #define WT_PARAM_IS_NICKNAMED 0x75
 #define WT_PARAM_OT_NAME_RAW 0x8E
 #define WT_PARAM_OT_GENDER 0x9A
+#define WT_PARAM_LEVEL 0x9E
 #define WT_PARAM_HP 0xA0
 #define WT_PARAM_EGG_OR_BAD_EGG 0xAA
 #define WT_PERSONAL_FRIENDSHIP 22
@@ -313,6 +317,7 @@ void GAME_DATA_WriteToSave(struct GameData *gd);
 struct MyStatus *MYSTATUS_Create(int heapId);
 const u16 *MYSTATUS_GetName(const struct MyStatus *status);
 void MYSTATUS_CopyName(u16 *dest, const u16 *src);
+u16 MYSTATUS_GetIdLow16(const struct MyStatus *status);
 void MYSTATUS_SetSex(struct MyStatus *status, u32 sex);
 u32 POKETRADE_PROC_StartRequest8(void *proc, u32 *seq, void *procWork, void *work);
 u32 POKETRADE_PROC_Main(void *proc, u32 *seq, void *procWork, void *work);

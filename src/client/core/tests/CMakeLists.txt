@@ -151,7 +151,8 @@ target_compile_options(musical_area_test PRIVATE -Wall -Wextra -Werror -fsanitiz
 target_link_options(musical_area_test PRIVATE -fsanitize=address,undefined)
 add_test(NAME musical_area_test COMMAND musical_area_test)
 # The Generation V text is UTF-16, as the games' wide characters.
-add_executable(gen5_screen_test ../../games/tests/gen5_screen_test.c ../../games/src/wonder_trade/bw2/text.c)
+add_executable(gen5_screen_test ../../games/tests/gen5_screen_test.c ../../games/src/wonder_trade/bw2/text.c
+               ../src/wonder_trade/keyboard.c)
 target_include_directories(musical_area_test PRIVATE ../../games/include)
 target_include_directories(gen5_screen_test PRIVATE ../include ../../games/include)
 target_compile_options(gen5_screen_test PRIVATE -fshort-wchar -Wall -Wextra -Werror -fsanitize=address,undefined)
