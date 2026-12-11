@@ -67,6 +67,22 @@ static unsigned Lightness(uint16_t color)
     return 3u * (color & 31) + 6u * (color >> 5 & 31) + (color >> 10 & 31);
 }
 
+/* Relative luminance of an RGB555 colour, scaled to 1000. */
+static unsigned Luminance(uint16_t color)
+{
+    static const uint16_t linear[32] = {
+        0, 2, 5, 10, 15, 22, 31, 42, 54, 69, 85, 103, 124, 147, 172, 199,
+        229, 262, 296, 334, 374, 417, 462, 510, 561, 615, 672, 731, 794, 859, 928, 1000
+    };
+    return (213u * linear[color & 31] + 715u * linear[color >> 5 & 31] + 72u * linear[color >> 10 & 31]) / 1000;
+}
+
+static int Legible(unsigned a, unsigned b)
+{
+    unsigned light = a > b ? a : b, dark = a > b ? b : a;
+    return 2 * (light + 50) >= 9 * (dark + 50);
+}
+
 static unsigned CenterColor(const uint8_t *tile)
 {
     unsigned counts[16] = {0}, most = 0;
@@ -112,6 +128,7 @@ void CpRender_Palette(const CpTradeTheme *theme, unsigned bank, uint16_t colors[
             colors[1 + i] = C(r, g, b);
         }
     } else if (bank == CP_PAL_TEXT) {
+        colors[CP_INK_DARK] = 0;
         unsigned center = CenterColor(theme->panel + 4 * 32);
         if (!center || Lightness(theme->panelPalette[center]) > 150) {
             colors[CP_INK_WHITE] = C(5, 5, 6);
@@ -753,6 +770,19 @@ static void DrawTop(const CpUi *ui, const CpUiModel *model, CpScreen *top)
     if (ui->state == CP_UI_FRIEND && model->room.paired) FriendTrainer(model, top, card == CP_UI_CARD_RECEIVED);
 }
 
+static unsigned ButtonLuminance(const CpTradeTheme *theme, unsigned palette, int tx, int ty)
+{
+    unsigned selected = palette == CP_PAL_SELECTED;
+    unsigned face = CenterColor(theme->button[selected] + (CP_THEME_BUTTON_COLS + 2) * 32);
+    if (!face) {
+        unsigned tile = theme->backdrop[ty * 32 + tx] & 1023;
+        return Luminance(theme->backdropPalette[CenterColor(theme->tiles + tile * 32)]);
+    }
+    uint16_t colors[16];
+    CpRender_Palette(theme, palette, colors);
+    return Luminance(colors[face]);
+}
+
 static CpInk ButtonFace(CpScreen *screen, int x, int y, int w, int h, unsigned palette)
 {
     if (!screen->theme) {
@@ -779,9 +809,8 @@ static CpInk ButtonFace(CpScreen *screen, int x, int y, int w, int h, unsigned p
             Marker(screen, x * 8 + 1, y * 8 + (h * 8 - 9) / 2);
         }
     }
-    unsigned face = CenterColor(theme->button[selected] + (CP_THEME_BUTTON_COLS + 2) * 32);
-    return Lightness(theme->buttonPalette[selected][face]) < 150
-        ? (CpInk){CP_INK_FILL, CP_INK_DARK} : kDark;
+    unsigned background = ButtonLuminance(theme, palette, x + w / 2, y + h / 2);
+    return Legible(background, 0) ? kDark : (CpInk){CP_INK_FILL, CP_INK_DARK};
 }
 
 static void DrawButton(CpScreen *bottom, int x, int y, int w, int h, const char *label, unsigned palette)
@@ -790,12 +819,16 @@ static void DrawButton(CpScreen *bottom, int x, int y, int w, int h, const char 
     if (bottom->theme && palette != CP_PAL_DISABLED) {
         CpFamily family = bottom->theme->family;
         if (family == CP_FAMILY_HGSS || family == CP_FAMILY_BW || family == CP_FAMILY_B2W2) {
-            ink = family == CP_FAMILY_HGSS ? (CpInk){palette == CP_PAL_SELECTED ? 4 : 1, 0} : (CpInk){14, 15};
-            for (int ty = y / 8; ty < (y + h) / 8; ++ty)
-                for (int tx = x / 8; tx < (x + w) / 8; ++tx) {
-                    unsigned cell = (unsigned)(ty * 32 + tx);
-                    bottom->textMap[cell] = ENTRY(cell, palette);
-                }
+            CpInk native = family == CP_FAMILY_HGSS ? (palette == CP_PAL_SELECTED ? (CpInk){4, 5} : (CpInk){1, 2}) : (CpInk){14, 15};
+            unsigned nativeLum = Luminance(bottom->theme->buttonPalette[palette == CP_PAL_SELECTED][native.fg]);
+            if (Legible(nativeLum, ButtonLuminance(bottom->theme, palette, (x + w / 2) / 8, (y + h / 2) / 8))) {
+                ink = native;
+                for (int ty = y / 8; ty < (y + h) / 8; ++ty)
+                    for (int tx = x / 8; tx < (x + w) / 8; ++tx) {
+                        unsigned cell = (unsigned)(ty * 32 + tx);
+                        bottom->textMap[cell] = ENTRY(cell, palette);
+                    }
+            }
         }
     }
     CpCanvas_Text(&bottom->text, x + (w - CpText_Width(label)) / 2, y + (h - 16) / 2, label, ink);

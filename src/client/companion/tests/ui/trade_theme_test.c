@@ -91,6 +91,52 @@ static void Draw(void)
     assert(!top.theme && !bottom.theme && HasFrame(CP_TILE_FRAME, CP_PAL_BACKDROP));
 }
 
+static void CheckButtonLabel(int x, int y, int w, int h, unsigned faceBank, unsigned inkBank, unsigned ink)
+{
+    unsigned center = (unsigned)((y + h / 2) / 8 * 32 + (x + w / 2) / 8);
+    assert((bottom.map[center] >> 12) == faceBank);
+    assert((bottom.textMap[center] >> 12) == inkBank);
+    for (int py = y; py < y + h; ++py)
+        for (int px = x; px < x + w; ++px)
+            if (CpCanvas_Get(&bottom.text, px, py) == ink) return;
+    assert(0 && "expected button label ink");
+}
+
+static void CheckButtonContrast(void)
+{
+    static CpUiDemo demo;
+    CpUiDemo_Init(&demo, Companion_Language_en_US);
+    CpUi ui = {.state = CP_UI_MENU};
+    demo.model.tradeTheme = &theme;
+    theme.family = CP_FAMILY_HGSS;
+    theme.tileCount = 1;
+    memset(theme.button, 0x33, sizeof(theme.button));
+    theme.buttonPalette[0][3] = 0x6f37; /* Pale teal face, white ink. */
+    theme.buttonPalette[1][3] = 0x3bff; /* Pale yellow face, white ink. */
+    theme.buttonPalette[0][1] = theme.buttonPalette[1][4] = 0x7fff;
+    CpRender_Draw(&ui, &demo.model, &top, &bottom);
+    CheckButtonLabel(80, 48, 96, 16, CP_PAL_SELECTED, CP_PAL_TEXT, CP_INK_DARK);
+    CheckButtonLabel(80, 88, 96, 16, CP_PAL_BUTTON, CP_PAL_TEXT, CP_INK_DARK);
+
+    theme.buttonPalette[1][3] = 0;
+    CpRender_Draw(&ui, &demo.model, &top, &bottom);
+    CheckButtonLabel(80, 48, 96, 16, CP_PAL_SELECTED, CP_PAL_SELECTED, 4);
+
+    ui.state = CP_UI_FRIEND_CODE;
+    CpKeyboard_Reset(&ui.keyboard, 10);
+    ui.keyboard.hex = 1;
+    CpRender_Draw(&ui, &demo.model, &top, &bottom);
+    for (int i = 0; i < CP_KEY_COUNT; ++i) {
+        CpKey key;
+        CpKeyboard_Key(&ui.keyboard, i, &key);
+        if (key.kind == CP_KEY_JOIN) {
+            CheckButtonLabel(key.x * 8, key.y * 8, key.w * 8, key.h * 8, CP_PAL_DISABLED, CP_PAL_TEXT, CP_INK_DARK);
+            return;
+        }
+    }
+    assert(0 && "expected Confirm key");
+}
+
 static Bytes Resource(const char *kind, const char *block, unsigned size)
 {
     Bytes data = Filled(size, 0);
@@ -247,6 +293,7 @@ int main(int argc, char **argv)
     CheckMenuArchive(CP_FAMILY_BW);
     CheckMenuArchive(CP_FAMILY_B2W2);
     Draw();
+    CheckButtonContrast();
     for (int i = 1; i < argc; ++i) {
         PosixReader file;
         CpRomInfo info;
