@@ -85,7 +85,10 @@ typedef struct CpUiInput {
 int CpUi_SourceRows(const CpUiModel *);
 int CpUi_SourceLabel(const CpUiModel *, int index);
 
-/* At most this many bottom-screen buttons (WT_MENU_MAX_ACTIONS). */
+#define CP_INFO_WARNING_TILE_Y 10
+#define CP_ACTION_LEFT 56
+#define CP_ACTION_WIDTH 144
+#define CP_ACTION_HEIGHT 32
 #define CP_UI_MAX_ACTIONS 4
 
 /* Rows of the Wi-Fi network list, in the same window. */
@@ -142,6 +145,8 @@ void CpUi_Start(CpUi *, CpUiModel *);
 
 /* One frame: refresh the model, follow its progress and handle input. */
 void CpUi_Frame(CpUi *, CpUiModel *, const CpUiInput *);
+
+int CpUi_ActionY(const CpUi *, int count, int row);
 
 /* The bottom-screen buttons of the current state, as CompanionTextIds; returns
  * how many (0..CP_UI_MAX_ACTIONS). */

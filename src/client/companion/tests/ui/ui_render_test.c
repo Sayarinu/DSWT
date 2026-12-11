@@ -45,6 +45,39 @@ static int Inked(const CpCanvas *canvas, int x, int y, int w, int h, uint8_t col
     return 0;
 }
 
+static void CheckActionLayout(const CpUi *ui, const CpUiModel *model)
+{
+    int labels[CP_UI_MAX_ACTIONS], count = CpUi_Actions(ui, model, labels);
+    int end = ui->state == CP_UI_MESSAGE && ui->message == WonderTrade_Text_Explanation ? 9 : 24;
+    int previous = 3, seen = 0, smallest = end, largest = 0;
+    if (!count) return;
+    for (int y = 3; y <= end; ++y) {
+        int x = 0;
+        while (x < 32 && (sBottom.map[y * 32 + x] & 1023) != CP_TILE_BUTTON) ++x;
+        if (x == 32 && y != end) continue;
+        int gap = y - previous;
+        assert(gap > 0);
+        if (gap < smallest) smallest = gap;
+        if (gap > largest) largest = gap;
+        if (y == end) break;
+        int right = x + 1;
+        while (right < 32 && (sBottom.map[y * 32 + right] & 1023) == CP_TILE_BUTTON + 1) ++right;
+        assert(x > 0 && right < 31 && seen < count);
+        assert((sBottom.map[y * 32 + right] & 1023) == CP_TILE_BUTTON + 2);
+        assert((sBottom.map[(y + 3) * 32 + x] & 1023) == CP_TILE_BUTTON + 6);
+        int label = labels[seen++];
+        const char *prefix = label == WonderTrade_Text_Back || label == WonderTrade_Text_Cancel ||
+            label == Companion_Text_ChangeGame ? "B  " : ui->state == CP_UI_RECEIVED && label == Companion_Text_Summary ? "Y  " : "";
+        for (unsigned lang = 0; lang < Companion_Language_Count; ++lang) {
+            char text[128];
+            snprintf(text, sizeof(text), "%s%s", prefix, Companion_Text[label][lang]);
+            assert(CpText_Width(text) <= (right - x + 1) * 8 - 8);
+        }
+        previous = y + 4;
+    }
+    assert(seen == count && largest - smallest <= 1);
+}
+
 static int StoreCustom(void *context, int allow)
 {
     (void)context;
@@ -75,6 +108,7 @@ int main(int argc, char **argv)
         seen[ui.state] = 1;
         if (ui.dirty) {
             CpRender_Draw(&ui, &demo.model, &sTop, &sBottom);
+            CheckActionLayout(&ui, &demo.model);
             ui.dirty = 0;
             drawn++;
             /* Every screen has its title and some message text. */
@@ -109,16 +143,30 @@ int main(int argc, char **argv)
     demo.model.tradePhase = WT_JOURNAL_IDLE;
     demo.model.serverTradeState = WT_TRADE_NONE;
     ui.state = CP_UI_MENU;
-    ui.cursor = 3;
-    input.pressed = CP_UI_KEY_A;
+    ui.cursor = 0;
+    input.pressed = CP_UI_KEY_DOWN;
+    for (int i = 1; i <= 3; ++i) {
+        CpUi_Frame(&ui, &demo.model, &input);
+        assert(ui.cursor == i);
+    }
+    CpRender_Draw(&ui, &demo.model, &sTop, &sBottom);
+    CheckActionLayout(&ui, &demo.model);
+    if (argc > 1) Dump(argv[1], dumps++, &ui);
+    input = (CpUiInput){0};
+    CpUi_Frame(&ui, &demo.model, &input);
+    input = (CpUiInput){ .touchHeld = 1, .touchPressed = 1, .touchX = 128, .touchY = 184 };
+    CpUi_Frame(&ui, &demo.model, &input);
+    assert(ui.state == CP_UI_MENU && !friendAction);
+    input.touchY = 183;
     CpUi_Frame(&ui, &demo.model, &input);
     assert(friendAction == WT_FRIEND_RECOVER && ui.state == CP_UI_PINGING);
     demo.model.net = CP_UI_NET_RESPONSE;
-    input.pressed = 0;
+    input = (CpUiInput){0};
     CpUi_Frame(&ui, &demo.model, &input);
     assert(ui.state == CP_UI_FRIEND);
     seen[ui.state] = 1;
     CpRender_Draw(&ui, &demo.model, &sTop, &sBottom);
+    CheckActionLayout(&ui, &demo.model);
     if (argc > 1) Dump(argv[1], dumps++, &ui);
     ui.cursor = 1;
     input.pressed = CP_UI_KEY_A;

@@ -73,6 +73,6 @@ void CpRender_Draw(const CpUi *, const CpUiModel *, CpScreen *top, CpScreen *bot
 
 /* Where the spinner sits on the bottom screen (tiles), shown while CpUi_Busy. */
 #define CP_SPINNER_X 15
-#define CP_SPINNER_Y 18
+#define CP_SPINNER_Y 20
 
 #endif
