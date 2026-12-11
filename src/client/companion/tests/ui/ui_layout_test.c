@@ -171,7 +171,7 @@ static void TestLocalGtsStatus(void)
     for (int language = 0; language < Companion_Language_Count; ++language) {
         model.uiLanguage = language;
         for (unsigned i = 0; i < sizeof(states) / sizeof(states[0]); ++i) {
-            model.gtsStatus = states[i];
+            model.gts.status = states[i];
             ui.state = CP_UI_MENU;
             ui.message = WonderTrade_Text_Choose;
             CpRender_Draw(&ui, &model, &sTop, &sBottom);

@@ -172,7 +172,7 @@ typedef struct CpUiModel {
      * be used (such as Companion_Text_SaveInGameFirst), or -1. */
     int loadMessage;
     uint8_t gameVersion, gameLanguage;
-    CpGtsStatus gtsStatus;
+    CpGtsSaveState gts;
     /* The opened ROM's system font (CpGame_Font), to draw game-encoded names
      * as the game does; NULL draws them with the companion font. */
     const CpFont *font;

@@ -784,7 +784,7 @@ static void OfferStatusCancelCollect(void)
     assert(model->loadMessage == -1 && !model->recovery && model->font);
     assert(model->gameVersion == CP_VERSION_PLATINUM && model->gameLanguage == CP_LANGUAGE_ENGLISH);
     assert(model->partyCount == 4 && model->tradePhase == WT_JOURNAL_EMPTY);
-    assert(model->gtsStatus == CP_GTS_NO_PROFILE);
+    assert(model->gts.status == CP_GTS_NO_PROFILE && model->gts.profileId == 0);
     assert(model->party[0].species == 25 && NameIs(model->party[0].speciesName, kWesternName));
     assert(model->party[0].level == 5 && !model->party[0].isEgg && model->party[0].ineligible == CP_UI_ELIGIBLE);
     assert(app.needsProvision && CountBackups("Platinum") == 0);
@@ -1805,6 +1805,7 @@ static void GameCardPreview(void)
     CpUi ui;
     CpUiInput input = {0};
     WriteBlackSave("slot1.bin", 3, 0);
+    Fx5W32(Fx5Block(&gen5Save, 0, FX5_TRAINER) + 0x18, 123456);
     Fx5W16(Fx5Block(&gen5Save, 0, FX5_GTS) + 0xEC, 1);
     Fx5SealBoth(&gen5Save, 40);
     WriteFile("slot1.bin", gen5Save.bytes, sizeof(gen5Save.bytes));
@@ -1821,7 +1822,7 @@ static void GameCardPreview(void)
     input.pressed = 0;
     CpUi_Frame(&ui, model, &input);
     assert(ui.state == CP_UI_PICKER && ui.message == Companion_Text_GameCardParty);
-    assert(model->gtsStatus == CP_GTS_DEPOSIT);
+    assert(model->gts.status == CP_GTS_DEPOSIT && model->gts.profileId == 123456);
     input.pressed = CP_UI_KEY_A;
     CpUi_Frame(&ui, model, &input);
     assert(ui.state == CP_UI_SUMMARY && model->party[0].summary.statsOnly);
@@ -1838,11 +1839,12 @@ static void GameCardPreview(void)
     input.pressed = CP_UI_KEY_B;
     CpUi_Frame(&ui, model, &input);
     assert(ui.state == CP_UI_SAVE_PICKER && !app.loaded);
-    assert(model->gtsStatus == CP_GTS_UNKNOWN);
+    assert(model->gts.status == CP_GTS_UNKNOWN && model->gts.profileId == 0);
     cartPresent = 0;
     model->ops->load(model->context, 0);
     Pump();
     assert(model->loadMessage == Companion_Text_GameCardError);
+    assert(model->gts.status == CP_GTS_UNKNOWN && model->gts.profileId == 0);
     Rescan();
     assert(!model->saves[0].gameCard);
     puts("PASS physical Black preview lists three party members, forbids trades, handles removal and returns to SD saves");

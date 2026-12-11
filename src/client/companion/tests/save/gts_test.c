@@ -21,7 +21,10 @@ static void Load(uint32_t profile, unsigned listed)
     unsigned char *slot = Fx5Block(&file, 0, FX5_GTS);
     memset(slot, 0x55, 220);
     Fx5W16(slot + 0xEC, listed);
-    Fx5SealBoth(&file, 40);
+    Fx5Seal(&file, 0, 41);
+    Fx5W32(Fx5Block(&file, 1, FX5_TRAINER) + 0x18, 77);
+    Fx5W16(Fx5Block(&file, 1, FX5_GTS) + 0xEC, !listed);
+    Fx5Seal(&file, 1, 40);
     assert(Fx5Load(&image, &io) == CP_SAVE_OK);
 #else
     FxBuild(&file, NULL, 0);
@@ -37,16 +40,24 @@ static void Load(uint32_t profile, unsigned listed)
     memcpy(before, image.bytes, sizeof(before));
 }
 
+static void CheckState(uint32_t profile, CpGtsStatus status)
+{
+    CpGtsSaveState state = CpSaveImage_GtsState(&image);
+    assert(state.profileId == profile && state.status == status);
+    assert(memcmp(before, image.bytes, sizeof(before)) == 0);
+}
+
 int main(void)
 {
-    assert(CpSaveImage_GtsStatus(&image) == CP_GTS_UNKNOWN);
+    CheckState(0, CP_GTS_UNKNOWN);
     Load(0, 0);
-    assert(CpSaveImage_GtsStatus(&image) == CP_GTS_NO_PROFILE);
-    Load(0x10000, 0);
-    assert(CpSaveImage_GtsStatus(&image) == CP_GTS_NO_DEPOSIT);
+    CheckState(0, CP_GTS_NO_PROFILE);
+    Load(0x123456, 0);
+    CheckState(0x123456, CP_GTS_NO_DEPOSIT);
     Load(0x10000, 1);
-    assert(CpSaveImage_GtsStatus(&image) == CP_GTS_DEPOSIT);
-    assert(memcmp(before, image.bytes, sizeof(before)) == 0);
-    puts("PASS loaded retail copy: missing owner, retired slot, and active GTS deposit");
+    CheckState(0x10000, CP_GTS_DEPOSIT);
+    Load(0, 1);
+    CheckState(0, CP_GTS_DEPOSIT);
+    puts("PASS loaded retail copy: saved profile ID and independent GTS deposit state");
     return 0;
 }
