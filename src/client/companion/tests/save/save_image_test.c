@@ -136,6 +136,39 @@ static CpSaveResult Load(void)
     return CpSaveImage_Load(&image, &file, CP_SAVE_MAGIC_INTERNATIONAL);
 }
 
+static void CheckPalPad(void)
+{
+    /* Independent zlib CRC32 constants for these two synthetic records. */
+    Fixture();
+    for (unsigned half = 0; half < 2; ++half) {
+        unsigned char *data = Body(half, 0);
+        unsigned char *record = data + 0x9bf8;
+        memset(record, 0, 64);
+        Write32(record, 64);
+        memcpy(record + 36, "JADA", 4);
+        Write32(record + 28, half ? 12345678 : 0);
+        Write32(record + 60, half ? 0x961520a4 : 0x261a4eac);
+        Write32(data + 0x4c, 42); /* Separate GTS profile ID. */
+        Seal(half, 0, 40 + half, 70 + half, CP_SAVE_MAGIC_INTERNATIONAL);
+    }
+    assert(Load() == CP_SAVE_OK && image.currentHalf[0] == 1);
+    assert(CpSaveImage_PalPadCode(&image) == UINT64_C(77321757006));
+    unsigned char *current = Body(1, 0) + 0x9bf8;
+    current[60] ^= 1;
+    Seal(1, 0, 41, 71, CP_SAVE_MAGIC_INTERNATIONAL);
+    assert(Load() == CP_SAVE_OK && CpSaveImage_PalPadCode(&image) == 0);
+    /* Restore a valid outer block but leave the newer profile unregistered. */
+    memcpy(current, Body(0, 0) + 0x9bf8, 64);
+    Write32(Body(0, 0) + 0x9bf8 + 28, 12345678);
+    Write32(Body(0, 0) + 0x9bf8 + 60, 0x961520a4);
+    Seal(0, 0, 40, 70, CP_SAVE_MAGIC_INTERNATIONAL);
+    Seal(1, 0, 41, 71, CP_SAVE_MAGIC_INTERNATIONAL);
+    assert(Load() == CP_SAVE_OK && CpSaveImage_PalPadCode(&image) == 0);
+    image.loaded = 0;
+    assert(CpSaveImage_PalPadCode(&image) == 0);
+    puts("PASS Pal Pad: native test vector, separate GTS identity, damaged record, inactive and absent profiles");
+}
+
 static int RetailCompare(uint32_t a, uint32_t b)
 {
     if (a == UINT32_MAX && b == 0) return -1;
@@ -601,6 +634,7 @@ int main(int argc, char **argv)
         return 0;
     }
     assert(argc == 1);
+    CheckPalPad();
     LoadValidityMatrix();
     CounterSelection();
     InvalidInputs();

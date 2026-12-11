@@ -136,17 +136,27 @@ static int List(void *arg, const char *path, CpAppListEntry entry, void *context
     return 0;
 }
 
-static int OpenSave(void *arg, const char *path, CpPlatformFile *out)
+static int OpenSaveMode(void *arg, const char *path, int writable, CpPlatformFile *out)
 {
     int result;
     (void)arg;
     if (sSaveOpen) return -1;
-    result = CpSdFile_Open(&sSave, path, 1);
+    result = CpSdFile_Open(&sSave, path, writable);
     if (result != 0) { Logf("save: open failed %d\n", result); return -1; }
     sSaveOpen = 1;
     *out = CpSdFile_Platform(&sSave);
     Logf("save: opened, durable reads %s\n", CpSdFile_RawStatus(&sSave) == 0 ? "from sectors" : "by reopening");
     return 0;
+}
+
+static int OpenSave(void *arg, const char *path, CpPlatformFile *out)
+{
+    return OpenSaveMode(arg, path, 1, out);
+}
+
+static int OpenSaveReadOnly(void *arg, const char *path, CpPlatformFile *out)
+{
+    return OpenSaveMode(arg, path, 0, out);
 }
 
 static void CloseSave(void *arg)
@@ -585,6 +595,7 @@ void CpNdsApp_Run(void)
     if (sPlatform.gameCard) sPlatform.openCardTrade = OpenCardTrade;
 #endif
     Logf("slot-1: retail header probe v3 %s\n", sPlatform.gameCard ? "enabled" : "disabled");
+    sPlatform.openSaveReadOnly = OpenSaveReadOnly;
     sPlatform.openSave = OpenSave; sPlatform.closeSave = CloseSave;
     sPlatform.openRom = OpenRom; sPlatform.closeRom = CloseRom;
     sPlatform.start = Start; sPlatform.finished = Finished; sPlatform.cancel = Cancel;

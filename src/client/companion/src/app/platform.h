@@ -93,6 +93,7 @@ typedef struct CpAppPlatform {
     int wifiWpa2;
     void (*loadMusic)(const CpReader *, CpFamily); /* worker, after the save loads */
     void (*stopMusic)(void); /* before closing the active game */
+    int (*openSaveReadOnly)(void *arg, const char *path, CpPlatformFile *out);
     int (*previewCardRom)(CpReader *); /* existing read-only Slot-1 session */
 } CpAppPlatform;
 

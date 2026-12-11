@@ -138,6 +138,8 @@ typedef struct {
 CpSaveResult CpSaveImage_LoadLayout(CpSaveImage *image, const CpFile *file, const CpSaveLayout *layout,
                                   uint32_t magic);
 CpSaveResult CpSaveImage_Load(CpSaveImage *image, const CpFile *file, uint32_t magic);
+/* Platinum's own Pal Pad code from the active Wi-Fi List, or zero if unavailable. */
+uint64_t CpSaveImage_PalPadCode(CpSaveImage *image);
 /* Any supported layout with either magic, for checks that only need a retail
  * save the game would load (backups): the first that loads, else the most
  * telling failure. */

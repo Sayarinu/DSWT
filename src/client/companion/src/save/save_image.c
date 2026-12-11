@@ -61,6 +61,34 @@ uint16_t CpSave_Crc16(uint16_t crc, const unsigned char *data, size_t size)
     return crc;
 }
 
+uint64_t CpSaveImage_PalPadCode(CpSaveImage *image)
+{
+    /* Platinum's Wi-Fi List starts with a 64-byte profile. Its GTS profile in
+     * SystemData is separate and may identify a different player. */
+    if (!image || !image->loaded || image->layout != &CpSaveLayout_Platinum) return 0;
+    const unsigned char *record = CpSaveImage_Block(image, 0) + 0x9bf8;
+    uint32_t pid = Read32(record + 28);
+    if (!pid || pid > INT32_MAX || Read32(record) != 64 || memcmp(record + 36, "JADA", 4)) return 0;
+    uint32_t crc = UINT32_MAX;
+    for (unsigned i = 0; i < 60; ++i) {
+        crc ^= record[i];
+        for (unsigned bit = 0; bit < 8; ++bit)
+            crc = (crc >> 1) ^ ((crc & 1) ? UINT32_C(0xedb88320) : 0);
+    }
+    if (~crc != Read32(record + 60)) return 0;
+
+    unsigned char input[8];
+    memcpy(input, record + 28, 4);
+    memcpy(input + 4, record + 36, 4);
+    uint8_t checksum = 0;
+    for (unsigned i = 0; i < sizeof(input); ++i) {
+        checksum ^= input[i];
+        for (unsigned bit = 0; bit < 8; ++bit)
+            checksum = (uint8_t)((checksum << 1) ^ ((checksum & 0x80) ? 0x07 : 0));
+    }
+    return ((uint64_t)(checksum & 0x7f) << 32) | pid;
+}
+
 static uint32_t BodySize(const CpSaveLayout *layout, unsigned block)
 {
     return layout->sizes[block] - layout->footerSize;
