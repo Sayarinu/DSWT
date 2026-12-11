@@ -54,25 +54,52 @@ static Bytes Resource(const char *kind, const char *block, unsigned size)
     return data;
 }
 
-static void CheckArchive(void)
+static Bytes TileResource(unsigned count)
 {
-    Bytes tiles = Resource("RGCN", "RAHC", 48 + 9 * 32);
+    Bytes tiles = Resource("RGCN", "RAHC", 48 + count * 32);
     Set32(&tiles, 28, 3);
-    Set32(&tiles, 40, 9 * 32);
+    Set32(&tiles, 40, count * 32);
     Set32(&tiles, 44, 24);
-    tiles.data[48] = 0x43;
-    Bytes colors = Resource("RLCN", "TTLP", 72);
+    for (unsigned i = 0; i < count; ++i) tiles.data[48 + i * 32] = (uint8_t)(i + 1);
+    return tiles;
+}
+
+static Bytes ColorResource(void)
+{
+    Bytes colors = Resource("RLCN", "TTLP", 40 + 3 * 32);
     Set32(&colors, 24, 3);
-    Set32(&colors, 32, 32);
+    Set32(&colors, 32, 3 * 32);
     Set32(&colors, 36, 16);
     colors.data[42] = 17;
+    colors.data[42 + 32] = 29;
+    colors.data[42 + 64] = 41;
+    return colors;
+}
+
+static Bytes MapResource(unsigned bank)
+{
     Bytes map = Resource("RCSN", "NRCS", 36 + 2 * CP_THEME_MAP_SIZE);
     Set32(&map, 24, 256 | 192u << 16);
     Set32(&map, 32, 2 * CP_THEME_MAP_SIZE);
-    Bytes background[30] = {[7] = colors, [14] = tiles, [29] = map};
+    for (unsigned i = 0; i < CP_THEME_MAP_SIZE; ++i) map.data[37 + 2 * i] = (uint8_t)(bank << 4);
+    return map;
+}
+
+static void CheckArchive(void)
+{
+    Bytes tiles = TileResource(9), colors = ColorResource(), map = MapResource(0);
+    tiles.data[48] = 0x43;
+    Bytes buttonMap = MapResource(1), panelMap = MapResource(2);
+    /* Use both flip flags on the first cap, whose last byte is asymmetric. */
+    buttonMap.data[37 + 2 * (5 * 32 + 7)] |= 0x0c;
+    tiles.data[48 + 31] = 0xab;
+    Bytes background[31] = {
+        [4] = colors, [7] = colors, [9] = colors, [14] = tiles, [17] = tiles, [18] = tiles,
+        [25] = panelMap, [29] = map, [30] = buttonMap
+    };
     Bytes frame[25] = {[0] = tiles, [24] = colors};
     RomFile files[] = {
-        {"graphic/worldtrade.narc", Narc(background, 30)},
+        {"graphic/worldtrade.narc", Narc(background, 31)},
         {"graphic/pl_winframe.narc", Narc(frame, 25)}
     };
     Bytes rom = Rom("CPUE", 0, files, 2);
@@ -81,9 +108,23 @@ static void CheckArchive(void)
     assert(!CpTradeTheme_Load(&memory.reader, CP_FAMILY_PLATINUM, &theme));
     assert(theme.tileCount == 9 && theme.frame[0] == 0x43 && theme.backdropPalette[1] == 17);
 
+    assert(theme.family == CP_FAMILY_PLATINUM && theme.hasCursor && !theme.headerRows);
+    assert(theme.button[0][0] == 0xba && theme.button[1][0] == 0xba && theme.buttonPalette[1][1] == 29);
+    assert(theme.panel[0] == 0x43 && theme.panelPalette[1] == 41);
+    assert(theme.cursor[0] == 0x43 && theme.cursorPalette[1] == 17);
+
     CpNarc archive;
     CpRomFile entry;
     assert(!CpNarc_OpenPath(&memory.reader, files[0].path, &archive));
+    assert(!CpNarc_Member(&archive, 30, &entry));
+    unsigned cap = entry.offset + 36 + 2 * (5 * 32 + 7);
+    rom.data[cap] = 9;
+    assert(CpTradeTheme_Load(&memory.reader, CP_FAMILY_PLATINUM, &theme) != CP_OK && !theme.tileCount);
+    rom.data[cap] = 0;
+    assert(!CpNarc_Member(&archive, 4, &entry));
+    Set32(&rom, entry.offset + 32, 32);
+    assert(CpTradeTheme_Load(&memory.reader, CP_FAMILY_PLATINUM, &theme) != CP_OK && !theme.tileCount);
+    Set32(&rom, entry.offset + 32, 3 * 32);
     assert(!CpNarc_Member(&archive, 29, &entry));
     rom.data[entry.offset + 36] = 9;
     assert(CpTradeTheme_Load(&memory.reader, CP_FAMILY_PLATINUM, &theme) != CP_OK && !theme.tileCount);
@@ -95,14 +136,67 @@ static void CheckArchive(void)
     free(tiles.data);
     free(colors.data);
     free(map.data);
+    free(buttonMap.data);
+    free(panelMap.data);
     free(files[0].data.data);
     free(files[1].data.data);
+    free(rom.data);
+}
+
+static void CheckMenuArchive(CpFamily family)
+{
+    int johto = family == CP_FAMILY_HGSS;
+    Bytes tiles = TileResource(24), colors = ColorResource(), map = MapResource(0), header = MapResource(1);
+    header.data[36] = 5;
+    header.data[37] |= 4; /* A horizontally flipped tile in palette bank 1. */
+    Bytes background[33] = {0}, frame[26] = {0}, menu[33] = {0};
+    background[johto ? 12 : 13] = tiles;
+    background[johto ? 13 : 3] = colors;
+    background[johto ? 14 : 31] = map;
+    background[32] = header;
+    frame[johto ? 0 : family == CP_FAMILY_BW ? 9 : 8] = tiles;
+    frame[johto ? 25 : 3] = colors;
+    menu[johto ? 1 : 32] = tiles;
+    menu[johto ? 0 : 31] = colors;
+    RomFile files[] = {
+        {johto ? "a/0/2/1" : family == CP_FAMILY_BW ? "a/0/9/6" : "a/0/9/5", Narc(background, 33)},
+        {johto ? "a/0/3/8" : "a/0/0/5", Narc(frame, 26)},
+        {johto ? "a/1/6/5" : family == CP_FAMILY_BW ? "a/0/8/3" : "a/0/8/2", Narc(menu, 33)}
+    };
+    Bytes rom = Rom(johto ? "IPKE" : family == CP_FAMILY_BW ? "IRBE" : "IREE", 0, files, 3);
+    MemoryReader memory;
+    MemoryReader_Init(&memory, &rom);
+    assert(CpTradeTheme_Load(&memory.reader, family, &theme) == CP_OK);
+    assert(theme.family == family && !theme.hasCursor && theme.button[0][0] == 1);
+    assert(theme.button[0][32] == 2 && theme.button[0][4 * 32] == 3 && theme.button[0][5 * 32] == 4);
+    if (johto) {
+        assert(theme.button[1][0] == 13 && !theme.headerRows);
+        assert(theme.button[0][6 * 32] == 0x33 && theme.button[1][6 * 32] == 0x66);
+    } else {
+        assert(theme.headerRows == 4 && theme.header[0] == 0x405 && theme.headerPalette[1] == 29);
+        assert(theme.buttonPalette[0][1] == 29 && theme.buttonPalette[1][1] == 17);
+        assert(theme.button[0][6 * 32] == 5 && theme.button[0][11 * 32] == 5);
+    }
+    CpNarc archive;
+    CpRomFile entry;
+    assert(!CpNarc_OpenPath(&memory.reader, files[2].path, &archive));
+    assert(!CpNarc_Member(&archive, johto ? 1 : 32, &entry));
+    Set32(&rom, entry.offset + 40, 8 * 32);
+    assert(CpTradeTheme_Load(&memory.reader, family, &theme) != CP_OK && !theme.tileCount);
+    free(tiles.data);
+    free(colors.data);
+    free(map.data);
+    free(header.data);
+    for (unsigned i = 0; i < 3; ++i) free(files[i].data.data);
     free(rom.data);
 }
 
 int main(int argc, char **argv)
 {
     CheckArchive();
+    CheckMenuArchive(CP_FAMILY_HGSS);
+    CheckMenuArchive(CP_FAMILY_BW);
+    CheckMenuArchive(CP_FAMILY_B2W2);
     Draw();
     for (int i = 1; i < argc; ++i) {
         PosixReader file;
@@ -117,7 +211,19 @@ int main(int argc, char **argv)
             varied += theme.backdrop[cell] != theme.backdrop[0];
         }
         assert(varied);
-        printf("Family %d loaded %u backdrop tiles and nine frame tiles.\n", info.family, theme.tileCount);
+        assert(theme.family == info.family);
+        unsigned sinnoh = info.family == CP_FAMILY_DP || info.family == CP_FAMILY_PLATINUM;
+        assert(theme.hasCursor == sinnoh);
+        assert(theme.headerRows == (info.family >= CP_FAMILY_BW ? CP_THEME_HEADER_ROWS : 0));
+        assert(memcmp(theme.button[0], theme.button[0] + 32 * (CP_THEME_BUTTON_COLS + 2), 32));
+        if (sinnoh) {
+            assert(memcmp(theme.cursor, theme.cursor + 32, 32));
+        } else {
+            assert(memcmp(theme.button[0], theme.button[1], sizeof(theme.button[0])) ||
+                   memcmp(theme.buttonPalette[0], theme.buttonPalette[1], sizeof(theme.buttonPalette[0])));
+        }
+        printf("%.4s loaded %u backdrop tiles, window, panel, buttons and %s.\n", info.gameCode, theme.tileCount,
+               sinnoh ? "selection cursor" : theme.headerRows ? "title bar" : "selected button frame");
         file.size = 20;
         assert(CpTradeTheme_Load(&file.reader, info.family, &theme) != CP_OK && !theme.tileCount);
         PosixReader_Close(&file);
