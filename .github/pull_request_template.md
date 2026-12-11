@@ -1,6 +1,6 @@
-## Ticket
+## Issue
 
-[LUNE-123](https://linear.app/nouvelle-lune-atelier/issue/LUNE-123)
+<!-- Link the related issue, such as "Fixes #123", or write "None". -->
 
 ## Description
 
