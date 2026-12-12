@@ -119,6 +119,10 @@ class OciTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "hardlink"):
             self.inspect([tar_bytes([(path, binary), ("alias", (tarfile.LNKTYPE, path))])], public_policy=policy)
 
+    def test_retail_license_bytes_are_captured_for_the_source_audit(self):
+        image, _ = self.inspect([tar_bytes([("usr/share/dswt-legacy-tls/LICENSE.openssl", b"license")])])
+        self.assertEqual(image.data("usr/share/dswt-legacy-tls/LICENSE.openssl"), b"license")
+
     def test_hardlink_keeps_its_bytes_when_original_path_is_removed(self):
         image, _ = self.inspect([tar_bytes([("original", b"retained bytes"), ("alias", (tarfile.LNKTYPE, "original"))]),
                                  tar_bytes([(".wh.original", b"")])])
