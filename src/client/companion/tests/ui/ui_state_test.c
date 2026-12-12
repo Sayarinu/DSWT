@@ -7,10 +7,6 @@
 #include "game/rom.h"
 #include "ui/ui.h"
 #include "ui/render.h"
-#pragma GCC diagnostic push
-#pragma GCC diagnostic ignored "-Wunused-function"
-#include "wonder_trade/menu_input.h"
-#pragma GCC diagnostic pop
 #include "wonder_trade/journal.h"
 #include "wonder_trade/wire.h"
 
@@ -100,6 +96,13 @@ static void Tap(int x, int y)
     input.touchX = x;
     input.touchY = y;
     CpUi_Frame(&sUi, &sFake.model, &input);
+}
+
+static void TapButton(int index)
+{
+    int labels[CP_UI_MAX_ACTIONS];
+    int count = CpUi_Actions(&sUi, &sFake.model, labels);
+    Tap(CP_ACTION_LEFT + 8, CpUi_ActionY(&sUi, count, index) + 8);
 }
 
 #define Expect(state, message) ExpectAt(state, message, __LINE__)
@@ -321,12 +324,12 @@ static void TestTouchExitFromList(void)
     {
         CpUiInput input = kNone;
         input.touchPressed = input.touchHeld = 1;
-        input.touchX = WT_MENU_LEFT + 4;
+        input.touchX = CP_SOURCE_LEFT + 4;
         input.touchY = CP_SOURCE_TOP + 2 * CP_SOURCE_STEP + 4;
         CpUi_Frame(&sUi, model, &input);
         Expect(CP_UI_SAVE_PICKER, Companion_Text_SourceMenuHint);
     }
-    Tap(WT_MENU_LEFT + 4, CP_SOURCE_TOP + 2 * CP_SOURCE_STEP + 4);
+    Tap(CP_SOURCE_LEFT + 4, CP_SOURCE_TOP + 2 * CP_SOURCE_STEP + 4);
     Expect(CP_UI_EXIT, WonderTrade_Text_Disconnecting);
     assert(sUi.sounds == 1);
 }
@@ -521,7 +524,7 @@ static void TestMenu(void)
     Respond();
     Expect(CP_UI_MENU, Companion_Text_MatchReady);
     ExpectActions(2, Companion_Text_ReceivePokemon, Companion_Text_ChangeGame, 0);
-    Tap(WT_MENU_LEFT + 10, WT_MENU_TOP + 10);
+    TapButton(0);
     Expect(CP_UI_PINGING, WonderTrade_Text_Pinging);
     assert(sFake.collects == 1 && !sFake.lastCancel);
 
@@ -539,20 +542,20 @@ static void TestMenu(void)
     assert(sFake.collects == 1 && sFake.lastCancel == 0);
 
     ReachMenu(WT_JOURNAL_QUEUED);
-    Tap(WT_MENU_LEFT + 10, WT_MENU_TOP + WT_MENU_SPACING + 10);
+    TapButton(1);
     Expect(CP_UI_CANCEL_CONFIRM, WonderTrade_Text_ConfirmCancel);
     ExpectActions(2, WonderTrade_Text_ConfirmAction, WonderTrade_Text_Back, 0);
     /* Touching the second button is Back. */
-    Tap(WT_MENU_LEFT + 10, WT_MENU_TOP + WT_MENU_SPACING + 10);
+    TapButton(1);
     Expect(CP_UI_MENU, WonderTrade_Text_Queued);
-    Tap(WT_MENU_LEFT + 10, WT_MENU_TOP + WT_MENU_SPACING + 10);
-    Tap(WT_MENU_LEFT + 10, WT_MENU_TOP + 10);
+    TapButton(1);
+    TapButton(0);
     Expect(CP_UI_PINGING, WonderTrade_Text_Pinging);
     assert(sFake.collects == 1 && sFake.lastCancel == 1);
     /* Touches between buttons do nothing. */
     ReachMenu(WT_JOURNAL_QUEUED);
-    Tap(WT_MENU_LEFT + 10, WT_MENU_TOP + WT_MENU_HEIGHT + 2);
-    Tap(WT_MENU_LEFT - 2, WT_MENU_TOP + 10);
+    Tap(CP_ACTION_LEFT + 10, CpUi_ActionY(&sUi, 3, 0) + CP_ACTION_HEIGHT);
+    Tap(CP_ACTION_LEFT - 1, CpUi_ActionY(&sUi, 3, 0));
     Expect(CP_UI_MENU, WonderTrade_Text_Queued);
 }
 
@@ -754,11 +757,6 @@ static void TestSaveCursorSurvivesThePicker(void)
 }
 
 /* ---- Wi-Fi settings (LUNE-875) --------------------------------------------- */
-
-static void TapButton(int index)
-{
-    Tap(WT_MENU_LEFT + 8, WT_MENU_TOP + index * WT_MENU_SPACING + 8);
-}
 
 static void TapKey(int index)
 {

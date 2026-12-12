@@ -4,10 +4,7 @@
 
 #include "game/rom.h"
 #include "wonder_trade/journal.h"
-#include "wonder_trade/menu_input.h"
 #include "wonder_trade/wire.h"
-
-_Static_assert(CP_UI_MAX_ACTIONS == WT_MENU_MAX_ACTIONS, "the game's button count");
 
 static int Pending(const CpUiModel *model)
 {
@@ -201,6 +198,26 @@ int CpUi_Actions(const CpUi *ui, const CpUiModel *model, int labels[CP_UI_MAX_AC
         /* PICKER and WIFI_KEYBOARD draw their own panels and buttons. */
         return 0;
     }
+}
+
+int CpUi_ActionY(const CpUi *ui, int count, int row)
+{
+    int bottom = ui->state == CP_UI_MESSAGE && ui->message == WonderTrade_Text_Explanation
+        ? CP_INFO_WARNING_TILE_Y - 1 : 24;
+    int freeTiles = bottom - 3 - count * (CP_ACTION_HEIGHT / 8);
+    return 24 + row * CP_ACTION_HEIGHT + 8 * ((row + 1) * freeTiles / (count + 1));
+}
+
+static int ActionTouch(CpUi *ui, const CpUiInput *input, int count)
+{
+    if (!input->touchHeld) ui->touchBlocked = 0;
+    if (ui->touchBlocked || !input->touchHeld || !input->touchPressed ||
+        input->touchX < CP_ACTION_LEFT || input->touchX >= CP_ACTION_LEFT + CP_ACTION_WIDTH) return -1;
+    for (int i = 0; i < count; ++i) {
+        int top = CpUi_ActionY(ui, count, i);
+        if (input->touchY >= top && input->touchY < top + CP_ACTION_HEIGHT) return i;
+    }
+    return -1;
 }
 
 enum CpUiCard CpUi_Card(const CpUi *ui, const CpUiModel *model)
@@ -988,8 +1005,7 @@ static void HandleInput(CpUi *ui, CpUiModel *model, const CpUiInput *input)
         return;
     }
     count = CpUi_Actions(ui, model, labels);
-    touched = WtMenu_Touch(&ui->touchBlocked, input->touchPressed, input->touchHeld,
-        input->touchX, input->touchY, count);
+    touched = ActionTouch(ui, input, count);
     if (ui->state != CP_UI_RECOVERY && (input->pressed & (CP_UI_KEY_B | CP_UI_KEY_X))) {
         if (ui->state == CP_UI_MESSAGE && (input->pressed & CP_UI_KEY_X) && ui->messageReturn == CP_UI_MENU) Close(ui, model);
         else Back(ui, model);

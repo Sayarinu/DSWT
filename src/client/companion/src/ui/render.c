@@ -4,11 +4,6 @@
 #include <string.h>
 
 #include "game/rom.h"
-/* Only its geometry: the touch handling lives in ui.c. */
-#pragma GCC diagnostic push
-#pragma GCC diagnostic ignored "-Wunused-function"
-#include "wonder_trade/menu_input.h"
-#pragma GCC diagnostic pop
 
 /* GX_RGB: five bits each, red lowest. */
 #define C(r, g, b) ((uint16_t)((r) | (g) << 5 | (b) << 10))
@@ -842,14 +837,14 @@ static void DrawBottom(const CpUi *ui, const CpUiModel *model, CpScreen *bottom)
             if (labels[i] == WonderTrade_Text_Back || labels[i] == WonderTrade_Text_Cancel ||
                 labels[i] == Companion_Text_ChangeGame) key = "B";
             if (ui->state == CP_UI_RECEIVED && labels[i] == Companion_Text_Summary) key = "Y";
-            ActionButton(bottom, WT_MENU_LEFT, WT_MENU_TOP + i * WT_MENU_SPACING, WT_MENU_WIDTH, WT_MENU_HEIGHT,
+            ActionButton(bottom, CP_ACTION_LEFT, CpUi_ActionY(ui, count, i), CP_ACTION_WIDTH, CP_ACTION_HEIGHT,
                 key, T(labels[i]), i == ui->cursor ? CP_PAL_SELECTED : CP_PAL_BUTTON);
         }
     }
     if (ui->state == CP_UI_MESSAGE && ui->message == WonderTrade_Text_Explanation) {
         /* Info's top screen is full; keep the repair warning below Back. */
-        Window(bottom, 2, 10, 28, 13);
-        WindowText(bottom, 2, 10, 28, 13, 4, T(Companion_Text_BackupWarning));
+        Window(bottom, 2, CP_INFO_WARNING_TILE_Y, 28, 13);
+        WindowText(bottom, 2, CP_INFO_WARNING_TILE_Y, 28, 13, 4, T(Companion_Text_BackupWarning));
     }
     if (CpUi_Busy(ui)) {
         for (i = 0; i < 4; i++)
