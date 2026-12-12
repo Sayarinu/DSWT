@@ -64,6 +64,18 @@ Yes. All of the code, including the server, is in this repository. [Project Outl
 
 Bug reports and pull requests are welcome. Please open an [issue](https://github.com/Sayarinu/DSWT/issues) first, then read [AGENTS.md](AGENTS.md) for the layout, checks and branch, commit and pull request rules. Developer guides are in the [wiki](https://github.com/Sayarinu/DSWT/wiki).
 
+## Credits
+
+DSWT is built on the work of these open source and community projects. Thank you to everyone behind them.
+
+- **Games:** the decompilations by [pret](https://github.com/pret) ([Diamond/Pearl](https://github.com/pret/pokediamond), [Platinum](https://github.com/pret/pokeplatinum), [HeartGold/SoulSilver](https://github.com/pret/pokeheartgold)), [aletheia](https://github.com/Project-Holon/aletheia) (Black/White) and [pokebw2](https://github.com/fuddlesworth/pokebw2) (Black 2/White 2).
+- **DS Companion:** [BlocksDS](https://github.com/blocksds/sdk), [libnds](https://github.com/blocksds/libnds), [DSWiFi](https://github.com/blocksds/dswifi), [FeOS Sound System](https://github.com/fincs/FSS) and the [Galmuri](https://github.com/quiple/galmuri) font.
+- **Trading:** [PKHeX](https://github.com/kwsch/PKHeX), [Mbed TLS](https://github.com/Mbed-TLS/mbedtls), [gRPC](https://github.com/grpc/grpc), [Boost](https://www.boost.org/) and [PostgreSQL](https://www.postgresql.org/).
+- **DSWT Patcher:** [Flips](https://github.com/Alcaro/Flips) and [Universal Pokémon Randomizer FVX](https://github.com/upr-fvx/universal-pokemon-randomizer-fvx).
+- **Playing:** [melonDS](https://github.com/melonDS-emu/melonDS) and [TWiLight Menu++](https://github.com/DS-Homebrew/TWiLightMenu).
+
+The wiki's [Credits](https://github.com/Sayarinu/DSWT/wiki/Credits) page has the full list and what each project is used for.
+
 ## License
 
 Original DSWT work is under the [MIT License](LICENSE). The legality validator in [`src/validator/`](src/validator/) is GPL-3.0-or-later and carries its own notices. These licenses do not cover the games, their assets or other third-party components. See [NOTICE](NOTICE) and the [license texts](LICENSES/) and [component notices](LICENSES/notices/).
