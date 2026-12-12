@@ -39,6 +39,28 @@ class ProbeTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, reason):
                     probe.natneg(sock, True)
 
+    def test_dns_requires_the_expected_authoritative_answer_without_recursion(self):
+        udp = mock.MagicMock()
+        udp.__enter__.return_value = udp
+        with mock.patch.object(probe.socket, "socket", return_value=udp), \
+                mock.patch.object(probe.secrets, "token_bytes", return_value=b"id"):
+            def send(query):
+                answer = b"\xc0\x0c" + struct.pack("!HHIH", 1, 1, 60, 4) + socket.inet_aton("192.0.2.20")
+                udp.recv.return_value = query[:2] + struct.pack("!HHHHH", 0x8500, 1, 1, 0, 0) + query[12:] + answer
+            udp.send.side_effect = send
+            self.assertEqual(probe.dns_exchange("192.0.2.20", 53, "nas.nintendowifi.net", False), "192.0.2.20")
+            udp.send.side_effect = lambda query: setattr(
+                udp, "recv", mock.Mock(return_value=query[:2] + struct.pack("!HHHHH", 0x8580, 1, 0, 0, 0) + query[12:]))
+            with self.assertRaisesRegex(ValueError, "recursion"):
+                probe.dns_exchange("192.0.2.20", 53, "example.invalid", False)
+
+    def test_dns_probe_covers_nas_negative_names_and_transport(self):
+        with mock.patch.object(probe, "dns_exchange", return_value="192.0.2.20") as exchange:
+            self.assertIn("NXDOMAIN/REFUSED", probe.dns_probe("192.0.2.20", 53, "192.0.2.20", True))
+        self.assertEqual([call.args[2] for call in exchange.call_args_list],
+                         ["nas.nintendowifi.net", "absent.nintendowifi.net", "example.invalid"])
+        self.assertTrue(all(call.args[3] for call in exchange.call_args_list))
+
     def test_conntest_requires_success_and_exact_body(self):
         for status, body in ((404, b"OK\n"), (200, b"OK\n!")):
             with self.subTest(status=status, body=body), mock.patch.object(probe.http.client, "HTTPConnection") as http:

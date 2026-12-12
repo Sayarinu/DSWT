@@ -1,0 +1,12 @@
+**
+!LICENSE
+!NOTICE
+!src/legacy-tls/.gitattributes
+!src/legacy-tls/Dockerfile
+!src/legacy-tls/Dockerfile.dockerignore
+!src/legacy-tls/LICENSE.nginx
+!src/legacy-tls/LICENSE.openssl
+!src/legacy-tls/nginx.conf
+!src/legacy-tls/nginx-proxy-protocol.patch
+!src/legacy-tls/__tests__/container_check.py
+!src/legacy-tls/__tests__/test_image.py

@@ -12,6 +12,8 @@ import sys
 
 
 TIMEOUT = 5
+DNS_TCP_FRAME_BYTES = 2
+DNS_MAX_TTL = 300
 GAME = b"pokemondpds\0"
 QR_REPLY_MAGIC = b"\xfe\xfd"
 QR_CHALLENGE = b"\x01"
@@ -98,10 +100,63 @@ def conntest(address, port, domain):
         conn.close()
 
 
+def dns_name(name):
+    return b"".join(bytes((len(label),)) + label.encode("ascii") for label in name.rstrip(".").split(".")) + b"\0"
+
+
+def dns_exchange(address, port, name, tcp):
+    identifier = secrets.token_bytes(2)
+    question = dns_name(name) + struct.pack("!HH", 1, 1)
+    query = identifier + struct.pack("!HHHHH", 0x0100, 1, 0, 0, 0) + question
+    if tcp:
+        with socket.create_connection((address, port), timeout=TIMEOUT) as sock:
+            sock.sendall(struct.pack("!H", len(query)) + query)
+            framing = sock.recv(2)
+            expect(len(framing) == DNS_TCP_FRAME_BYTES, "truncated DNS TCP length")
+            size = struct.unpack("!H", framing)[0]
+            reply = b""
+            while len(reply) < size:
+                chunk = sock.recv(size - len(reply))
+                expect(bool(chunk), "truncated DNS TCP reply")
+                reply += chunk
+    else:
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
+            sock.settimeout(TIMEOUT)
+            sock.connect((address, port))
+            sock.send(query)
+            reply = sock.recv(512)
+    expect(len(reply) >= 12 + len(question) and reply[:2] == identifier, "invalid DNS response")
+    flags, questions, answers = struct.unpack("!HHH", reply[2:8])
+    expect(questions == 1 and reply[12:12 + len(question)] == question, "DNS response question mismatch")
+    expect(not flags & 0x0080, "DNS recursion is available")
+    rcode = flags & 15
+    expected = 0 if name == "nas.nintendowifi.net" else (3 if name.endswith(".nintendowifi.net") else 5)
+    expect(rcode == expected, f"unexpected DNS RCODE {rcode}, wanted {expected}")
+    if rcode:
+        expect(answers == 0, "negative DNS response contains answers")
+        return f"{name} returned RCODE {rcode}"
+    expect(answers == 1 and flags & 0x0400 and len(reply) == 12 + len(question) + 16,
+           "supported DNS name did not return one authoritative A answer")
+    answer = reply[-16:]
+    expect(answer[:2] == b"\xc0\x0c" and answer[2:6] == struct.pack("!HH", 1, 1)
+           and answer[10:12] == b"\0\4" and struct.unpack("!I", answer[6:10])[0] <= DNS_MAX_TTL,
+           "invalid DNS A answer")
+    return socket.inet_ntoa(answer[-4:])
+
+
+def dns_probe(address, port, expected_address, tcp):
+    found = dns_exchange(address, port, "nas.nintendowifi.net", tcp)
+    expect(found == expected_address, f"retail DNS returned {found}, wanted {expected_address}")
+    for name in ("absent.nintendowifi.net", "example.invalid"):
+        dns_exchange(address, port, name, tcp)
+    return f"NAS {found}; NXDOMAIN/REFUSED and no recursion"
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("host", help="VPS hostname or IPv4 address")
     parser.add_argument("--domain", default="dswt.sayarin.xyz", help="configured WFC domain for conntest")
+    parser.add_argument("--retail-host", help="floating retail IPv4; defaults to host")
     parser.add_argument("--check-source", action="store_true",
                         help="require the observed UDP endpoints to match the sockets (use on a host without client-side NAT)")
     args = parser.parse_args()
@@ -109,19 +164,26 @@ def main():
         address = socket.gethostbyname(args.host)
     except OSError as error:
         parser.exit(1, f"{args.host}: {error}\n")
+    try:
+        retail_address = socket.gethostbyname(args.retail_host or args.host)
+    except OSError as error:
+        parser.exit(1, f"{args.retail_host}: {error}\n")
     failed = False
     game_ports = (
-        ("GP TCP", 29900, gp, ()),
-        ("GPSP TCP", 29901, connect, ()),
-        ("QR2 UDP", 27900, udp_probe, (qr2, args.check_source)),
-        ("browser TCP", 28910, connect, ()),
-        ("NATNEG UDP", 27901, udp_probe, (natneg, args.check_source)),
-        ("conntest TCP", 80, conntest, (args.domain,)),
+        (address, "GP TCP", 29900, gp, ()),
+        (address, "GPSP TCP", 29901, connect, ()),
+        (address, "QR2 UDP", 27900, udp_probe, (qr2, args.check_source)),
+        (address, "browser TCP", 28910, connect, ()),
+        (address, "NATNEG UDP", 27901, udp_probe, (natneg, args.check_source)),
+        (address, "conntest TCP", 80, conntest, (args.domain,)),
+        (retail_address, "retail conntest TCP", 80, conntest, ("nintendowifi.net",)),
+        (retail_address, "DNS UDP", 53, dns_probe, (retail_address, False)),
+        (retail_address, "DNS TCP", 53, dns_probe, (retail_address, True)),
     )
-    for service, port, check, arguments in game_ports:
+    for endpoint, service, port, check, arguments in game_ports:
         label = f"{service} {port}"
         try:
-            detail = check(address, port, *arguments)
+            detail = check(endpoint, port, *arguments)
             print(f"PASS {label}" + (f" — {detail}" if detail else ""))
         except (OSError, ValueError, http.client.HTTPException) as error:
             print(f"FAIL {label}: {error}", file=sys.stderr)

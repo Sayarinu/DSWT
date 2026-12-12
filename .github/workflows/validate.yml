@@ -122,6 +122,8 @@ jobs:
           file: src/server/Dockerfile
           tag: dswt-server
           scope: connectivity-server
+      - name: Build and test isolated legacy TLS adapter
+        run: python3 -m unittest discover -s src/legacy-tls/__tests__
 
   tls-transport:
     name: Test bounded TLS transport

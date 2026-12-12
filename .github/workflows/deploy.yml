@@ -11,6 +11,7 @@ on:
     # What the images, the synced server files or the deploy itself are made of.
     paths:
       - src/server/**
+      - src/legacy-tls/**
       - src/client/core/src/wonder_trade/pokemon_codec.c
       - src/client/core/include/wonder_trade/pokemon_codec.h
       - src/client/core/include/wonder_trade/wire_layout.h
@@ -76,6 +77,7 @@ jobs:
           DSWT_CONNECTION_JSON: ${{ secrets.DSWT_CONNECTION_JSON }}
           DSWT_KNOWN_HOSTS: ${{ secrets.DSWT_KNOWN_HOSTS }}
           DSWT_SSH_KEY: ${{ secrets.DSWT_SSH_KEY }}
+          DSWT_RETAIL_IPV4: ${{ secrets.DSWT_RETAIL_IPV4 }}
         run: |
           python3 deploy/dswt.py write-credentials
           test -z "$(git status --porcelain)"
@@ -84,6 +86,7 @@ jobs:
           DSWT_REGISTRY_TOKEN: ${{ github.token }}
           DSWT_SERVER_DIGEST: ${{ needs.publish.outputs.server_digest }}
           DSWT_VALIDATOR_DIGEST: ${{ needs.publish.outputs.validator_digest }}
+          DSWT_LEGACY_TLS_DIGEST: ${{ needs.publish.outputs.legacy_tls_digest }}
           DSWT_TAILNET_HOST: ${{ secrets.DSWT_TAILNET_HOST }}
         run: |
           DSWT_SSH_HOST="$DSWT_TAILNET_HOST" python3 deploy/dswt.py deploy --ssh-key "$RUNNER_TEMP/dswt-deploy/id_ed25519" \

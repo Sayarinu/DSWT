@@ -29,14 +29,27 @@ HttpRoute MatchHost(const Request &request, const std::string &domain) {
     if (parsed.ec != std::errc{} || parsed.ptr != port.data() + port.size()) return HttpRoute::Unknown;
     host = host.substr(0, colon);
   }
-  if (host.size() <= domain.size()) return HttpRoute::Unknown;
-  const auto suffix = host.size() - domain.size();
-  if (host[suffix - 1] != '.' || !beast::iequals(host.substr(suffix), domain)) return HttpRoute::Unknown;
-  const auto service = host.substr(0, suffix - 1);
-  if (beast::iequals(service, "nas")) return HttpRoute::Nas;
-  if (beast::iequals(service, "conntest")) return HttpRoute::Conntest;
-  if (beast::iequals(service, "gamestats2.gs")) return HttpRoute::Gamestats;
-  if (beast::iequals(service, "vld")) return HttpRoute::Validation;
+  struct Route {
+    const char *service;
+    const char *cartridge_host;
+    HttpRoute route;
+  };
+  static constexpr Route routes[] = {
+      {"nas", "nas.nintendowifi.net", HttpRoute::Nas},
+      {"conntest", "conntest.nintendowifi.net", HttpRoute::Conntest},
+      {"gamestats2.gs", "gamestats2.gs.nintendowifi.net", HttpRoute::Gamestats},
+      {"vld", "pkvldtprod.nintendo.co.jp", HttpRoute::Validation},
+  };
+  beast::string_view service;
+  if (host.size() > domain.size()) {
+    const auto suffix = host.size() - domain.size();
+    if (host[suffix - 1] == '.' && beast::iequals(host.substr(suffix), domain))
+      service = host.substr(0, suffix - 1);
+  }
+  for (const auto &entry : routes) {
+    if (beast::iequals(host, entry.cartridge_host) || beast::iequals(service, entry.service))
+      return entry.route;
+  }
   return HttpRoute::Unknown;
 }
 

@@ -1,4 +1,4 @@
-# DSWT production stack. WFC serves HTTP and Wonder Trade serves HTTPS.
+# DSWT production stack. A separate edge serves WFC HTTP and retail legacy HTTPS.
 # Grafana uses a loopback SSH tunnel. Run through deploy/dswt.py, which prepares the database and archive.
 x-logging: &logging
   driver: json-file
@@ -36,8 +36,13 @@ services:
     ports:
       # With Docker's default settings, iptables DNAT preserves external IPv4 clients' source IP and port.
       # Bind IPv4 only because docker-proxy would hide IPv6 clients' addresses from the game services.
-      - 0.0.0.0:80:8081
-      - 0.0.0.0:443:8443
+      - 0.0.0.0:80:8080
+      # Wonder Trade keeps the address pinned into patched ROMs. Retail DNS uses
+      # a floating address so its legacy listener never shares Wonder Trade's TLS.
+      - ${DSWT_GAME_IPV4}:443:8443
+      - ${DSWT_RETAIL_IPV4}:443:8444
+      - ${DSWT_RETAIL_IPV4}:53:5353/tcp
+      - ${DSWT_RETAIL_IPV4}:53:5353/udp
       - 0.0.0.0:29900:29900/tcp
       - 0.0.0.0:29901:29901/tcp
       - 0.0.0.0:27900:27900/udp
@@ -155,6 +160,34 @@ services:
       WT_TRADE_TARGET: 127.0.0.1:50053
       WT_METRICS_PORT: "9097"
 
+  dns:
+    <<: [*server, *private-network]
+    entrypoint: [/usr/local/bin/dswt-dns]
+    environment:
+      WT_DNS_ADDRESS: 0.0.0.0
+      WT_DNS_PORT: "5353"
+      WT_DNS_IPV4: ${DSWT_RETAIL_IPV4}
+      WT_METRICS_PORT: "9096"
+    mem_limit: 64m
+    pids_limit: 32
+
+  # Only this isolated image contains SSLv3 and RC4. Both public HTTP paths use
+  # PROXY v1 so WFC records the console's address for GP and GTS authorization.
+  legacy-tls:
+    <<: *hardened
+    image: dswt-legacy-tls:${DSWT_VERSION}
+    user: ${DSWT_UID}:${DSWT_GID}
+    network_mode: service:netns
+    depends_on:
+      netns: {condition: service_started}
+      wfc: {condition: service_started}
+    tmpfs: ["/tmp:rw,noexec,nosuid,nodev,size=16m"]
+    mem_limit: 64m
+    pids_limit: 32
+    volumes:
+      - {type: bind, source: ./secrets/retail-chain.pem, target: /run/dswt-retail/chain.pem, read_only: true}
+      - {type: bind, source: ./secrets/retail-key.pem, target: /run/dswt-retail/key.pem, read_only: true}
+
   wfc:
     <<: [*server, *private-network]
     depends_on:
@@ -165,9 +198,11 @@ services:
       <<: *database-client
       DSWT_DATABASE_URL: host=/run/dswt-database port=5432 dbname=dswt user=dswt_service
       WT_WFC_ADDRESS: 0.0.0.0
-      WT_WFC_HTTP_ADDRESS: 0.0.0.0
+      WT_WFC_HTTP_ADDRESS: 127.0.0.1
       WT_WFC_DOMAIN: ${WT_WFC_DOMAIN:-dswt.sayarin.xyz}
       WT_WFC_NAS_PORT: "8081"
+      WT_WFC_PROXY_V1: "1"
+      WT_WFC_PROXY_PEERS: 127.0.0.1
       WT_WFC_GP_PORT: "29900"
       WT_WFC_GPSP_PORT: "29901"
       WT_GTS_PORT: *gts-port

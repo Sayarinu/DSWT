@@ -7,8 +7,10 @@ groups:
         expr: rate(dswt_requests_total{service="gts",operation="search",result="ok"}[5m])
       - record: dswt_wfc_logins_per_second
         expr: rate(dswt_wfc_logins_total[1m])
+      - record: dswt_dns_queries_per_second
+        expr: sum(rate(dswt_dns_queries_total[1m]))
       - alert: Service Down
-        expr: up{job=~"gateway|backend|wfc|gts"} == 0
+        expr: up{job=~"gateway|backend|wfc|gts|dns"} == 0
         for: 1m
         labels: {severity: critical}
         annotations: {summary: "The {{ $labels.job }} metrics endpoint is unreachable"}
@@ -72,6 +74,11 @@ groups:
         for: 10m
         labels: {severity: critical}
         annotations: {summary: "The {{ $labels.service }} service is refusing requests over its limits; possible flood"}
+      - alert: Dns Rate Limited
+        expr: rate(dswt_dns_rate_limited_total[5m]) > 1
+        for: 10m
+        labels: {severity: critical}
+        annotations: {summary: "The {{ $labels.transport }} DNS transport is refusing queries over its limits; possible flood"}
       - alert: Enrollment Surge
         expr: sum(increase(dswt_requests_total{service="gateway",operation="enroll",result="ok"}[1h])) > 150
         labels: {severity: critical}

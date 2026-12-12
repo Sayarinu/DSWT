@@ -38,6 +38,12 @@ class AlertRuleTests(unittest.TestCase):
             with self.subTest(name=name):
                 self.assertRegex(summary, r"^[A-Z]")
 
+    def test_dns_health_and_rate_limits_are_alerted(self):
+        expressions = {name: expr for name, expr, _ in alerts()}
+        self.assertIn('job=~"gateway|backend|wfc|gts|dns"', expressions["Service Down"])
+        self.assertIn("dswt_dns_rate_limited_total", expressions["Dns Rate Limited"])
+        self.assertIn("record: dswt_dns_queries_per_second", RULES)
+
     def test_matcher_stalled_waits_only_for_pairs_the_matcher_accepts(self):
         expressions = {name: expr for name, expr, _ in alerts()}
         self.assertEqual(expressions["Matcher Stalled"], "dswt_oldest_matchable_pair_age_seconds > 600")

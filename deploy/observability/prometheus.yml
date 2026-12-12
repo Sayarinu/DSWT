@@ -14,6 +14,8 @@ scrape_configs:
     static_configs: [{targets: ["127.0.0.1:9092"]}]
   - job_name: wfc
     static_configs: [{targets: ["127.0.0.1:9094"]}]
+  - job_name: dns
+    static_configs: [{targets: ["127.0.0.1:9096"]}]
   - job_name: match
     static_configs: [{targets: ["127.0.0.1:9149"]}]
   - job_name: host

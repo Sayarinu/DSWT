@@ -123,6 +123,16 @@ add_executable(dswt-wfc src/wfc/main.cpp src/wfc/http.cpp src/wfc/runtime.cpp sr
 target_link_libraries(dswt-wfc PRIVATE dswt_wfc dswt_server dswt_admission)
 target_compile_options(dswt-wfc PRIVATE -Wall -Wextra -Wpedantic)
 
+add_library(dswt_dns STATIC src/dns/protocol.cpp src/dns/config.cpp src/dns/server.cpp)
+target_compile_features(dswt_dns PUBLIC cxx_std_20)
+target_include_directories(dswt_dns PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/src")
+target_link_libraries(dswt_dns PRIVATE Boost::system dswt_admission dswt_server)
+target_compile_options(dswt_dns PRIVATE -Wall -Wextra -Wpedantic)
+
+add_executable(dswt-dns src/dns_main.cpp)
+target_link_libraries(dswt-dns PRIVATE dswt_dns)
+target_compile_options(dswt-dns PRIVATE -Wall -Wextra -Wpedantic)
+
 add_library(dswt_match_protocol STATIC
     src/match/browser.cpp src/match/cipher.cpp src/match/filter.cpp
     src/match/nat.cpp src/match/registry.cpp)

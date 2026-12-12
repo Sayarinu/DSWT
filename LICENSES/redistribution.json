@@ -319,6 +319,18 @@
       "requirements": "Use the Ubuntu security-maintained libssl package and retain /usr/share/doc/libssl3t64/copyright in runtime images. Review exact versions and transitive notices before publication. No OpenSSL source is vendored."
     },
     {
+      "name": "Nginx with OpenSSL 1.1.1w for isolated retail legacy TLS",
+      "license": "Nginx: BSD-2-Clause; OpenSSL 1.1.1w: OpenSSL and SSLeay",
+      "evidence": [
+        "src/legacy-tls/Dockerfile",
+        "src/legacy-tls/LICENSE.nginx",
+        "src/legacy-tls/LICENSE.openssl",
+        "https://github.com/KaeruTeam/nds-constraint"
+      ],
+      "decision": "pinned_source_build; isolated_legacy_adapter_only",
+      "requirements": "Retain both upstream license texts and the hash-pinned source provenance in the image audit. SSLv3 and RC4 exist only in this non-root retail adapter and are never linked to or configured for Wonder Trade. No Nintendo key or certificate is a build input, image layer, repository file, log or release. The legacy runtime has only the generated leaf key and served chain; the Wii signing key stays as a separate server secret."
+    },
+    {
       "name": "Imported HeartGold and SoulSilver source, graphics, maps, text, audio and game data",
       "license": "NOASSERTION",
       "evidence": [
