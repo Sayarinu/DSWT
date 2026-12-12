@@ -23,13 +23,14 @@ import oci
 
 
 EXPECTED_CORE_RESOURCES = 1731
+LEGACY_TLS_SOURCES = 2
 TRIVY_SCHEMA = 2
 
 
 ROOT = Path(__file__).resolve().parents[2]
 PINS = Path(__file__).with_name("pins.json")
 PUBLIC_SELFTESTS = Path(__file__).with_name("public-selftests.json")
-SERVICES = ("server", "validator")
+SERVICES = ("server", "validator", "legacy-tls")
 SERVER_CODEC_INPUTS = (
     "src/client/core/src/wonder_trade/pokemon_codec.c",
     "src/client/core/include/wonder_trade/pokemon_codec.h",
@@ -69,25 +70,35 @@ def server_pull_credentials(config, docker_config):
         config.write_text("{}")
 
 
-def server_base_pins(dockerfile):
+def service_base_pins(dockerfile, service="server"):
     repositories = json.loads(PINS.read_text())["server_bases"]
-    lines = re.findall(r"^\s*(FROM\b[^\n]*)", dockerfile.read_text(), re.I | re.M)
-    if len(lines) != len(repositories):
+    source = dockerfile.read_text()
+    lines = re.findall(r"^\s*(FROM\b[^\n]*)", source, re.I | re.M)
+    if service == "server" and len(lines) != len(repositories):
         raise ValueError("Expected exactly the two published server bases")
     pins = {}
-    for stage, line in zip(("build", "production"), lines, strict=True):
-        repository = re.escape(repositories[stage])
-        match = re.fullmatch(rf"FROM ({repository}@sha256:[0-9a-f]{{64}}) AS {stage}", line)
-        if not match:
-            raise ValueError("Expected the pinned server base for " + stage)
-        pins[stage] = match[1]
+    for stage, repository in repositories.items():
+        match = re.findall(rf"^FROM ({re.escape(repository)}@sha256:[0-9a-f]{{64}}) AS {stage}$", source, re.M)
+        if len(match) != 1:
+            raise ValueError(f"Expected one pinned {service} base for {stage}")
+        pins[stage] = match[0]
+    if service == "legacy-tls":
+        sources = re.findall(r"^ADD --checksum=sha256:([0-9a-f]{64}) (https://\S+) ", source, re.M)
+        if len(sources) != LEGACY_TLS_SOURCES:
+            raise ValueError("Expected two checksum-pinned legacy TLS sources")
     return pins
 
 
-def verify_server_bases(workspace, report, metadata):
-    pins = server_base_pins(workspace / "contexts/server/src/server/Dockerfile")
-    if report["pins"]["server_bases"] != pins:
-        raise ValueError("Reported server bases differ from the staged Dockerfile")
+def server_base_pins(dockerfile):
+    return service_base_pins(dockerfile)
+
+
+def verify_server_bases(workspace, report, metadata, service="server"):
+    dockerfile = workspace / "contexts" / service / "src" / service / "Dockerfile"
+    pins = service_base_pins(dockerfile, service)
+    pin_name = "server_bases" if service == "server" else "legacy_tls_bases"
+    if report["pins"][pin_name] != pins:
+        raise ValueError(f"Reported {service} bases differ from the staged Dockerfile")
     expected = []
     for ref in pins.values():
         repo, digest = ref.split("@")
@@ -100,7 +111,7 @@ def verify_server_bases(workspace, report, metadata):
             materials = predicate["materials"]
         actual = [(unquote(item["uri"]), item["digest"]["sha256"]) for item in materials]
         if sorted(expected) != sorted(actual):
-            raise ValueError("BuildKit provenance differs from the pinned server bases")
+            raise ValueError(f"BuildKit provenance differs from the pinned {service} inputs")
 
 
 def command(args, **kwargs):
@@ -162,12 +173,16 @@ def stage_context(root, destination, service, tracked):
 
 def audit_sources(image, context, service, pkhex_archive=None):
     expected = {}
-    if service == "server":
+    if service in ("server", "legacy-tls"):
         for name in ("LICENSE", "NOTICE"):
             expected["usr/share/dswt/" + name] = (context / name).read_bytes()
-        for path in (context / "src/server/migrations").iterdir():
-            expected["usr/local/share/dswt/migrations/" + path.name] = path.read_bytes()
-    else:
+        if service == "server":
+            for path in (context / "src/server/migrations").iterdir():
+                expected["usr/local/share/dswt/migrations/" + path.name] = path.read_bytes()
+        else:
+            for name in ("LICENSE.openssl", "LICENSE.nginx"):
+                expected["usr/share/dswt-legacy-tls/" + name] = (context / "src/legacy-tls" / name).read_bytes()
+    elif service == "validator":
         for path in context.rglob("*"):
             if path.is_file():
                 expected[oci.SOURCE + path.relative_to(context).as_posix()] = path.read_bytes()
@@ -276,8 +291,8 @@ def evidence_bindings(workspace, report, service, image, metadata):
     database = {name: digest_file(workspace / "cache/db" / name) for name in ("trivy.db", "metadata.json")}
     if database != report["advisory_database"] or json.loads((workspace / "cache/db/metadata.json").read_text()) != report["advisory_metadata"]:
         raise ValueError("Advisory database summary does not match retained bytes")
-    if service == "server":
-        verify_server_bases(workspace, report, metadata)
+    if service in ("server", "legacy-tls"):
+        verify_server_bases(workspace, report, metadata, service)
     if service == "validator":
         resources = json.loads((workspace / "validator.resources.json").read_text())
         if resource_evidence(image, resources) != report["images"][service]["embedded_resources"]:
@@ -361,6 +376,7 @@ class Runner:
         self.owned_builder = False
         self.cleanup_attempt = 0
         self.test_image = self.name + "-validator-tests"
+        self.legacy_test_image = self.name + "-legacy-tls-tests"
 
     def run(self, args, log, *, capture=False):
         print(log, flush=True)
@@ -378,7 +394,8 @@ class Runner:
                 # GHCR links a published package to the repository this label names.
                 "--label", "org.opencontainers.image.source=" + SOURCE_REPOSITORY]
         if test:
-            args += ["--target", "validator-tests", "--load", "--tag", self.test_image]
+            image = self.test_image if service == "validator" else self.legacy_test_image
+            args += ["--target", service + "-tests", "--load", "--tag", image]
         else:
             args += ["--tag", self.name + "-" + service + ":local",
                      "--output", f"type=oci,dest={self.workspace / (service + '.oci.tar')},compression=gzip,force-compression=true",
@@ -388,9 +405,12 @@ class Runner:
     def prove_context(self, service, expected):
         context = self.workspace / "context-probes" / service
         shutil.copytree(self.workspace / "contexts" / service, context)
-        sentinels = ["game/private.nds", f"src/{service}/.env", f"src/{service}/unlisted.txt",
-                     "src/server/src/unexpected_private.cpp" if service == "server" else "src/validator/UnexpectedPrivate.cs",
-                     "src/server/tests/unit/unexpected_private.cpp" if service == "server" else "src/validator/tests/UnexpectedPrivate.cs"]
+        unexpected = {
+            "server": ("src/server/src/unexpected_private.cpp", "src/server/tests/unit/unexpected_private.cpp"),
+            "validator": ("src/validator/UnexpectedPrivate.cs", "src/validator/tests/UnexpectedPrivate.cs"),
+            "legacy-tls": ("src/legacy-tls/unexpected_private.conf", "src/legacy-tls/tests/unexpected_private.py"),
+        }
+        sentinels = ["game/private.nds", f"src/{service}/.env", f"src/{service}/unlisted.txt", *unexpected[service]]
         for name in sentinels:
             path = context / name
             path.parent.mkdir(parents=True, exist_ok=True)
@@ -443,6 +463,11 @@ class Runner:
         report["context_proofs"] = {service: self.prove_context(service, report["contexts"][service]) for service in SERVICES}
         with server_pull_credentials(self.workspace / "docker-config/config.json", self.docker_config):
             self.build("server")
+            self.build("legacy-tls")
+            self.build("legacy-tls", test=True)
+        self.run(["run", "--rm", "--name", self.name + "-legacy-tests", "--platform", self.platform,
+                  "--network", "none", "--read-only", "--cap-drop", "ALL", "--security-opt", "no-new-privileges",
+                  "--tmpfs", "/tmp:rw,nosuid,nodev,size=64m", self.legacy_test_image], "test-legacy-tls")
         self.build("validator")
         self.build("validator", test=True)
         self.cleanup()  # Release builder memory before the scanner or resource inspector runs.
@@ -568,6 +593,8 @@ def main():
         for service in SERVICES:
             report["contexts"][service] = stage_context(ROOT, workspace / "contexts" / service, service, tracked)
         report["pins"]["server_bases"] = server_base_pins(workspace / "contexts/server/src/server/Dockerfile")
+        report["pins"]["legacy_tls_bases"] = service_base_pins(
+            workspace / "contexts/legacy-tls/src/legacy-tls/Dockerfile", "legacy-tls")
         pin = dict(line.split("=", 1) for line in (ROOT / "src/validator/upstream.env").read_text().splitlines())
         url = "https://codeload.github.com/kwsch/PKHeX/tar.gz/" + pin["PKHEX_REVISION"]
         with urllib.request.urlopen(url, timeout=120) as source, (workspace / "pkhex-source.tar.gz").open("xb") as target:

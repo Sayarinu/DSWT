@@ -130,6 +130,15 @@ add_test(NAME integration.gts_http
         $<TARGET_FILE:dswt-gts> $<TARGET_FILE:dswt-backend> $<TARGET_FILE:dswt-gts-validator-fixture> $<TARGET_FILE:dswt-wfc>)
 set_tests_properties(integration.gts_http PROPERTIES TIMEOUT 180 LABELS "integration")
 
+add_executable(dswt-dns-tests unit/dns_protocol_test.cpp)
+target_include_directories(dswt-dns-tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/../src")
+target_link_libraries(dswt-dns-tests PRIVATE dswt_dns GTest::gtest_main)
+target_compile_options(dswt-dns-tests PRIVATE -Wall -Wextra -Wpedantic)
+gtest_discover_tests(dswt-dns-tests TEST_PREFIX "unit." PROPERTIES LABELS "unit" TIMEOUT 10)
+add_test(NAME integration.dns
+    COMMAND Python3::Interpreter "${CMAKE_CURRENT_SOURCE_DIR}/integration/test_dns.py" $<TARGET_FILE:dswt-dns>)
+set_tests_properties(integration.dns PROPERTIES TIMEOUT 60 LABELS "integration")
+
 add_executable(dswt-match-tests unit/match_protocol_test.cpp)
 target_link_libraries(dswt-match-tests PRIVATE dswt_match_protocol GTest::gtest_main)
 target_include_directories(dswt-match-tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/../src")

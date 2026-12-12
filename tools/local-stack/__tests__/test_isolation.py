@@ -614,7 +614,7 @@ class ProductionTests(unittest.TestCase):
         with tarfile.open(fileobj=stream, mode="w") as archive:
             for name in ("usr/local/bin/dswt-server", "usr/local/bin/dswt-backend", "usr/local/bin/dswt-matcher",
                          "usr/local/bin/dswt-ledger", "usr/local/bin/dswt-gts", "usr/local/bin/dswt-wfc", "usr/local/bin/dswt-match",
-                         "usr/share/dswt/LICENSE", "usr/share/dswt/NOTICE", extra):
+                         "usr/local/bin/dswt-dns", "usr/share/dswt/LICENSE", "usr/share/dswt/NOTICE", extra):
                 if name and name != omit:
                     info = tarfile.TarInfo(name)
                     info.size = 1

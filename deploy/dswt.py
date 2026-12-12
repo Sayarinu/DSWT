@@ -6,6 +6,7 @@ import base64
 import hashlib
 import http.client
 import importlib.util
+import ipaddress
 import json
 import os
 from pathlib import Path
@@ -25,7 +26,9 @@ ROOT = Path(__file__).resolve().parent.parent
 LOCAL = Path(subprocess.check_output(["git", "-C", str(ROOT), "rev-parse", "--path-format=absolute", "--git-common-dir"],
                                      text=True).strip()).parent / "game/dswt-production"  # Survives worktree removal.
 REGISTRY = "ghcr.io/sayarinu"
-IMAGES = {"dswt-server": ("src/server/Dockerfile", "--platform", "linux/amd64", "--target", "production"), "dswt-validator": ("src/validator/Dockerfile",)}
+IMAGES = {"dswt-server": ("src/server/Dockerfile", "--platform", "linux/amd64", "--target", "production"),
+          "dswt-validator": ("src/validator/Dockerfile",),
+          "dswt-legacy-tls": ("src/legacy-tls/Dockerfile", "--platform", "linux/amd64", "--target", "production")}
 REMOTE = "/opt/dswt"
 REMOTE_USER = "dswt"
 ADMIN = "dswt_admin"
@@ -33,8 +36,8 @@ VOLUMES = ("data", "socket", "archive", "prometheus", "alertmanager", "metrics")
 RESTORE_TABLES = ("save_identities", "payloads", "offers", "ownership", "matches", "receipts", "trade_events", "audit_journal")
 # Checks the archive's size every 10 minutes; rotate-archive.sh holds the threshold.
 ROTATION = f"*/10 * * * * {REMOTE}/rotate-archive.sh 2>&1 | logger -t dswt-archive"
-APPLICATIONS = ("netns", "validator", "gateway", "gts", "backend", "matcher", "wfc", "match", "prometheus", "alertmanager",
-                "node-exporter", "grafana")
+APPLICATIONS = ("netns", "validator", "gateway", "gts", "backend", "matcher", "wfc", "dns", "legacy-tls", "match",
+                "prometheus", "alertmanager", "node-exporter", "grafana")
 
 
 def load_module(name, path):
@@ -84,6 +87,33 @@ def create_keys(hostname, ipv4):
         stage.rename(directory)
     print(f"Created production keys and ROM profile in {directory}")
     print("Save tls/next.key somewhere safe outside this machine. It never goes on the server.")
+
+
+def issue_retail_certificate(server_key, wii_key, wii_certificate, directory):
+    """Sign the two retail HTTPS names with a Wii client certificate, in a private staging directory."""
+    directory = Path(directory)
+    normalized_key, normalized_certificate = directory / "wii-nwc.key", directory / "wii-nwc.crt"
+    request, extensions = directory / "retail.csr", directory / "retail.ext"
+    leaf = directory / "retail-leaf.pem"
+    subprocess.run(["openssl", "pkey", "-in", str(wii_key), "-out", str(normalized_key)], check=True,
+                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    subprocess.run(["openssl", "x509", "-in", str(wii_certificate), "-out", str(normalized_certificate)], check=True,
+                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    # The NTR SDK checks the common name before SANs, so the documented
+    # nds-constraint profile uses a wildcard that matches every retail hostname.
+    subprocess.run(["openssl", "req", "-new", "-key", str(server_key), "-out", str(request),
+                    "-subj", "/CN=*.*.*"], check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    extensions.write_text("basicConstraints=critical,CA:FALSE\n"
+                          "keyUsage=critical,digitalSignature,keyEncipherment\n"
+                          "subjectAltName=DNS:nas.nintendowifi.net,DNS:pkvldtprod.nintendo.co.jp\n")
+    subprocess.run(["openssl", "x509", "-req", "-in", str(request), "-CA", str(normalized_certificate),
+                    "-CAkey", str(normalized_key), "-CAcreateserial", "-out", str(leaf), "-days", "3650", "-sha1",
+                    "-extfile", str(extensions)], check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    chain = directory / "retail-chain.pem"
+    chain.write_text(leaf.read_text() + normalized_certificate.read_text())
+    for path in (normalized_key, normalized_certificate, chain):
+        path.chmod(0o600)
+    return normalized_key, normalized_certificate, chain
 
 
 def local_secret(name):
@@ -231,7 +261,61 @@ class Target:
         subprocess.run([*self.ssh, self.address, f"umask 027; cat > {path}.new && mv {path}.new {path}"],
                        input=value, text=True, check=True)
 
+    def install_retail_credentials(self, server_key, wii_key, wii_certificate):
+        """Provision retail TLS explicitly; routine CI deploys never receive the Wii signing key."""
+        LOCAL.mkdir(mode=0o700, parents=True, exist_ok=True)
+        with tempfile.TemporaryDirectory(prefix=".retail-", dir=LOCAL) as temporary:
+            normalized_key, normalized_certificate, chain = issue_retail_certificate(
+                server_key, wii_key, wii_certificate, temporary)
+            for name, path in (("wii-nwc.key", normalized_key), ("wii-nwc.crt", normalized_certificate),
+                               ("retail-chain.pem", chain), ("retail-key.pem", Path(server_key))):
+                self.install_secret(name, path.read_text())
+        self.verify_retail_credentials()
+
+    def verify_retail_credentials(self):
+        # Parse every credential and compare public keys without printing key material.
+        self.run(f"""set -eu
+cd {REMOTE}/secrets
+for file in wii-nwc.key wii-nwc.crt retail-chain.pem retail-key.pem; do
+    test -s "$file"
+    case "$(stat -c %a "$file")" in 600|640) ;; *) echo "unsafe credential mode: $file"; exit 1;; esac
+done
+openssl pkey -in wii-nwc.key -noout
+openssl pkey -in retail-key.pem -noout
+openssl x509 -in wii-nwc.crt -noout
+openssl x509 -in retail-chain.pem -noout
+wii_public=$(openssl x509 -in wii-nwc.crt -noout -pubkey | openssl pkey -pubin -outform DER | sha256sum)
+wii_private=$(openssl pkey -in wii-nwc.key -pubout -outform DER | sha256sum)
+test "$wii_public" = "$wii_private"
+leaf_public=$(openssl x509 -in retail-chain.pem -noout -pubkey | openssl pkey -pubin -outform DER | sha256sum)
+leaf_private=$(openssl pkey -in retail-key.pem -pubout -outform DER | sha256sum)
+test "$leaf_public" = "$leaf_private"
+test "$(grep -c -- '-----BEGIN CERTIFICATE-----' retail-chain.pem)" -eq 2
+awk '/-----BEGIN CERTIFICATE-----/{{count++}} count==2' retail-chain.pem | cmp - wii-nwc.crt
+openssl x509 -in retail-chain.pem -noout -checkhost nas.nintendowifi.net
+openssl x509 -in retail-chain.pem -noout -checkhost pkvldtprod.nintendo.co.jp
+openssl x509 -in retail-chain.pem -noout -subject -nameopt RFC2253 | grep -Fq 'CN=*.*.*'""")
+
+    def verify_retail_address(self):
+        retail = local_secret("DSWT_RETAIL_IPV4")
+        try:
+            retail = str(ipaddress.IPv4Address(retail or ""))
+        except ipaddress.AddressValueError as error:
+            raise ValueError("Set DSWT_RETAIL_IPV4 to the floating IPv4 in the ignored .env") from error
+        result = self.run(f"ip -4 -o addr show | awk '{{print $4}}' | grep -Fxq {shlex.quote(retail + '/32')}",
+                          check=False)
+        if result.returncode:
+            raise RuntimeError(f"DSWT_RETAIL_IPV4 {retail} is not configured as a /32 on this host; apply netplan first")
+
     def write_environment(self, version):
+        retail = local_secret("DSWT_RETAIL_IPV4")
+        try:
+            game = str(ipaddress.IPv4Address(self.profile["ipv4"]))
+            retail = str(ipaddress.IPv4Address(retail or ""))
+        except ipaddress.AddressValueError as error:
+            raise ValueError("Set DSWT_RETAIL_IPV4 to the floating IPv4 in the ignored .env") from error
+        if retail == game:
+            raise ValueError("DSWT_RETAIL_IPV4 must differ from the primary IPv4 built into patched ROMs")
         # Install the completed key atomically; concurrent deploys use the winning file.
         self.run(f"""set -eu
 cd {REMOTE}
@@ -248,6 +332,7 @@ test "$(wc -c < "$key")" -eq 65
 grep -Eqx '[0-9a-f]{{64}}' "$key"
 printf 'DSWT_VERSION=%s\\nDSWT_UID=%s\\nDSWT_GID=%s\\nWT_GTS_CHALLENGE_KEY=' {shlex.quote(version)} "$(id -u)" "$(id -g)" > "$envtmp"
 cat "$key" >> "$envtmp"
+printf 'DSWT_GAME_IPV4=%s\nDSWT_RETAIL_IPV4=%s\n' {shlex.quote(game)} {shlex.quote(retail)} >> "$envtmp"
 mv "$envtmp" .env""")
 
     def sync(self, version):
@@ -273,6 +358,8 @@ mv "$envtmp" .env""")
             subprocess.run(["rsync", "-t", "--ignore-existing", "--chmod=F600", "-e", transport,
                             *(str(path) for path in tls), f"{self.address}:{REMOTE}/tls/"], check=True)
         self.served_certificate()
+        self.verify_retail_credentials()
+        self.verify_retail_address()
         self.run(f"test -e {REMOTE}/secrets/grafana-admin-password || "
                  f"(umask 077; openssl rand -hex 32 > {REMOTE}/secrets/grafana-admin-password)")
         webhook = local_secret("DISCORD_WEBHOOK_URL")
@@ -393,6 +480,8 @@ mv "$envtmp" .env""")
                 time.sleep(2)
 
     def verify(self):
+        self.verify_retail_credentials()
+        self.verify_retail_address()
         self.wait_ready()
         self.compose("exec", "-T", "backend", "/usr/local/bin/dswt-ledger", "verify")
         self.compose("ps", "--format", "table {{.Service}}\t{{.Status}}")
@@ -406,7 +495,8 @@ def build_images(version):
 
 def published_digests():
     """The digests the publish job audited and pushed, if this deploy was given them."""
-    digests = {image: os.environ.get(f"DSWT_{image.removeprefix('dswt-').upper()}_DIGEST", "").strip() for image in IMAGES}
+    digests = {image: os.environ.get(f"DSWT_{image.removeprefix('dswt-').upper().replace('-', '_')}_DIGEST", "").strip()
+               for image in IMAGES}
     if not any(digests.values()):
         # A tag can be moved after the audit, so CI must name the exact images it publishes.
         if os.environ.get("GITHUB_ACTIONS") == "true":
@@ -465,10 +555,15 @@ def write_credentials(root, runner_temp):
 
     lines = []
     for name in ("DISCORD_WEBHOOK_URL", "DISCORD_ALERT_USER_ID", "DSWT_BACKUP_PASSWORD", "R2_ACCOUNT_ID",
-                 "DSWT_BACKUPS_KEY"):
+                 "DSWT_BACKUPS_KEY", "DSWT_RETAIL_IPV4"):
         value = secret(name)
         if "\n" in value or "\r" in value:
             raise ValueError(f"{name} must be a single line")
+        if name == "DSWT_RETAIL_IPV4":
+            try:
+                value = str(ipaddress.IPv4Address(value))
+            except ipaddress.AddressValueError as error:
+                raise ValueError("DSWT_RETAIL_IPV4 must be the floating IPv4 address") from error
         lines.append(f"{name}={value}\n")
     env = root / ".env"
     env.write_text("".join(lines))
@@ -491,7 +586,11 @@ def write_credentials(root, runner_temp):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("action", choices=("write-credentials", "keys", "deploy", "verify", "tidy", "restore-check", "terraform"))
+    parser.add_argument("action", choices=("write-credentials", "keys", "retail-keys", "deploy", "verify", "tidy",
+                                           "restore-check", "terraform"))
+    parser.add_argument("--server-key", type=Path, help="retail-keys: 1024-bit RSA key for the leaf certificate")
+    parser.add_argument("--wii-key", type=Path, help="retail-keys: Wii NWC private key; sent only over SSH stdin")
+    parser.add_argument("--wii-certificate", type=Path, help="retail-keys: certificate matching --wii-key")
     parser.add_argument("--hostname", help="keys: the public TLS hostname")
     parser.add_argument("--ipv4", help="keys: the server address built into the ROM")
     parser.add_argument("--ssh-key", type=Path, default=Path.home() / ".ssh/dswt")
@@ -519,6 +618,11 @@ def main():
             print(f"Restored from R2 using base {base}: {restored}")
             return 0
         target = Target(args.ssh_key, args.known_hosts, args.ssh_host)
+        if args.action == "retail-keys":
+            if not (args.server_key and args.wii_key and args.wii_certificate):
+                parser.error("retail-keys needs --server-key, --wii-key and --wii-certificate")
+            target.install_retail_credentials(args.server_key, args.wii_key, args.wii_certificate)
+            return 0
         if args.action == "deploy":
             version = source_version()
             (build_images if args.build else pull_images)(version)

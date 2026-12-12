@@ -182,5 +182,14 @@
 !src/server/src/match/service.h
 !src/server/src/match/wire.h
 !src/server/src/match_main.cpp
+!src/server/src/dns/config.cpp
+!src/server/src/dns/config.h
+!src/server/src/dns/protocol.cpp
+!src/server/src/dns/protocol.h
+!src/server/src/dns/server.cpp
+!src/server/src/dns/server.h
+!src/server/src/dns_main.cpp
+!src/server/tests/unit/dns_protocol_test.cpp
+!src/server/tests/integration/test_dns.py
 !src/server/tests/unit/match_protocol_test.cpp
 !src/server/tests/integration/test_match.py

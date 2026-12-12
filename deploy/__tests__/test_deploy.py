@@ -18,6 +18,22 @@ SPEC.loader.exec_module(dswt)
 REAL_RUN = subprocess.run
 
 
+def retail_issuer(directory):
+    """A generated Nintendo-free stand-in for the non-CA Wii signing certificate."""
+    root_key, root = directory / "root.key", directory / "root.pem"
+    key, request, certificate = directory / "issuer.key", directory / "issuer.csr", directory / "issuer.pem"
+    REAL_RUN(["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-keyout", str(root_key), "-out", str(root),
+              "-days", "1", "-subj", "/CN=Generated test root"], check=True, capture_output=True)
+    REAL_RUN(["openssl", "req", "-new", "-newkey", "rsa:2048", "-nodes", "-keyout", str(key), "-out", str(request),
+              "-subj", "/CN=Generated non-CA issuer"], check=True, capture_output=True)
+    extensions = directory / "issuer.ext"
+    extensions.write_text("basicConstraints=critical,CA:FALSE\n")
+    REAL_RUN(["openssl", "x509", "-req", "-in", str(request), "-CA", str(root), "-CAkey", str(root_key),
+              "-CAcreateserial", "-out", str(certificate), "-days", "1", "-sha256", "-extfile", str(extensions)],
+             check=True, capture_output=True)
+    return key, certificate
+
+
 class Stop(Exception):
     pass
 
@@ -60,6 +76,7 @@ class DeployTests(unittest.TestCase):
         (self.local / "tls").mkdir(parents=True)
         profile = {"hostname": "example.test", "ipv4": "192.0.2.1", "port": 443, "current_spki_sha256": self.pin}
         (self.local / "tls/connection.json").write_text(json.dumps(profile))
+        (self.local.parents[1] / ".env").write_text("DSWT_RETAIL_IPV4=192.0.2.20\n")
         patcher = mock.patch.object(dswt, "LOCAL", self.local)
         patcher.start()
         self.addCleanup(patcher.stop)
@@ -120,9 +137,60 @@ class DeployTests(unittest.TestCase):
             target.write_environment("second")
             self.assertEqual(key.read_text().strip(), original)
             env = remote / ".env"
-            self.assertIn(f"WT_GTS_CHALLENGE_KEY={original}", env.read_text().splitlines())
+            lines = env.read_text().splitlines()
+            self.assertIn(f"WT_GTS_CHALLENGE_KEY={original}", lines)
+            self.assertIn("DSWT_GAME_IPV4=192.0.2.1", lines)
+            self.assertIn("DSWT_RETAIL_IPV4=192.0.2.20", lines)
             for path in (env, key):
                 self.assertEqual(path.stat().st_mode & 0o777, 0o600)
+
+    def test_retail_provisioning_signs_both_names_and_installs_only_through_stdin(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            directory = Path(temporary)
+            issuer_key, issuer = retail_issuer(directory)
+            server_key = directory / "server.key"
+            REAL_RUN(["openssl", "genrsa", "-out", str(server_key), "1024"], check=True, capture_output=True)
+            target = self.target()
+            target.install_secret = mock.Mock()
+            target.verify_retail_credentials = mock.Mock()
+            with mock.patch.object(dswt.subprocess, "run", wraps=REAL_RUN) as run:
+                target.install_retail_credentials(server_key, issuer_key, issuer)
+            calls = {call.args[0]: call.args[1] for call in target.install_secret.call_args_list}
+            self.assertEqual(list(calls), ["wii-nwc.key", "wii-nwc.crt", "retail-chain.pem", "retail-key.pem"])
+            self.assertEqual(calls["retail-key.pem"], server_key.read_text())
+            self.assertEqual(calls["retail-chain.pem"].count("BEGIN CERTIFICATE"), 2)
+            leaf = directory / "leaf.pem"
+            leaf.write_text(calls["retail-chain.pem"].split("-----END CERTIFICATE-----\n", 1)[0] +
+                            "-----END CERTIFICATE-----\n")
+            names = REAL_RUN(["openssl", "x509", "-in", str(leaf), "-noout", "-ext", "subjectAltName"],
+                             check=True, capture_output=True, text=True).stdout
+            self.assertIn("DNS:nas.nintendowifi.net", names)
+            self.assertIn("DNS:pkvldtprod.nintendo.co.jp", names)
+            subject = REAL_RUN(["openssl", "x509", "-in", str(leaf), "-noout", "-subject", "-nameopt", "RFC2253"],
+                               check=True, capture_output=True, text=True).stdout
+            self.assertIn("CN=*.*.*", subject)
+            for host in ("nas.nintendowifi.net", "pkvldtprod.nintendo.co.jp"):
+                REAL_RUN(["openssl", "x509", "-in", str(leaf), "-noout", "-checkhost", host], check=True,
+                         capture_output=True)
+            for command in run.call_args_list:
+                self.assertNotIn(server_key.read_text().splitlines()[1], " ".join(map(str, command.args[0])))
+                self.assertNotIn(issuer_key.read_text().splitlines()[1], " ".join(map(str, command.args[0])))
+            target.verify_retail_credentials.assert_called_once_with()
+
+    def test_retail_address_must_already_be_configured_on_the_host(self):
+        target = self.target()
+        target.run = mock.Mock(return_value=SimpleNamespace(returncode=0, stdout=""))
+        target.verify_retail_address()
+        target.run.return_value = SimpleNamespace(returncode=1, stdout="")
+        with self.assertRaisesRegex(RuntimeError, "netplan"):
+            target.verify_retail_address()
+
+    def test_environment_refuses_to_share_the_retail_and_primary_address(self):
+        (self.local.parents[1] / ".env").write_text("DSWT_RETAIL_IPV4=192.0.2.1\n")
+        target = self.target()
+        with self.assertRaisesRegex(ValueError, "must differ"):
+            target.write_environment("0123456789ab")
+        target.run.assert_not_called()
 
     def test_write_credentials_uses_private_files_and_validates_profile(self):
         with tempfile.TemporaryDirectory() as temporary:
@@ -130,6 +198,7 @@ class DeployTests(unittest.TestCase):
             environment = {name: "test-value" for name in (
                 "DISCORD_WEBHOOK_URL", "DISCORD_ALERT_USER_ID", "DSWT_BACKUP_PASSWORD", "R2_ACCOUNT_ID",
                 "DSWT_BACKUPS_KEY", "DSWT_SSH_KEY", "DSWT_KNOWN_HOSTS")}
+            environment["DSWT_RETAIL_IPV4"] = "192.0.2.20"
             profile = {"hostname": "localhost", "ipv4": "127.0.0.1", "port": 8443, "current_spki_sha256": "a" * 64}
             environment["DSWT_CONNECTION_JSON"] = json.dumps(profile)
             with mock.patch.dict(os.environ, environment), mock.patch("builtins.print"):
@@ -137,6 +206,9 @@ class DeployTests(unittest.TestCase):
             self.assertEqual(json.loads((root / "game/dswt-production/tls/connection.json").read_text()), profile)
             for name in (".env", "dswt-deploy/id_ed25519", "dswt-deploy/known_hosts"):
                 self.assertEqual((root / name).stat().st_mode & 0o777, 0o600)
+            with mock.patch.dict(os.environ, environment | {"DSWT_RETAIL_IPV4": "not-an-ip"}), mock.patch("builtins.print"):
+                with self.assertRaisesRegex(ValueError, "floating IPv4"):
+                    dswt.write_credentials(root, root)
             with mock.patch.dict(os.environ, environment | {"DSWT_CONNECTION_JSON": "{}"}), mock.patch("builtins.print"):
                 with self.assertRaisesRegex(ValueError, "not a ROM profile"):
                     dswt.write_credentials(root, root)
@@ -293,13 +365,16 @@ esac
             self.assertNotIn("DSWT_REGISTRY_TOKEN", options.get("env", {}))
 
     def test_published_digests_are_pulled_instead_of_the_tag(self):
-        server, validator = "sha256:" + "a" * 64, "sha256:" + "b" * 64
+        server, validator, legacy = ("sha256:" + letter * 64 for letter in "abc")
         calls = self.pull({"DSWT_REGISTRY_TOKEN": "ci-token", "GITHUB_ACTIONS": "true", "DSWT_SERVER_DIGEST": server,
-                           "DSWT_VALIDATOR_DIGEST": validator, "PATH": os.environ.get("PATH", "")})
+                           "DSWT_VALIDATOR_DIGEST": validator, "DSWT_LEGACY_TLS_DIGEST": legacy,
+                           "PATH": os.environ.get("PATH", "")})
         pulls = [arguments[-1] for arguments, _ in calls if "pull" in arguments]
-        self.assertEqual(pulls, [f"{dswt.REGISTRY}/dswt-server@{server}", f"{dswt.REGISTRY}/dswt-validator@{validator}"])
+        self.assertEqual(pulls, [f"{dswt.REGISTRY}/dswt-server@{server}", f"{dswt.REGISTRY}/dswt-validator@{validator}",
+                                 f"{dswt.REGISTRY}/dswt-legacy-tls@{legacy}"])
         tags = [arguments[-2:] for arguments, _ in calls if "tag" in arguments]
-        self.assertEqual(tags, [[pulls[0], "dswt-server:0123456789ab"], [pulls[1], "dswt-validator:0123456789ab"]])
+        self.assertEqual(tags, [[pulls[0], "dswt-server:0123456789ab"], [pulls[1], "dswt-validator:0123456789ab"],
+                                [pulls[2], "dswt-legacy-tls:0123456789ab"]])
 
     def test_ci_refuses_to_pull_a_movable_tag(self):
         for environment in ({"GITHUB_ACTIONS": "true"},

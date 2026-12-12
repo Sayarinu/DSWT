@@ -12,6 +12,25 @@ resource "hcloud_primary_ip" "ipv4" {
   }
 }
 
+# Retail cartridges resolve only this address. It separates their legacy NAS
+# listener from the Wonder Trade TLS listener on the pinned primary IPv4.
+resource "hcloud_floating_ip" "retail" {
+  name              = "dswt-retail-ipv4"
+  type              = "ipv4"
+  server_id         = hcloud_server.dswt.id
+  delete_protection = true
+
+  lifecycle {
+    prevent_destroy = true
+    ignore_changes  = [name]
+  }
+}
+
+output "retail_ipv4" {
+  description = "Configure this /32 on the server and use it for retail DNS answers"
+  value       = hcloud_floating_ip.retail.ip_address
+}
+
 resource "hcloud_primary_ip" "ipv6" {
   name              = "dswt-ipv6"
   type              = "ipv6"
@@ -42,6 +61,22 @@ resource "hcloud_firewall" "dswt" {
     protocol    = "tcp"
     port        = "443"
     source_ips  = ["0.0.0.0/0", "::/0"]
+  }
+
+  rule {
+    description = "Retail cartridge DNS over TCP"
+    direction   = "in"
+    protocol    = "tcp"
+    port        = "53"
+    source_ips  = ["0.0.0.0/0"]
+  }
+
+  rule {
+    description = "Retail cartridge DNS over UDP"
+    direction   = "in"
+    protocol    = "udp"
+    port        = "53"
+    source_ips  = ["0.0.0.0/0"]
   }
 
   rule {

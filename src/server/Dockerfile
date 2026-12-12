@@ -16,6 +16,7 @@ COPY --from=build /build/dswt-backend /usr/local/bin/dswt-backend
 COPY --from=build /build/dswt-match /usr/local/bin/dswt-match
 COPY --from=build /build/dswt-matcher /usr/local/bin/dswt-matcher
 COPY --from=build /build/dswt-wfc /usr/local/bin/dswt-wfc
+COPY --from=build /build/dswt-dns /usr/local/bin/dswt-dns
 COPY --from=build /build/dswt-ledger /usr/local/bin/dswt-ledger
 COPY src/server/migrations /usr/local/share/dswt/migrations
 COPY LICENSE NOTICE /usr/share/dswt/

@@ -14,6 +14,9 @@ on:
       validator_digest:
         description: Manifest digest of the published validator image
         value: ${{ jobs.publish.outputs.validator_digest }}
+      legacy_tls_digest:
+        description: Manifest digest of the published legacy-tls image
+        value: ${{ jobs.publish.outputs.legacy_tls_digest }}
 
 permissions:
   contents: read
@@ -30,6 +33,7 @@ jobs:
     outputs:
       server_digest: ${{ steps.push.outputs.server }}
       validator_digest: ${{ steps.push.outputs.validator }}
+      legacy_tls_digest: ${{ steps.push.outputs.legacy_tls }}
     steps:
       - name: Check out source
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
@@ -39,7 +43,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: echo "$GH_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
-      - name: Build, test and audit both images
+      - name: Build, test and audit service images
         run: |
           python3 tools/image-audit/audit.py run --workspace "$PWD/game/image-audit" --platform linux/amd64
           python3 tools/image-audit/audit.py verify --workspace "$PWD/game/image-audit"
@@ -64,13 +68,13 @@ jobs:
         run: |
           owner="${GITHUB_REPOSITORY_OWNER,,}"
           echo "$GH_TOKEN" | skopeo login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
-          for service in server validator; do
-            expected="$(jq -r ".images.$service.manifest_digest" game/image-audit/report.json)"
+          for service in server validator legacy-tls; do
+            expected="$(jq -r --arg service "$service" '.images[$service].manifest_digest' game/image-audit/report.json)"
             skopeo copy --preserve-digests --override-arch amd64 --override-os linux --digestfile digest \
               "oci:game/image-audit/$service.oci" "docker://ghcr.io/$owner/dswt-$service:${GITHUB_SHA::12}"
             test "$(cat digest)" = "$expected"
             echo "dswt-$service:${GITHUB_SHA::12} $expected" >> "$GITHUB_STEP_SUMMARY"
-            echo "$service=$expected" >> "$GITHUB_OUTPUT"
+            echo "${service//-/_}=$expected" >> "$GITHUB_OUTPUT"
           done
           jq -r '.images | to_entries[] | "\(.key) findings: \(.value.scan.vulnerabilities_by_severity | tostring)"' game/image-audit/report.json >> "$GITHUB_STEP_SUMMARY"
       - name: Keep the newest five versions
@@ -78,7 +82,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           # Pruning is housekeeping: a package this repository can't manage must not block a deploy.
-          for service in server validator; do
+          for service in server validator legacy-tls; do
             versions="/users/$GITHUB_REPOSITORY_OWNER/packages/container/dswt-$service/versions"
             if ! ids=$(gh api --paginate "$versions" --jq '.[].id'); then
               echo "::warning title=Old versions kept::Could not list dswt-$service versions; link the package to this repository to prune them."

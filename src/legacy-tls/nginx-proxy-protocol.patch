@@ -1,0 +1,71 @@
+--- a/src/http/modules/ngx_http_proxy_module.c
++++ b/src/http/modules/ngx_http_proxy_module.c
+@@ -113,6 +113,7 @@
+     ngx_flag_t                     redirect;
+ 
+     ngx_uint_t                     http_version;
++    ngx_flag_t                     proxy_protocol;
+ 
+     ngx_uint_t                     headers_hash_max_size;
+     ngx_uint_t                     headers_hash_bucket_size;
+@@ -678,6 +679,13 @@
+       offsetof(ngx_http_proxy_loc_conf_t, upstream.ignore_headers),
+       &ngx_http_upstream_ignore_headers_masks },
+ 
++    { ngx_string("proxy_protocol"),
++      NGX_HTTP_MAIN_CONF|NGX_HTTP_SRV_CONF|NGX_HTTP_LOC_CONF|NGX_CONF_FLAG,
++      ngx_conf_set_flag_slot,
++      NGX_HTTP_LOC_CONF_OFFSET,
++      offsetof(ngx_http_proxy_loc_conf_t, proxy_protocol),
++      NULL },
++
+     { ngx_string("proxy_http_version"),
+       NGX_HTTP_MAIN_CONF|NGX_HTTP_SRV_CONF|NGX_HTTP_LOC_CONF|NGX_CONF_TAKE1,
+       ngx_conf_set_enum_slot,
+@@ -1598,6 +1606,29 @@
+         u->request_bufs = cl;
+     }
+ 
++    if (plcf->proxy_protocol) {
++        ngx_chain_t  *proxy;
++
++        proxy = ngx_alloc_chain_link(r->pool);
++        if (proxy == NULL) {
++            return NGX_ERROR;
++        }
++
++        proxy->buf = ngx_create_temp_buf(r->pool, NGX_PROXY_PROTOCOL_V1_MAX_HEADER);
++        if (proxy->buf == NULL) {
++            return NGX_ERROR;
++        }
++
++        proxy->buf->last = ngx_proxy_protocol_write(r->connection, proxy->buf->pos,
++                                                    proxy->buf->end);
++        if (proxy->buf->last == NULL) {
++            return NGX_ERROR;
++        }
++
++        proxy->next = u->request_bufs;
++        u->request_bufs = proxy;
++    }
++
+     b->flush = 1;
+     cl->next = NULL;
+ 
+@@ -3428,6 +3459,7 @@
+     conf->cookie_flags = NGX_CONF_UNSET_PTR;
+ 
+     conf->http_version = NGX_CONF_UNSET_UINT;
++    conf->proxy_protocol = NGX_CONF_UNSET;
+ 
+     conf->headers_hash_max_size = NGX_CONF_UNSET_UINT;
+     conf->headers_hash_bucket_size = NGX_CONF_UNSET_UINT;
+@@ -3831,6 +3863,8 @@
+     ngx_conf_merge_uint_value(conf->http_version, prev->http_version,
+                               NGX_HTTP_VERSION_10);
+ 
++    ngx_conf_merge_value(conf->proxy_protocol, prev->proxy_protocol, 0);
++
+     ngx_conf_merge_uint_value(conf->headers_hash_max_size,
+                               prev->headers_hash_max_size, 512);
+ 
