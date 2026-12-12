@@ -103,6 +103,9 @@ def verify_server_bases(workspace, report, metadata, service="server"):
     for ref in pins.values():
         repo, digest = ref.split("@")
         expected.append((f"pkg:docker/{repo}?digest={digest}&platform={report['platform']}", digest[7:]))
+    if service == "legacy-tls":
+        for digest, url in re.findall(r"^ADD --checksum=sha256:([0-9a-f]{64}) (\S+) ", dockerfile.read_text(), re.M):
+            expected.append((url, digest))
     for statement in metadata["provenance"]:
         predicate = statement["predicate"]
         if statement["predicateType"] == "https://slsa.dev/provenance/v1":

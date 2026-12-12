@@ -132,6 +132,25 @@ class EvidenceTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "server base"):
                 audit.server_base_pins(dockerfile)
 
+    def test_legacy_provenance_binds_the_base_images_and_source_downloads(self):
+        dockerfile = self.context / "contexts/legacy-tls/src/legacy-tls/Dockerfile"
+        dockerfile.parent.mkdir(parents=True)
+        repos = json.loads(audit.PINS.read_text())["server_bases"]
+        pins = {stage: repo + "@sha256:" + digit * 64 for (stage, repo), digit in zip(repos.items(), "ab", strict=True)}
+        sources = [("https://example.test/nginx.tar.gz", "c" * 64), ("https://example.test/openssl.tar.gz", "d" * 64)]
+        dockerfile.write_text("".join(f"FROM {ref} AS {stage}\n" for stage, ref in pins.items()) +
+                              "".join(f"ADD --checksum=sha256:{digest} {url} /tmp/source\n" for url, digest in sources))
+        materials = [{"uri": f"pkg:docker/{repo}?digest=sha256:{pins[stage][-64:]}&platform=linux/amd64",
+                      "digest": {"sha256": pins[stage][-64:]}} for stage, repo in repos.items()]
+        materials += [{"uri": url, "digest": {"sha256": digest}} for url, digest in sources]
+        report = {"platform": "linux/amd64", "pins": {"legacy_tls_bases": pins}}
+        metadata = {"provenance": [{"predicateType": "https://slsa.dev/provenance/v1",
+                                    "predicate": {"buildDefinition": {"resolvedDependencies": materials}}}]}
+        audit.verify_server_bases(self.context, report, metadata, "legacy-tls")
+        metadata["provenance"][0]["predicate"]["buildDefinition"]["resolvedDependencies"] = materials[:-1]
+        with self.assertRaisesRegex(ValueError, "provenance"):
+            audit.verify_server_bases(self.context, report, metadata, "legacy-tls")
+
     def test_only_published_images_carry_provenance(self):
         # Docker's classic image store, used on GitHub runners, refuses to load provenance.
         runner = audit.Runner.__new__(audit.Runner)
