@@ -403,15 +403,14 @@
       "requirements": "The src/client/companion/Makefile in LUNE-862 is adapted from the BlocksDS v1.25.0 sys/default_makefiles/rom_arm9 template, marked SPDX-License-Identifier: CC0-1.0 and SPDX-FileContributor: Antonio Niño Díaz, 2023-2026. CC0 dedicates copyright and related rights to the public domain with a fallback licence, without attribution, source-offer or application copyleft requirements. Keep the full upstream CC0 text in LICENSES/CC0-1.0.txt and ship it in the .nds zip as project policy. Original DSWT changes remain under the project MIT licence. This review covers the Makefile template, not example assets or the BlocksDS logo."
     },
     {
-      "name": "DS Companion: BlocksDS default ROM icon",
-      "license": "CC0-1.0",
+      "name": "DS Companion: project-original ROM icon",
+      "license": "MIT (original project contribution)",
       "evidence": [
-        "https://github.com/blocksds/sdk/blob/da93ad5cda6f3aea01769959b3ef7b3c5dd93673/docs/content/docs/credits.md",
-        "https://github.com/blocksds/sdk/blob/da93ad5cda6f3aea01769959b3ef7b3c5dd93673/sys/icon.gif",
-        "LICENSES/CC0-1.0.txt"
+        "src/client/companion/res/icon.png",
+        "LICENSE"
       ],
-      "decision": "pinned_embedded_asset_review; nds_release_not_allowlisted",
-      "requirements": "LUNE-862 src/client/companion/Makefile embeds $(BLOCKSDS)/sys/icon.gif in the .nds ROM banner. BlocksDS v1.25.0 docs/content/docs/credits.md identifies this default ROM icon as by DVdo, marked CC0 1.0. Pin the SDK revision above. CC0 dedicates copyright and related rights to the public domain with a fallback licence; no attribution, source offer or application copyleft is required. Include LICENSES/CC0-1.0.txt with the .nds zip as project policy. This covers only the default ROM icon, not the separately licensed BlocksDS logo or other example assets."
+      "decision": "project_original_art; nds_release_not_allowlisted",
+      "requirements": "src/client/companion/Makefile embeds this 32x32, 16-colour icon in the .nds ROM banner. It is original project art and uses no game, Nintendo or BlocksDS artwork. Keep the project MIT notice."
     },
     {
       "name": "DS Companion: libnds",

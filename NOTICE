@@ -39,10 +39,8 @@ CC0 dedication and fallback licence are in LICENSES/CC0-1.0.txt;
 include it as project policy. CC0 requires no attribution or source offer.
 Original DSWT changes remain under the project MIT licence.
 
-The default ROM banner icon embedded from $(BLOCKSDS)/sys/icon.gif is by
-DVdo, marked CC0 1.0 in BlocksDS v1.25.0 docs/content/docs/credits.md.
-Include LICENSES/CC0-1.0.txt as project policy; CC0 requires no
-attribution or source offer. This covers the default icon only.
+The ROM banner icon, src/client/companion/res/icon.png, is original DSWT art
+under the project MIT licence.
 
 libnds uses Zlib, with Doug Lea's dlmalloc implementation under MIT-0 and its
 header under CC0-1.0. Their notices are in LICENSES/notices/ds-companion-libnds.txt;
