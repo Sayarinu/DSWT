@@ -184,7 +184,7 @@ foreach(test ui_state_test ui_render_test ui_layout_test)
 endforeach()
 
 # --- Platinum offer adapter and visit driver (LUNE-871) ---------------------
-add_library(companion_adapter STATIC "${COMPANION_SRC}/game/party_icon.c" "${COMPANION_SRC}/game/gts_music.c" "${COMPANION_SRC}/game/portrait.c" "${COMPANION_SRC}/adapter/platinum.c" "${COMPANION_SRC}/adapter/holdable.c"
+add_library(companion_adapter STATIC "${COMPANION_SRC}/game/trade_theme.c" "${COMPANION_SRC}/game/party_icon.c" "${COMPANION_SRC}/game/gts_music.c" "${COMPANION_SRC}/game/portrait.c" "${COMPANION_SRC}/adapter/platinum.c" "${COMPANION_SRC}/adapter/holdable.c"
     "${COMPANION_SRC}/adapter/gen5.c" "${COMPANION_SRC}/adapter/gen5_receive.c"
     "${COMPANION_SRC}/adapter/platinum_receive.c" "${COMPANION_SRC}/adapter/rom_data.c"
     "${COMPANION_SRC}/game/rom.c" "${COMPANION_SRC}/game/nitrofs.c" "${COMPANION_SRC}/game/gamedata.c"
@@ -197,6 +197,9 @@ target_link_libraries(companion_adapter PUBLIC companion_save companion_journal)
 add_executable(portrait_test ui/portrait_test.c posix_reader.c)
 target_link_libraries(portrait_test PRIVATE companion_adapter companion_ui)
 add_test(NAME portrait_test COMMAND portrait_test)
+add_executable(trade_theme_test ui/trade_theme_test.c posix_reader.c)
+target_link_libraries(trade_theme_test PRIVATE companion_adapter companion_ui)
+add_test(NAME trade_theme_test COMMAND trade_theme_test)
 
 add_executable(card_rom_test card/card_rom_test.c card/sim_card.c posix_reader.c)
 target_link_libraries(card_rom_test PRIVATE companion_adapter)

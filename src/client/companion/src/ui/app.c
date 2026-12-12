@@ -29,7 +29,7 @@ static CpScreen sTop = { .text = { .tiles = sTopText } };
 static CpScreen sBottom = { .text = { .tiles = sBottomText } };
 
 static volatile unsigned sTick;
-static volatile int sSpinning;
+static volatile int sSpinning, sGameBackdrop;
 
 #define C(r, g, b) ((uint16_t)((r) | (g) << 5 | (b) << 10))
 /* The spinner's dots from its head backwards: the selected-button orange
@@ -42,14 +42,16 @@ static const uint16_t kSpinnerRamp[8] = {
 /* Runs every frame even while a TLS handshake keeps the main thread busy:
  * the backdrop drifts down one pixel every eight frames and the spinner turns
  * by palette alone. */
+static uint16_t sGameSpinner[8];
+
 static void VBlank(void)
 {
     unsigned tick = ++sTick, head = (tick >> 2) & 7, dot;
-    REG_BG2VOFS = (uint16_t)(-(int)(tick >> 3) & 0x1FF);
-    REG_BG2VOFS_SUB = (uint16_t)(-(int)(tick >> 3) & 0x1FF);
+    uint16_t offset = sGameBackdrop ? 0 : (uint16_t)(-(int)(tick >> 3) & 0x1FF);
+    REG_BG2VOFS = REG_BG2VOFS_SUB = offset;
     if (!sSpinning) return;
     for (dot = 0; dot < 8; dot++)
-        BG_PALETTE_SUB[CP_PAL_SPINNER * 16 + 1 + dot] = kSpinnerRamp[(head - dot) & 7];
+        BG_PALETTE_SUB[CP_PAL_SPINNER * 16 + 1 + dot] = (sGameBackdrop ? sGameSpinner : kSpinnerRamp)[(head - dot) & 7];
 }
 
 static void InitEngine(Engine *engine, int sub)
@@ -78,6 +80,31 @@ static void InitEngine(Engine *engine, int sub)
     for (i = 0; i < 32 * 32; i++) map[i] = (uint16_t)(CP_TILE_STRIPE | CP_PAL_BACKDROP << 12);
     dmaFillHalfWords(0, bgGetMapPtr(engine->ui), CP_MAP_SIZE * 2);
     dmaFillWords(0, bgGetGfxPtr(engine->text), CP_CANVAS_BYTES);
+}
+
+static void SetBackdrop(const Engine *engine, const CpTradeTheme *theme)
+{
+    uint16_t *map = bgGetMapPtr(engine->backdrop);
+    uint16_t *palette = engine == &sMain ? BG_PALETTE : BG_PALETTE_SUB;
+    for (unsigned bank = 0; bank < 16; ++bank) {
+        uint16_t colors[16];
+        CpRender_Palette(theme, bank, colors);
+        if (theme && bank == CP_PAL_SPINNER && engine == &sSub) memcpy(sGameSpinner, colors + 1, sizeof(sGameSpinner));
+        for (unsigned i = 0; i < 16; ++i) palette[16 * bank + i] = colors[i];
+    }
+    if (!theme) {
+        for (unsigned i = 0; i < CP_MAP_SIZE; ++i) map[i] = CP_TILE_STRIPE | CP_PAL_BACKDROP << 12;
+        return;
+    }
+    uint8_t *tiles = (uint8_t *)bgGetGfxPtr(engine->ui);
+    DC_FlushRange(theme, sizeof(*theme));
+    dmaCopy(theme->frame, tiles + CP_TILE_GAME_FRAME * 32, sizeof(theme->frame));
+    dmaCopy(theme->tiles, tiles + CP_TILE_GAME_BACKDROP * 32, theme->tileCount * 32);
+    dmaCopy(theme->button, tiles + CP_TILE_GAME_BUTTON * 32, sizeof(theme->button));
+    dmaCopy(theme->panel, tiles + CP_TILE_GAME_PANEL * 32, sizeof(theme->panel));
+    if (theme->hasCursor) dmaCopy(theme->cursor, tiles + CP_TILE_GAME_CURSOR * 32, sizeof(theme->cursor));
+    for (unsigned i = 0; i < CP_THEME_MAP_SIZE; ++i)
+        map[i] = (theme->backdrop[i] + CP_TILE_GAME_BACKDROP) | CP_PAL_GAME_BACKDROP << 12;
 }
 
 static void Present(const Engine *engine, const CpScreen *screen)
@@ -125,6 +152,7 @@ void CpUiApp_Run(CpUiModel *model, CpUiDemo *tour)
 {
     CpUi ui;
     CpUiInput input;
+    const CpTradeTheme *displayedTheme = NULL;
     unsigned sounds = 0;
     int channel = -1;
 
@@ -154,6 +182,12 @@ void CpUiApp_Run(CpUiModel *model, CpUiDemo *tour)
         if (ui.dirty) {
             ui.dirty = 0;
             CpRender_Draw(&ui, model, &sTop, &sBottom);
+            if (displayedTheme != sTop.theme) {
+                displayedTheme = sTop.theme;
+                sGameBackdrop = displayedTheme != NULL;
+                SetBackdrop(&sMain, displayedTheme);
+                SetBackdrop(&sSub, displayedTheme);
+            }
             sSpinning = CpUi_Busy(&ui);
             Present(&sMain, &sTop);
             Present(&sSub, &sBottom);

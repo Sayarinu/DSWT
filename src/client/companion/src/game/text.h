@@ -53,6 +53,9 @@ typedef struct CpGlyph {
 /* The glyph for a character code; codes past the font draw as '?', like the game. */
 int CpFont_Glyph(const CpFont *, uint16_t code, CpGlyph *out);
 
+/* Like CpFont_Glyph, but reports a missing character instead of substituting the game fallback. */
+int CpFont_FindGlyph(const CpFont *, uint16_t code, CpGlyph *out);
+
 /* A glyph pixel: 0 background, 1 foreground, 2 shadow, 3 the fill colour. */
 uint8_t CpGlyph_Pixel(const CpGlyph *, unsigned x, unsigned y);
 

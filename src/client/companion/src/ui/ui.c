@@ -453,7 +453,7 @@ static void ActivateWifi(CpUi *ui, CpUiModel *model, int label)
 static void ShowFriend(CpUi *ui, const CpUiModel *model)
 {
     ui->friendPicking = 0;
-    Show(ui, CP_UI_FRIEND, !model->room.code[0] ? Companion_Text_FriendTrade :
+    Show(ui, CP_UI_FRIEND, !model->room.code[0] ? Companion_Text_FriendLobbyHelp :
         !RoomModeMatches(model) ? Companion_Text_FriendMode :
         model->room.level ? (model->room.slot ? Companion_Text_PartnerOffer : Companion_Text_OfferFriend) : Companion_Text_ShareCode);
 }

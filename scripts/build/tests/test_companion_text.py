@@ -34,6 +34,12 @@ class CompanionTextTests(unittest.TestCase):
         path.write_text(json.dumps({'messages': [message or self.message]}), encoding='utf-8')
         return path
 
+    def test_gen4_font_codes_cover_latin_kana_and_korean_labels(self):
+        for text, code in [('A', 0x12B), ('é', 0x188), ('ß', 0x17E), ('あ', 0x003),
+                           ('ワ', 0x09F), ('가', 0x401), ('아', 0x94A), ('🙂', 0)]:
+            with self.subTest(text=text):
+                self.assertEqual(self.tool.gen4_codepoint(ord(text)), code)
+
     def test_every_real_message_has_seven_languages(self):
         messages = self.tool.load_messages([ROOT / 'src/client/games/res/text/wonder_trade.json',
                                            ROOT / 'src/client/companion/res/text/companion.json'])
@@ -41,6 +47,22 @@ class CompanionTextTests(unittest.TestCase):
         companion = json.loads((ROOT / 'src/client/companion/res/text/companion.json').read_text())
         self.assertIn('native review', companion['comment'])
         self.assertTrue(all(set(self.tool.LANGUAGES) <= row.keys() for row in messages))
+
+    def test_companion_labels_use_dswt_in_every_language(self):
+        shared = ROOT / 'src/client/games/res/text/wonder_trade.json'
+        companion = ROOT / 'src/client/companion/res/text/companion.json'
+        game = {row['id']: row for row in self.tool.load_messages([shared])}
+        messages = self.tool.load_messages([shared, companion])
+        for language in self.tool.LANGUAGES:
+            game_name = game['WonderTrade_Text_Trade'][language].casefold()
+            for row in messages:
+                with self.subTest(language=language, message=row['id']):
+                    self.assertNotIn(game_name, ' '.join(row[language].split()).casefold())
+        rows = {row['id']: row for row in messages}
+        for language in self.tool.LANGUAGES:
+            self.assertEqual(rows['WonderTrade_Text_Title'][language], 'DSWT')
+            self.assertIn('DSWT', rows['Companion_Text_EnterCode'][language])
+            self.assertIn('{code}', rows['Companion_Text_EnterCode'][language])
 
     def test_rejects_missing_empty_or_non_string_translations(self):
         for value in (None, '', 4):
@@ -66,6 +88,18 @@ class CompanionTextTests(unittest.TestCase):
             self.tool.load_messages([path, path])
         with self.assertRaisesRegex(ValueError, 'id'):
             self.tool.load_messages([self.catalogue(dict(self.message, id='bad-id'))])
+
+    def test_override_requires_an_existing_message_and_its_placeholders(self):
+        base = self.catalogue()
+        override = self.directory / 'override.json'
+        row = dict(self.message, override=True)
+        override.write_text(json.dumps({'messages': [row]}))
+        with self.assertRaisesRegex(ValueError, 'unknown or repeated override'):
+            self.tool.load_messages([override])
+        row.update(dict.fromkeys(self.tool.LANGUAGES, 'Missing its placeholder'))
+        override.write_text(json.dumps({'messages': [row]}))
+        with self.assertRaisesRegex(ValueError, 'placeholder'):
+            self.tool.load_messages([base, override])
 
     def test_only_newline_is_a_nonprinting_control(self):
         for value in ('A\0', 'A\t', 'A\r', 'A\x7f'):

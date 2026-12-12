@@ -575,6 +575,12 @@ static int Reload(CpApp *app)
     return CpSaveImage_LoadLayout(&gCpAppImage, &app->file, CpApp_Layout(family), magic);
 }
 
+static void LoadAppearance(CpApp *app)
+{
+    app->hasFont = CpGame_Font(&app->game, CP_FONT_SYSTEM, &app->font) == CP_OK;
+    CpTradeTheme_Load(&app->romReader, app->game.rom.family, &app->tradeTheme);
+}
+
 static int LoadJob(void *arg)
 {
     CpApp *app = arg;
@@ -612,7 +618,7 @@ static int LoadJob(void *arg)
                 return -1;
             }
             if (app->game.table) {
-                app->hasFont = CpGame_Font(&app->game, CP_FONT_SYSTEM, &app->font) == CP_OK;
+                LoadAppearance(app);
                 if (platform->loadMusic) platform->loadMusic(&app->romReader, current.family);
             }
             app->result.phase = WT_JOURNAL_EMPTY;
@@ -639,7 +645,7 @@ static int LoadJob(void *arg)
         return -1;
     }
     if (app->game.rom.buildCode != save->info.buildCode) return -1;
-    app->hasFont = CpGame_Font(&app->game, CP_FONT_SYSTEM, &app->font) == CP_OK;
+    LoadAppearance(app);
     if (!app->saveOpen && platform->openSave(platform->arg, save->path, &app->platformFile) != 0) {
         Log(app, "load: cannot open %s\n", save->path);
         return -1;
@@ -942,6 +948,7 @@ static void CloseFiles(CpApp *app)
     if (app->saveOpen) app->platform->closeSave(app->platform->arg);
     if (app->romOpen) app->platform->closeRom(app->platform->arg, CP_APP_ROM_GAME);
     app->saveOpen = app->romOpen = app->hasFont = 0;
+    app->tradeTheme.tileCount = 0;
     gCpAppImage.loaded = 0;
     Invalidate();
 }
@@ -960,6 +967,7 @@ static void Unload(void *context)
     memset(model->party, 0, sizeof(model->party));
     model->loadMessage = -1;
     model->font = NULL;
+    model->tradeTheme = NULL;
     model->recovery = 0;
     model->gameVersion = model->gameLanguage = 0;
     model->tradePhase = WT_JOURNAL_IDLE;
@@ -1344,6 +1352,7 @@ static void Finish(CpApp *app, int job, int result)
         model->gameVersion = app->saves[app->index].info.version;
         model->gameLanguage = app->saves[app->index].info.language;
         model->font = app->hasFont ? &app->font : NULL;
+        model->tradeTheme = app->tradeTheme.tileCount ? &app->tradeTheme : NULL;
         model->recovery = app->result.recovery;
         /* The boot check proved gameplay may resume, or recovery fences it. */
         app->leaveProven = !app->result.recovery;

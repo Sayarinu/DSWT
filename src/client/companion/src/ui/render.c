@@ -62,6 +62,91 @@ static const CpInk kDark = { CP_INK_DARK, CP_INK_SHADOW };
 static const CpInk kGrey = { CP_INK_GREY, CP_INK_GREY_SHADOW };
 static const CpInk kLight = { CP_INK_WHITE, CP_INK_BLUE };
 
+static unsigned Lightness(uint16_t color)
+{
+    return 3u * (color & 31) + 6u * (color >> 5 & 31) + (color >> 10 & 31);
+}
+
+/* Relative luminance of an RGB555 colour, scaled to 1000. */
+static unsigned Luminance(uint16_t color)
+{
+    static const uint16_t linear[32] = {
+        0, 2, 5, 10, 15, 22, 31, 42, 54, 69, 85, 103, 124, 147, 172, 199,
+        229, 262, 296, 334, 374, 417, 462, 510, 561, 615, 672, 731, 794, 859, 928, 1000
+    };
+    return (213u * linear[color & 31] + 715u * linear[color >> 5 & 31] + 72u * linear[color >> 10 & 31]) / 1000;
+}
+
+static int Legible(unsigned a, unsigned b)
+{
+    unsigned light = a > b ? a : b, dark = a > b ? b : a;
+    return 2 * (light + 50) >= 9 * (dark + 50);
+}
+
+static unsigned CenterColor(const uint8_t *tile)
+{
+    unsigned counts[16] = {0}, most = 0;
+    for (unsigned i = 0; i < 32; ++i) {
+        ++counts[tile[i] & 15];
+        ++counts[tile[i] >> 4];
+    }
+    for (unsigned i = 1; i < 16; ++i)
+        if (counts[i] > counts[most]) most = i;
+    return most;
+}
+
+void CpRender_Palette(const CpTradeTheme *theme, unsigned bank, uint16_t colors[16])
+{
+    const uint16_t *source = CpRender_Palettes[bank];
+    if (theme) {
+        switch (bank) {
+        case CP_PAL_BUTTON:
+        case CP_PAL_DISABLED: source = theme->buttonPalette[0]; break;
+        case CP_PAL_SELECTED: source = theme->buttonPalette[1]; break;
+        case CP_PAL_GAME_PANEL: source = theme->panelPalette; break;
+        case CP_PAL_GAME_CURSOR: source = theme->cursorPalette; break;
+        case CP_PAL_GAME_FRAME: source = theme->framePalette; break;
+        case CP_PAL_GAME_BACKDROP: source = theme->backdropPalette; break;
+        case CP_PAL_GAME_HEADER: source = theme->headerPalette; break;
+        }
+    }
+    memcpy(colors, source, 16 * sizeof(*colors));
+    if (!theme) return;
+    if (bank == CP_PAL_DISABLED) {
+        for (unsigned i = 1; i < 16; ++i) {
+            unsigned grey = (Lightness(source[i]) / 10 + 18) / 2;
+            colors[i] = C(grey, grey, grey);
+        }
+    } else if (bank == CP_PAL_SPINNER) {
+        unsigned face = CenterColor(theme->button[1] + (CP_THEME_BUTTON_COLS + 2) * 32);
+        uint16_t accent = theme->buttonPalette[1][face], dark = C(4, 4, 5);
+        uint16_t other = Lightness(accent) < 150 ? C(31, 31, 31) : dark;
+        for (unsigned i = 0; i < 8; ++i) {
+            unsigned r = ((accent & 31) * (7 - i) + (other & 31) * i) / 7;
+            unsigned g = ((accent >> 5 & 31) * (7 - i) + (other >> 5 & 31) * i) / 7;
+            unsigned b = ((accent >> 10 & 31) * (7 - i) + (other >> 10 & 31) * i) / 7;
+            colors[1 + i] = C(r, g, b);
+        }
+    } else if (bank == CP_PAL_TEXT) {
+        colors[CP_INK_DARK] = 0;
+        unsigned center = CenterColor(theme->panel + 4 * 32);
+        if (!center || Lightness(theme->panelPalette[center]) > 150) {
+            colors[CP_INK_WHITE] = C(5, 5, 6);
+            colors[CP_INK_BLUE] = C(23, 23, 23);
+        } else colors[CP_INK_BLUE] = C(5, 5, 6);
+        if (theme->headerRows) {
+            colors[CP_INK_TITLE] = theme->headerPalette[13];
+            colors[CP_INK_STRIPE] = theme->headerPalette[14];
+        } else {
+            unsigned tile = theme->backdrop[32 + 2] & 1023;
+            unsigned pixel = CenterColor(theme->tiles + tile * 32);
+            int dark = Lightness(theme->backdropPalette[pixel]) < 150;
+            colors[CP_INK_TITLE] = dark ? C(31, 31, 31) : C(4, 4, 5);
+            colors[CP_INK_STRIPE] = dark ? C(4, 4, 5) : C(24, 24, 24);
+        }
+    }
+}
+
 static CompanionLanguage sLanguage;
 
 static const char *T(int id)
@@ -90,7 +175,8 @@ static void Box(CpScreen *screen, unsigned base, int x, int y, int w, int h, uns
 /* A white text window with the frame around it, as Window_DrawStandardFrame. */
 static void Window(CpScreen *screen, int x, int y, int w, int h)
 {
-    Box(screen, CP_TILE_FRAME, x - 1, y - 1, w + 2, h + 2, CP_PAL_BACKDROP);
+    Box(screen, screen->theme ? CP_TILE_GAME_FRAME : CP_TILE_FRAME, x - 1, y - 1, w + 2, h + 2,
+        screen->theme ? CP_PAL_GAME_FRAME : CP_PAL_BACKDROP);
     CpCanvas_Fill(&screen->text, x * 8, y * 8, w * 8, h * 8, CP_INK_FILL);
 }
 
@@ -119,12 +205,18 @@ static void StatusMark(CpCanvas *canvas, int x, int y, int shiny)
 
 static void Header(CpScreen *screen)
 {
-    int x;
-    CpCanvas_Fill(&screen->text, 0, 0, CP_CANVAS_WIDTH, 24, 0);
-    for (x = 0; x < 32; x++) {
-        Put(screen, x, 0, ENTRY(CP_TILE_HEADER_TOP, CP_PAL_BACKDROP));
-        Put(screen, x, 1, ENTRY(CP_TILE_HEADER, CP_PAL_BACKDROP));
-        Put(screen, x, 2, ENTRY(CP_TILE_HEADER_EDGE, CP_PAL_BACKDROP));
+    if (screen->theme) {
+        /* Gen V draws its own title strip. The Gen IV GTS title sits on its backdrop. */
+        unsigned rows = screen->theme->headerRows;
+        for (unsigned i = 0; i < rows * 32; ++i)
+            if (i < 3 * 32 || !screen->map[i])
+                screen->map[i] = ENTRY(CP_TILE_GAME_BACKDROP + screen->theme->header[i], CP_PAL_GAME_HEADER);
+    } else {
+        for (int x = 0; x < 32; x++) {
+            Put(screen, x, 0, ENTRY(CP_TILE_HEADER_TOP, CP_PAL_BACKDROP));
+            Put(screen, x, 1, ENTRY(CP_TILE_HEADER, CP_PAL_BACKDROP));
+            Put(screen, x, 2, ENTRY(CP_TILE_HEADER_EDGE, CP_PAL_BACKDROP));
+        }
     }
     CpCanvas_Text(&screen->text, TITLE_X * 8, TITLE_Y * 8, "DSWT", (CpInk){CP_INK_TITLE, CP_INK_STRIPE});
 }
@@ -266,6 +358,15 @@ static void Marker(CpScreen *screen, int x, int y)
 static void Card(CpScreen *top)
 {
     int x, y;
+    if (top->theme) {
+        Box(top, CP_TILE_GAME_PANEL, 0, 3, 20, 12, CP_PAL_GAME_PANEL);
+        Box(top, CP_TILE_GAME_PANEL, PREVIEW_X - 1, PREVIEW_Y - 1, PREVIEW_W + 2, PREVIEW_H + 2, CP_PAL_GAME_PANEL);
+        if (!CenterColor(top->theme->panel + 4 * 32)) {
+            CpCanvas_Fill(&top->text, 8, 32, 18 * 8, 10 * 8, CP_INK_FILL);
+            CpCanvas_Fill(&top->text, PREVIEW_X * 8, PREVIEW_Y * 8, PREVIEW_W * 8, PREVIEW_H * 8, CP_INK_FILL);
+        }
+        return;
+    }
     Box(top, CP_TILE_CARD, 0, 3, 20, 12, CP_PAL_BACKDROP);
     for (x = 2; x < 18; x++) Put(top, x, 11, ENTRY(CP_TILE_CARD_LINE, CP_PAL_BACKDROP));
     Box(top, CP_TILE_CARD, PREVIEW_X - 1, PREVIEW_Y - 1, PREVIEW_W + 2, PREVIEW_H + 2, CP_PAL_BACKDROP);
@@ -669,10 +770,68 @@ static void DrawTop(const CpUi *ui, const CpUiModel *model, CpScreen *top)
     if (ui->state == CP_UI_FRIEND && model->room.paired) FriendTrainer(model, top, card == CP_UI_CARD_RECEIVED);
 }
 
+static unsigned ButtonLuminance(const CpTradeTheme *theme, unsigned palette, int tx, int ty)
+{
+    unsigned selected = palette == CP_PAL_SELECTED;
+    unsigned face = CenterColor(theme->button[selected] + (CP_THEME_BUTTON_COLS + 2) * 32);
+    if (!face) {
+        unsigned tile = theme->backdrop[ty * 32 + tx] & 1023;
+        return Luminance(theme->backdropPalette[CenterColor(theme->tiles + tile * 32)]);
+    }
+    uint16_t colors[16];
+    CpRender_Palette(theme, palette, colors);
+    return Luminance(colors[face]);
+}
+
+static CpInk ButtonFace(CpScreen *screen, int x, int y, int w, int h, unsigned palette)
+{
+    if (!screen->theme) {
+        Box(screen, CP_TILE_BUTTON, x, y, w, h, palette);
+        return palette == CP_PAL_DISABLED ? kGrey : kDark;
+    }
+    const CpTradeTheme *theme = screen->theme;
+    int selected = palette == CP_PAL_SELECTED;
+    unsigned base = CP_TILE_GAME_BUTTON + selected * CP_THEME_BUTTON_COLS * CP_THEME_BUTTON_ROWS;
+    for (int j = 0; j < h; ++j) {
+        unsigned row = j == 0 ? 0 : j == h - 1 ? 3 : j < (h + 1) / 2 ? 1 : 2;
+        for (int i = 0; i < w; ++i) {
+            unsigned column = i == 0 ? 0 : i == w - 1 ? 4 : i == 1 && w > 3 ? 1 : i == w - 2 && w > 3 ? 3 : 2;
+            Put(screen, x + i, y + j, ENTRY(base + row * CP_THEME_BUTTON_COLS + column, palette));
+        }
+    }
+    if (selected && theme->hasCursor) {
+        int cy = y + (h - 2) / 2;
+        if (x >= 2 && !screen->map[cy * 32 + x - 2] && !screen->map[cy * 32 + x - 1]) {
+            for (int i = 0; i < 4; ++i)
+                Put(screen, x - 2 + i % 2, cy + i / 2, ENTRY(CP_TILE_GAME_CURSOR + i, CP_PAL_GAME_CURSOR));
+        } else {
+            /* An adjoining party slot or keyboard key leaves no space for the 16px cursor. */
+            Marker(screen, x * 8 + 1, y * 8 + (h * 8 - 9) / 2);
+        }
+    }
+    unsigned background = ButtonLuminance(theme, palette, x + w / 2, y + h / 2);
+    return Legible(background, 0) ? kDark : (CpInk){CP_INK_FILL, CP_INK_DARK};
+}
+
 static void DrawButton(CpScreen *bottom, int x, int y, int w, int h, const char *label, unsigned palette)
 {
-    Box(bottom, CP_TILE_BUTTON, x / 8, y / 8, w / 8, h / 8, palette);
-    CpCanvas_Text(&bottom->text, x + (w - CpText_Width(label)) / 2, y + (h - 16) / 2, label, kDark);
+    CpInk ink = ButtonFace(bottom, x / 8, y / 8, w / 8, h / 8, palette);
+    if (bottom->theme && palette != CP_PAL_DISABLED) {
+        CpFamily family = bottom->theme->family;
+        if (family == CP_FAMILY_HGSS || family == CP_FAMILY_BW || family == CP_FAMILY_B2W2) {
+            CpInk native = family == CP_FAMILY_HGSS ? (palette == CP_PAL_SELECTED ? (CpInk){4, 5} : (CpInk){1, 2}) : (CpInk){14, 15};
+            unsigned nativeLum = Luminance(bottom->theme->buttonPalette[palette == CP_PAL_SELECTED][native.fg]);
+            if (Legible(nativeLum, ButtonLuminance(bottom->theme, palette, (x + w / 2) / 8, (y + h / 2) / 8))) {
+                ink = native;
+                for (int ty = y / 8; ty < (y + h) / 8; ++ty)
+                    for (int tx = x / 8; tx < (x + w) / 8; ++tx) {
+                        unsigned cell = (unsigned)(ty * 32 + tx);
+                        bottom->textMap[cell] = ENTRY(cell, palette);
+                    }
+            }
+        }
+    }
+    CpCanvas_Text(&bottom->text, x + (w - CpText_Width(label)) / 2, y + (h - 16) / 2, label, ink);
 }
 
 static void ActionButton(CpScreen *screen, int x, int y, int w, int h, const char *key,
@@ -696,12 +855,12 @@ static void DrawParty(const CpUi *ui, const CpUiModel *model, CpScreen *bottom)
         CpInk ink;
         char number[12];
         if (slot >= (int)model->partyCount) {
-            Box(bottom, CP_TILE_BUTTON, tx, ty, CP_UI_PANEL_WIDTH / 8, CP_UI_PANEL_HEIGHT / 8, CP_PAL_DISABLED);
+            ButtonFace(bottom, tx, ty, CP_UI_PANEL_WIDTH / 8, CP_UI_PANEL_HEIGHT / 8, CP_PAL_DISABLED);
             continue;
         }
         palette = slot == ui->partyCursor ? CP_PAL_SELECTED : mon->ineligible ? CP_PAL_DISABLED : CP_PAL_BUTTON;
-        ink = mon->ineligible ? kGrey : kDark;
-        Box(bottom, CP_TILE_BUTTON, tx, ty, CP_UI_PANEL_WIDTH / 8, CP_UI_PANEL_HEIGHT / 8, palette);
+        ink = ButtonFace(bottom, tx, ty, CP_UI_PANEL_WIDTH / 8, CP_UI_PANEL_HEIGHT / 8, palette);
+        if (mon->ineligible && !bottom->theme) ink = kGrey;
         int nameX = x + 8;
         if (mon->icon.ready) {
             bottom->spritePalettes[slot] = mon->icon.palette;
@@ -859,9 +1018,18 @@ static void DrawBottom(const CpUi *ui, const CpUiModel *model, CpScreen *bottom)
 
 void CpRender_Draw(const CpUi *ui, const CpUiModel *model, CpScreen *top, CpScreen *bottom)
 {
+    int tradeScreen = ui->state == CP_UI_MENU || ui->state == CP_UI_PICKER || ui->state == CP_UI_CONFIRM ||
+        ui->state == CP_UI_PINGING || ui->state == CP_UI_RECEIVED || ui->state == CP_UI_FRIEND ||
+        ui->state == CP_UI_FRIEND_CODE || ui->state == CP_UI_SUMMARY || ui->state == CP_UI_CUSTOM ||
+        ui->state == CP_UI_COLLECT_CONFIRM || ui->state == CP_UI_CANCEL_CONFIRM ||
+        ui->state == CP_UI_RECOVERY || ui->state == CP_UI_CONNECTING || ui->state == CP_UI_ERROR ||
+        (ui->state == CP_UI_MESSAGE && (ui->messageReturn == CP_UI_MENU || ui->messageReturn == CP_UI_FRIEND));
+    top->theme = bottom->theme = tradeScreen ? model->tradeTheme : NULL;
+    CpCanvas_InterfaceFont(top->theme ? model->font : NULL);
     sLanguage = CpUi_Language(ui, model);
     DrawTop(ui, model, top);
     DrawBottom(ui, model, bottom);
     Header(top);
     Header(bottom);
+    CpCanvas_InterfaceFont(NULL);
 }

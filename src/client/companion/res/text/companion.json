@@ -3,6 +3,94 @@
   "comment": "French, German, Italian, Spanish, Japanese and Korean translations need native review before release. Placeholders are named UTF-8 tokens: {game}, {language}, {name}; callers substitute them before rendering.",
   "messages": [
     {
+      "id": "WonderTrade_Text_Title",
+      "override": true,
+      "en_US": "DSWT",
+      "fr_FR": "DSWT",
+      "de_DE": "DSWT",
+      "it_IT": "DSWT",
+      "es_ES": "DSWT",
+      "ja_JP": "DSWT",
+      "ko_KR": "DSWT"
+    },
+    {
+      "id": "WonderTrade_Text_MenuLabel",
+      "override": true,
+      "en_US": "DSWT",
+      "fr_FR": "DSWT",
+      "de_DE": "DSWT",
+      "it_IT": "DSWT",
+      "es_ES": "DSWT",
+      "ja_JP": "DSWT",
+      "ko_KR": "DSWT"
+    },
+    {
+      "id": "WonderTrade_Text_Trade",
+      "override": true,
+      "en_US": "Random trade",
+      "fr_FR": "Échange aléatoire",
+      "de_DE": "Zufallstausch",
+      "it_IT": "Scambio casuale",
+      "es_ES": "Intercambio al azar",
+      "ja_JP": "ランダムこうかん",
+      "ko_KR": "랜덤 교환"
+    },
+    {
+      "id": "WonderTrade_Text_Choose",
+      "override": true,
+      "en_US": "Choose a party Pokémon\nfor a random trade.",
+      "fr_FR": "Choisissez un Pokémon de votre équipe\npour un échange aléatoire.",
+      "de_DE": "Wähle ein Pokémon aus deinem Team\nfür einen Zufallstausch.",
+      "it_IT": "Scegli un Pokémon della squadra\nper uno scambio casuale.",
+      "es_ES": "Elige un Pokémon de tu equipo\npara un intercambio al azar.",
+      "ja_JP": "ランダムこうかんに　だす\nてもちの　ポケモンを　えらんでください",
+      "ko_KR": "랜덤 교환에 내놓을\n지닌 포켓몬을 선택해 주세요."
+    },
+    {
+      "id": "WonderTrade_Text_Pinging",
+      "override": true,
+      "en_US": "Saving and contacting DSWT...\nDo not turn off the power.",
+      "fr_FR": "Sauvegarde et connexion à DSWT...\nNe pas éteindre la console.",
+      "de_DE": "Speichere und verbinde mit DSWT...\nBitte nicht ausschalten.",
+      "it_IT": "Salvataggio e connessione a DSWT...\nNon spegnere la console.",
+      "es_ES": "Guardando y conectando con DSWT...\nNo apagues la consola.",
+      "ja_JP": "レポートを　かいて　DSWTに\nせつぞくしています。\nでんげんを　きらないでください。",
+      "ko_KR": "저장하고 DSWT에 접속하고 있습니다.\n전원을 끄지 마세요."
+    },
+    {
+      "id": "WonderTrade_Text_PingError",
+      "override": true,
+      "en_US": "Could not reach DSWT. Try again.\nIf this keeps happening,\nnote the support code below.",
+      "fr_FR": "Connexion à DSWT impossible. Réessayez.\nSi le problème persiste, notez le code\nci-dessous.",
+      "de_DE": "DSWT ist nicht erreichbar.\nVersuche es erneut. Bleibt der Fehler\nbestehen, notiere den Code unten.",
+      "it_IT": "Connessione a DSWT non riuscita.\nRiprova. Se il problema persiste,\nannota il codice qui sotto.",
+      "es_ES": "No se pudo conectar con DSWT.\nInténtalo de nuevo. Si el error persiste,\nanota el código de abajo.",
+      "ja_JP": "DSWTに　せつぞくできませんでした。\nもういちど　ためしてください。\nなんども　おきるときは　したの\nコードを　ひかえてください。",
+      "ko_KR": "DSWT에 접속할 수 없습니다.\n다시 시도해 주세요. 문제가 계속되면\n아래 코드를 적어 두세요."
+    },
+    {
+      "id": "WonderTrade_Text_KeepPlaying",
+      "override": true,
+      "en_US": "Play the game a little longer,\nthen try DSWT again.",
+      "fr_FR": "Jouez encore un peu, puis\nréessayez avec DSWT.",
+      "de_DE": "Spiele noch etwas weiter und\nversuche DSWT dann erneut.",
+      "it_IT": "Gioca ancora un po’, poi riprova\ncon DSWT.",
+      "es_ES": "Juega un poco más y vuelve\na intentarlo en DSWT.",
+      "ja_JP": "もうすこし　あそんでから\nDSWTを　ためしてください。",
+      "ko_KR": "조금 더 플레이한 뒤\nDSWT를 다시 시도해 주세요."
+    },
+    {
+      "id": "WonderTrade_Text_UnknownSave",
+      "override": true,
+      "en_US": "This save is registered with\na different DSWT server.\nIt cannot trade here.",
+      "fr_FR": "Cette sauvegarde est inscrite sur un\nautre serveur DSWT. Elle ne peut pas\néchanger ici.",
+      "de_DE": "Dieser Spielstand ist bei einem anderen\nDSWT-Server registriert und kann\nhier nicht tauschen.",
+      "it_IT": "Questo salvataggio è registrato su\nun altro server DSWT e non può\nscambiare qui.",
+      "es_ES": "Esta partida está registrada en otro\nservidor de DSWT y no puede\nintercambiar aquí.",
+      "ja_JP": "この　レポートは　べつの\nDSWTサーバーに　とうろくされていて\nここでは　こうかんできません。",
+      "ko_KR": "이 리포트는 다른 DSWT 서버에\n등록되어 있어 여기서는\n교환할 수 없습니다."
+    },
+    {
       "id": "Companion_Text_SavePickerTitle",
       "en_US": "Select Game",
       "fr_FR": "Choisir un jeu",
@@ -913,6 +1001,16 @@
       "ko_KR": "친구와 교환"
     },
     {
+      "id": "Companion_Text_FriendLobbyHelp",
+      "en_US": "Create or enter a 10-character DSWT trade code. Use 12-digit Pal Pad friend codes in the game's Wi-Fi Club.",
+      "fr_FR": "Créez ou saisissez un code DSWT de 10 caractères. Les codes ami à 12 chiffres du Registre Ami servent au Club Wi-Fi du jeu.",
+      "de_DE": "Erstelle einen DSWT-Tauschcode mit 10 Zeichen oder gib einen ein. Die 12-stelligen Freundescodes im Adressbuch gelten im Wi-Fi-Klub des Spiels.",
+      "it_IT": "Crea o inserisci un codice DSWT di 10 caratteri. I codici amico di 12 cifre del Blocco Amici si usano nel Wi-Fi Club del gioco.",
+      "es_ES": "Crea o introduce un código DSWT de 10 caracteres. Los códigos de amigo de 12 dígitos del Bloc de Amigos se usan en el Club Wi-Fi del juego.",
+      "ja_JP": "DSWTでは　10もじの　こうかんコードを　つくるか　にゅうりょくします。ともだちてちょうの　12けたの　ともだちコードは　ゲームの　Wi-Fiクラブで　つかいます。",
+      "ko_KR": "DSWT에서는 10자리 교환 코드를 만들거나 입력하세요. 친구수첩에 있는 12자리 친구 코드는 게임의 Wi-Fi 클럽에서 사용합니다."
+    },
+    {
       "id": "Companion_Text_CreateCode",
       "en_US": "Create a code",
       "fr_FR": "Créer un code",
@@ -934,23 +1032,23 @@
     },
     {
       "id": "Companion_Text_EnterCode",
-      "en_US": "Enter 10 characters (0–9, a–f).\n{code}",
-      "fr_FR": "Saisis 10 caractères (0–9, a–f).\n{code}",
-      "de_DE": "10 Zeichen eingeben (0–9, a–f).\n{code}",
-      "it_IT": "Inserisci 10 caratteri (0–9, a–f).\n{code}",
-      "es_ES": "Introduce 10 caracteres (0–9, a–f).\n{code}",
-      "ja_JP": "10もじのコード (0–9, a–f)\n{code}",
-      "ko_KR": "10자리 코드 (0–9, a–f)\n{code}"
+      "en_US": "DSWT trade code (10 characters, 0–9 or A–F):\n{code}",
+      "fr_FR": "Code DSWT (10 caractères, 0–9 ou A–F) :\n{code}",
+      "de_DE": "DSWT-Tauschcode (10 Zeichen, 0–9 oder A–F):\n{code}",
+      "it_IT": "Codice DSWT (10 caratteri, 0–9 o A–F):\n{code}",
+      "es_ES": "Código DSWT (10 caracteres, 0–9 o A–F):\n{code}",
+      "ja_JP": "DSWTこうかんコード（0–9、A–Fの10もじ）\n{code}",
+      "ko_KR": "DSWT 교환 코드 (0–9 또는 A–F 10자)\n{code}"
     },
     {
       "id": "Companion_Text_ShareCode",
-      "en_US": "Trade code: {code}\nCheck status to see your friend's offer.",
-      "fr_FR": "Code : {code}\nVérifie l'offre de ton ami.",
-      "de_DE": "Tauschcode: {code}\nPrüfe das Angebot deines Freundes.",
-      "it_IT": "Codice: {code}\nControlla l'offerta del tuo amico.",
-      "es_ES": "Código: {code}\nConsulta la oferta de tu amigo.",
-      "ja_JP": "こうかんコード {code}\nあいてのポケモンをみよう。",
-      "ko_KR": "교환 코드 {code}\n친구의 제안을 확인하세요."
+      "en_US": "DSWT trade code: {code}\nCheck status to see your friend's offer.",
+      "fr_FR": "Code DSWT : {code}\nVérifie l'offre de ton ami.",
+      "de_DE": "DSWT-Tauschcode: {code}\nPrüfe das Angebot deines Freundes.",
+      "it_IT": "Codice DSWT: {code}\nControlla l'offerta del tuo amico.",
+      "es_ES": "Código DSWT: {code}\nConsulta la oferta de tu amigo.",
+      "ja_JP": "DSWT こうかんコード {code}\nあいてのポケモンをみよう。",
+      "ko_KR": "DSWT 교환 코드 {code}\n친구의 제안을 확인하세요."
     },
     {
       "id": "Companion_Text_PartnerOffer",

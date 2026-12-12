@@ -38,19 +38,24 @@ PLACEHOLDER = re.compile(r'\{[a-z][a-z0-9_]*\}')
 
 
 def load_messages(paths):
-    messages, ids = [], set()
+    messages = {}
     for path in paths:
         document = json.loads(path.read_text(encoding='utf-8'))
         if not isinstance(document, dict) or not isinstance(document.get('messages'), list) or not document['messages']:
             raise ValueError(f'{path}: expected a nonempty messages list')
+        inherited = set(messages)
         for row in document['messages']:
             if not isinstance(row, dict) or not isinstance(row.get('id'), str) or not re.fullmatch(r'[A-Za-z][A-Za-z0-9_]*', row['id']):
                 raise ValueError(f'{path}: invalid string id')
             name = row['id']
-            if name in ids:
-                raise ValueError(f'{path}: duplicate string id {name}')
-            ids.add(name)
             placeholders = None
+            if row.get('override') is True:
+                if name not in inherited:
+                    raise ValueError(f'{path}: unknown or repeated override {name}')
+                inherited.remove(name)
+                placeholders = Counter(PLACEHOLDER.findall(messages[name][LANGUAGES[0]]))
+            elif name in messages:
+                raise ValueError(f'{path}: duplicate string id {name}')
             for language in LANGUAGES:
                 value = row.get(language)
                 if not isinstance(value, str) or not value.strip():
@@ -62,8 +67,8 @@ def load_messages(paths):
                 if '{' in remainder or '}' in remainder or (placeholders is not None and tokens != placeholders):
                     raise ValueError(f'{name}: placeholders differ or are malformed in {language}')
                 placeholders = tokens
-            messages.append(row)
-    return messages
+            messages[name] = row
+    return list(messages.values())
 
 
 def font_source(cache):
@@ -138,6 +143,38 @@ def write_if_changed(path, data):
         temporary.replace(path)
 
 
+def gen4_codepoint(code):
+    # The ROM font indexes its Latin and kana alphabets in consecutive runs.
+    for first, last, start in (
+        (0x30, 0x39, 0x121), (0x41, 0x5A, 0x12B), (0x61, 0x7A, 0x145),
+        (0xC0, 0xFF, 0x15F), (0x152, 0x153, 0x19F),
+        (0x3041, 0x308D, 0x002), (0x3092, 0x3093, 0x050),
+        (0x30A1, 0x30ED, 0x052), (0x30F2, 0x30F3, 0x0A0),
+        (0xFF10, 0xFF19, 0x0A2), (0xFF21, 0xFF3A, 0x0AC), (0xFF41, 0xFF5A, 0x0C6),
+    ):
+        if first <= code <= last:
+            return start + code - first
+    # Korean glyphs follow the 25 Hangul rows of KS X 1001.
+    first_syllable, last_syllable = 0xAC00, 0xD7A3
+    first_row, last_row, pair_size = 0xB0, 0xC8, 2
+    if first_syllable <= code <= last_syllable:
+        pair = chr(code).encode('euc_kr', errors='ignore')
+        if len(pair) == pair_size and first_row <= pair[0] <= last_row:
+            return 0x401 + 94 * (pair[0] - first_row) + pair[1] - 0xA1
+    symbols = {
+        ' ': 0x1DE, '!': 0x1AB, '?': 0x1AC, ',': 0x1AD, '.': 0x1AE, '…': 0x1AF,
+        '/': 0x1B1, '‘': 0x1B2, '’': 0x1B3, '“': 0x1B4, '”': 0x1B5,
+        '(': 0x1B9, ')': 0x1BA, '+': 0x1BD, '-': 0x1BE, '*': 0x1BF,
+        '#': 0x1C0, '=': 0x1C1, '&': 0x1C2, '~': 0x1C3, ':': 0x1C4, ';': 0x1C5,
+        '@': 0x1D0, '%': 0x1D2, '_': 0x1E9, '¡': 0x1A9, '¿': 0x1AA, '$': 0x1A8,
+        '　': 0x001, 'わ': 0x04F, 'ワ': 0x09F, '！': 0x0E1, '？': 0x0E2,
+        '、': 0x0E3, '。': 0x0E4, '・': 0x0E6, '「': 0x0E8, '」': 0x0E9,
+        '『': 0x0EA, '』': 0x0EB, '：': 0x0F6, '（': 0x0EC, '）': 0x0ED,
+        '↑': 0x11C, '↓': 0x11D, '„': 0x1B6, '■': 0x1CD, '□': 0x101, '－': 0x0F1,
+    }
+    return symbols.get(chr(code), 0)
+
+
 def emit(output, messages, glyphs, ascent, line_height):
     header = '''/* UTF-8 strings, indexed by text id and language. Replace named {tokens} before drawing.
  * DSWT Companion Pixel: OFL-1.1 subset of Galmuri11 Condensed v2.40.4.
@@ -163,6 +200,7 @@ typedef enum {
  */
 typedef struct {
     uint32_t offset;
+    uint16_t gen4Code; /* zero if the ROM has no encoding for this character */
     int8_t x, y;
     uint8_t advance, width, height;
 } CompanionFontGlyph;
@@ -186,8 +224,8 @@ extern const uint8_t Companion_FontAscent, Companion_FontLineHeight;
     source += ''.join(f'    0x{cp:04x},\n' for cp in glyphs) + '};\n'
     source += 'const CompanionFontGlyph Companion_FontGlyphs[] = {\n'
     bitmap = bytearray()
-    for x, y, advance, width, height, data in glyphs.values():
-        source += f'    {{{len(bitmap)}, {x}, {y}, {advance}, {width}, {height}}},\n'
+    for cp, (x, y, advance, width, height, data) in glyphs.items():
+        source += f'    {{{len(bitmap)}, {gen4_codepoint(cp)}, {x}, {y}, {advance}, {width}, {height}}},\n'
         bitmap.extend(data)
     source += '};\nconst uint8_t Companion_FontBitmap[] = {\n'
     for start in range(0, len(bitmap), 16):
