@@ -1011,6 +1011,36 @@
       "es_ES": "¿Mostrar este Pokémon? Podrás confirmar después de ver la oferta.",
       "ja_JP": "このポケモンを あいてに みせますか？ あいてのポケモンを みてから こうかんできます。",
       "ko_KR": "친구에게 이 포켓몬을 보여 줄까요? 친구의 제안을 보고 교환을 확정할 수 있습니다."
+    },
+    {
+      "id": "Companion_Text_GtsNoProfile",
+      "en_US": "No GTS profile in this save.",
+      "fr_FR": "Aucun profil GTS dans cette sauvegarde.",
+      "de_DE": "Kein GTS-Profil im Spielstand.",
+      "it_IT": "Nessun profilo GTS nel salvataggio.",
+      "es_ES": "Sin perfil GTS en esta partida.",
+      "ja_JP": "このレポートに GTSのとうろくはありません",
+      "ko_KR": "이 리포트에 GTS 프로필이 없습니다."
+    },
+    {
+      "id": "Companion_Text_GtsNoDeposit",
+      "en_US": "No GTS deposit in this save.",
+      "fr_FR": "Aucun dépôt GTS dans cette sauvegarde.",
+      "de_DE": "Kein GTS-Angebot im Spielstand.",
+      "it_IT": "Nessun deposito GTS nel salvataggio.",
+      "es_ES": "Sin depósito GTS en esta partida.",
+      "ja_JP": "このレポートに GTSのあずかりはありません",
+      "ko_KR": "이 리포트에 GTS에 맡긴 포켓몬이 없습니다."
+    },
+    {
+      "id": "Companion_Text_GtsDeposit",
+      "en_US": "GTS deposit recorded in this save.",
+      "fr_FR": "Dépôt GTS dans cette sauvegarde.",
+      "de_DE": "GTS-Angebot im Spielstand vermerkt.",
+      "it_IT": "Deposito GTS nel salvataggio.",
+      "es_ES": "Depósito GTS en esta partida.",
+      "ja_JP": "このレポートに GTSのあずかりがあります",
+      "ko_KR": "이 리포트에 GTS에 맡긴 포켓몬이 있습니다."
     }
   ]
 }

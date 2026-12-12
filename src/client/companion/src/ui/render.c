@@ -201,6 +201,17 @@ void CpRender_Message(const CpUi *ui, const CpUiModel *model, char *out, size_t 
     CpText_Replace(named, sizeof(named), game, "{name}", stem);
     /* Last, so a network's name is never read as a placeholder. */
     CpText_Replace(out, size, named, "{network}", network);
+    if (size && (ui->state == CP_UI_MENU || (ui->state == CP_UI_PICKER && ui->message == Companion_Text_GameCardParty))) {
+        int status;
+        switch (model->gts.status) {
+        case CP_GTS_NO_PROFILE: status = Companion_Text_GtsNoProfile; break;
+        case CP_GTS_NO_DEPOSIT: status = Companion_Text_GtsNoDeposit; break;
+        case CP_GTS_DEPOSIT: status = Companion_Text_GtsDeposit; break;
+        default: return;
+        }
+        size_t used = strlen(out);
+        snprintf(out + used, size - used, "\n%s", T(status));
+    }
 }
 
 /* UTF-8 text cut to fit `width` pixels, ending in ".." when cut. */

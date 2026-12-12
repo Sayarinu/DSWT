@@ -254,6 +254,29 @@ unsigned char *CpSaveImage_Block(CpSaveImage *image, unsigned block)
     return image->bytes + image->currentHalf[block] * CP_SAVE_HALF_SIZE + image->layout->offsets[block];
 }
 
+CpGtsSaveState CpSaveImage_GtsState(CpSaveImage *image)
+{
+    CpGtsSaveState state = {0};
+    if (!image || !image->loaded) return state;
+    const unsigned char *profile, *slot;
+    if (image->layout->gen5) {
+        /* TrainerDataSave.playerInfo.profileId, after the four-byte config. */
+        profile = CpSaveImage_Block(image, image->layout->gen5->trainerBlock) + 0x18;
+        slot = CpSaveImage_Block(image, CP_GTS_GEN5_BLOCK);
+    } else {
+        const unsigned char *general = CpSaveImage_Block(image, 0);
+        profile = general + 0x4C; /* SystemData.dwcProfileId */
+        if (image->layout == &CpSaveLayout_Platinum) slot = general + CP_GTS_PT_SLOT;
+        else if (image->layout == &CpSaveLayout_DiamondPearl) slot = general + CP_GTS_DP_SLOT;
+        else if (image->layout == &CpSaveLayout_HeartGoldSoulSilver) slot = general + CP_GTS_HGSS_SLOT;
+        else return state;
+    }
+    state.profileId = Read32(profile);
+    if (Read16(slot + CP_GTS_LISTED)) state.status = CP_GTS_DEPOSIT;
+    else state.status = state.profileId ? CP_GTS_NO_DEPOSIT : CP_GTS_NO_PROFILE;
+    return state;
+}
+
 uint32_t CpSaveImage_BlockSize(const CpSaveImage *image, unsigned block)
 {
     if (image == NULL || image->layout == NULL) return 0;

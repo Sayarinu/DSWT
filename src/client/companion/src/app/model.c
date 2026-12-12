@@ -943,6 +943,7 @@ static void CloseFiles(CpApp *app)
     if (app->romOpen) app->platform->closeRom(app->platform->arg, CP_APP_ROM_GAME);
     app->saveOpen = app->romOpen = app->hasFont = 0;
     gCpAppImage.loaded = 0;
+    app->model.gts = (CpGtsSaveState){0};
     Invalidate();
 }
 
@@ -1341,6 +1342,7 @@ static void Finish(CpApp *app, int job, int result)
         model->saves[app->index].writableCard = model->saves[app->index].gameCard && result == 0 && app->saveOpen;
         if (result != 0) { CloseFiles(app); break; }
         app->loaded = 1;
+        model->gts = CpSaveImage_GtsState(&gCpAppImage);
         model->gameVersion = app->saves[app->index].info.version;
         model->gameLanguage = app->saves[app->index].info.language;
         model->font = app->hasFont ? &app->font : NULL;
