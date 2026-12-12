@@ -111,6 +111,7 @@ class Image:
                 elif member.isfile():
                     public = self.public_policy["libraries"].get(path)
                     capture = (path.startswith(SOURCE) or path.startswith("usr/share/dswt/")
+                               or path.startswith("usr/share/dswt-legacy-tls/")
                                or path.startswith("usr/local/share/dswt/migrations/")
                                or path in ("app/PKHeX.Core.dll", "var/lib/dpkg/status") or public is not None)
                     chunks, tail, size, content_hash = [], b"", 0, hashlib.sha256()
