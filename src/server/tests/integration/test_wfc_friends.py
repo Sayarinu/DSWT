@@ -11,7 +11,7 @@ import time
 import sys
 import unittest
 
-from test_wfc import FINAL, WfcFixture, command
+from test_wfc import CARTRIDGE_NAS, FINAL, NAS_HOST, WfcFixture, command
 
 INVALID_GPSP_REQUEST = b"\\error\\\\err\\0\\errmsg\\Invalid GPSP request" + FINAL
 
@@ -99,11 +99,16 @@ class FriendsTests(WfcFixture):
             finally:
                 holder.stdin.close()
 
-    def flow(self, gen_v, first_login=False):
+    def flow(self, gen_v, *, first_login=False, left_host=NAS_HOST, peer_host=NAS_HOST):
         self.launch()
         save = "IRAJ" if gen_v else "ADAJ"
+
         # A first login has no save code yet, only the cartridge's game code.
-        left_ticket = lambda: self.ticket("", "IRBO" if gen_v else "IPKE") if first_login else self.ticket(save + "01234ab")
+        def left_ticket():
+            if first_login:
+                return self.ticket("", "IRBO" if gen_v else "IPKE", host=left_host)
+            return self.ticket(save + "01234ab", host=left_host)
+
         name = "000000123" + save + "7654321"
         left, a = self.login(left_ticket(), gen_v=gen_v)
         pid, key = a["profileid"], a["sesskey"]
@@ -116,8 +121,9 @@ class FriendsTests(WfcFixture):
         pal_pad_code = friend_code(pid, gen_v)
 
         def peer_login():
-            return PeerConsole(self, self.nas("login", userid="0000123456799", gsbrcd=save + "7654321",
-                                                   gamecd="IREO" if gen_v else "CPUE"), gen_v)
+            ticket = self.nas("login", userid="0000123456799", gsbrcd=save + "7654321",
+                              gamecd="IREO" if gen_v else "CPUE", host=peer_host)
+            return PeerConsole(self, ticket, gen_v)
 
         peer = peer_login()
         if gen_v:
@@ -251,10 +257,16 @@ class FriendsTests(WfcFixture):
         self.flow(True)
 
     def test_gen_iv_pal_pad_after_a_first_login_without_a_save_code(self):
-        self.flow(False, first_login=True)
+        self.flow(False, first_login=True, left_host=CARTRIDGE_NAS)
 
     def test_gen_v_pal_pad_after_a_first_login_without_a_save_code(self):
-        self.flow(True, first_login=True)
+        self.flow(True, first_login=True, left_host=CARTRIDGE_NAS)
+
+    def test_gen_iv_pal_pad_between_two_cartridge_hosts(self):
+        self.flow(False, left_host=CARTRIDGE_NAS, peer_host=CARTRIDGE_NAS)
+
+    def test_gen_v_pal_pad_between_two_cartridge_hosts(self):
+        self.flow(True, left_host=CARTRIDGE_NAS, peer_host=CARTRIDGE_NAS)
 
     def test_offline_authorisation_replays_and_live_deletion_revokes_routing(self):
         self.launch()

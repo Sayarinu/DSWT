@@ -23,6 +23,7 @@ FINAL = b"\\final\\"
 ACCOUNT = {"userid": "0000123456789", "passwd": "019", "gamecd": "IPKE"}
 SAVE = "ADAJ01234ab"
 NAS_HOST = "nas.dswt.sayarin.xyz"
+CARTRIDGE_NAS = "nas.nintendowifi.net"
 
 
 def form(fields):
@@ -91,8 +92,8 @@ class WfcClient:
         finally:
             conn.close()
 
-    def nas(self, action, *, source="127.0.0.1", **fields):
-        status, body = self.nas_http(form(ACCOUNT | {"action": action} | fields), source=source)
+    def nas(self, action, *, source="127.0.0.1", host=NAS_HOST, **fields):
+        status, body = self.nas_http(form(ACCOUNT | {"action": action} | fields), source=source, host=host)
         self.assertEqual(status, 200)
         return decode(body)
 
@@ -122,8 +123,9 @@ class WfcClient:
         self.assertEqual(len(parts) % 2, 0)
         return dict(zip(parts[::2], parts[1::2], strict=True))
 
-    def ticket(self, save=SAVE, game_code=None):
-        fields = self.nas("login", gsbrcd=save, gamecd=game_code or ("IREO" if save.startswith("IRAJ") else ACCOUNT["gamecd"]))
+    def ticket(self, save=SAVE, game_code=None, *, host=NAS_HOST):
+        game = game_code or ("IREO" if save.startswith("IRAJ") else ACCOUNT["gamecd"])
+        fields = self.nas("login", gsbrcd=save, gamecd=game, host=host)
         self.assertEqual(fields["returncd"], "001")
         self.assertEqual(fields["locator"], "gamespy.com")
         self.assertRegex(fields["datetime"], r"^\d{14}$")
@@ -347,6 +349,29 @@ class WfcTests(WfcFixture):
         counters = [line for line in self.metrics().splitlines() if line.startswith("dswt_wfc_http_requests_total{")]
         expected = {"nas": 2, "conntest": 3, "gamestats2": 2, "vld": 1, "unknown": len(hosts) + 1}
         self.assertCountEqual(counters, [f'dswt_wfc_http_requests_total{{route="{r}"}} {n}' for r, n in expected.items()])
+
+    def test_cartridge_hosts_share_profiles_with_the_configured_domain(self):
+        self.launch(WT_WFC_DOMAIN="games.test")
+        self.assertEqual(self.http(b"", "/", "GET", "Conntest.NintendoWifi.net:80"), (200, b"OK\n"))
+        for gen_v, games in ((True, ("IRBO", "IRDO")), (False, ("ADAE", "CPUE", "IPKE"))):
+            patched = self.ticket("", games[0], host="nas.games.test")
+            expected = self.login(patched, gen_v=gen_v)[1]["profileid"]
+            for game in games:
+                with self.subTest(game=game):
+                    ticket = self.ticket("", game, host=CARTRIDGE_NAS)
+                    self.assertEqual(self.login(ticket, gen_v=gen_v)[1]["profileid"], expected)
+
+    def test_cartridge_routes_reject_unlisted_and_ambiguous_hosts(self):
+        self.launch()
+        hosts = ("nas.test.nintendowifi.net", "nas.nintendowifi.net.invalid", "vld.nintendowifi.net",
+                 "pkvldttest.nintendo.co.jp", "x.pkvldtprod.nintendo.co.jp", CARTRIDGE_NAS + ":65536")
+        for host in hosts:
+            with self.subTest(host=host):
+                self.assertEqual(self.http(b"", "/ac", host=host), (404, b""))
+        duplicate = self.raw_http(b"GET / HTTP/1.0\r\nHost: conntest.nintendowifi.net\r\n"
+                                  b"Host: nas.nintendowifi.net\r\n\r\n")
+        self.assertTrue(duplicate.startswith(b"HTTP/1.0 404 "))
+        self.assertIn(f'dswt_wfc_http_requests_total{{route="unknown"}} {len(hosts) + 1}\n', self.metrics())
 
     def test_gts_proxy_bounds_reply_length_and_wait(self):
         with socket.socket() as upstream, ThreadPoolExecutor(max_workers=1) as pool:

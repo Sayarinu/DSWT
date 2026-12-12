@@ -18,7 +18,7 @@ import time
 import unittest
 
 from test_ledger import LedgerFixture
-from test_wfc import WfcClient, command
+from test_wfc import CARTRIDGE_NAS, NAS_HOST, WfcClient, command
 
 SALT = {4: b"sAdeqWo3voLeC5r16DYv", 5: b"HZEdGCzcGGLvguqUEKQN"}
 HOST = "gamestats2.gs.dswt.sayarin.xyz"
@@ -186,14 +186,14 @@ class Retail(WfcClient, LedgerFixture):
     def gen5_login(self, shared_address=False):
         self.cartridge_login(5, shared_address)
 
-    def cartridge_login(self, gen, shared_address=False):
+    def cartridge_login(self, gen, shared_address=False, *, owner_host=NAS_HOST):
         family = "IRAJ" if gen == 5 else "ADAJ"
         for role, code, game, user, addr in (
             ("owner", "01234ab", "IRBO" if gen == 5 else "IPKE", "0000123456789", "127.0.0.1"),
             ("searcher", "7654321", "IRDO" if gen == 5 else "CPUE", "0000123456790",
              "127.0.0.1" if shared_address else "127.0.0.2"),
         ):
-            account = dict(userid=user, gamecd=game, source=addr)
+            account = dict(userid=user, gamecd=game, source=addr, host=owner_host if role == "owner" else NAS_HOST)
             self.saves[addr, game] = family + code
             ticket = self.nas("login", gsbrcd=family + code, **account)
             pid = int(self.login(ticket, gen_v=gen == 5, source=addr)[1]["profileid"])
@@ -221,9 +221,13 @@ class Retail(WfcClient, LedgerFixture):
             self.tokens[pid] = self.nas("SVCLOC", svc="0000", **account)["servicetoken"].encode()
             self.nas("login", gsbrcd="", **account)
 
+    def uses_cartridge_hosts(self, player):
+        return self.accounts.get(player, {}).get("host") == CARTRIDGE_NAS
+
     def check(self, player, record):
         body = self.tokens[player] + b"\x00\x00\x01" + record[:220]
-        return self.http(CHECK_PATH, host=VALIDATION_HOST, source=self.sources[player], method="POST", body=body)
+        host = "pkvldtprod.nintendo.co.jp" if self.uses_cartridge_hosts(player) else VALIDATION_HOST
+        return self.http(CHECK_PATH, host=host, source=self.sources[player], method="POST", body=body)
 
     def checked_upload(self, gen, player, record, target=None):
         if gen == 4:
@@ -233,10 +237,13 @@ class Retail(WfcClient, LedgerFixture):
         self.assertNotEqual(body[5:], bytes(128))
         return upload(gen, record, target, body[5:])
 
-    def http(self, target, *, host=HOST, discard=False, source=None, headers=None, method="GET", body=None):
+    def http(self, target, *, host=None, discard=False, source=None, headers=None, method="GET", body=None):
+        pid = re.search(r"[?]pid=(\d+)", target)
+        player = int(pid[1]) if pid else None
+        if host is None:
+            host = "gamestats2.gs.nintendowifi.net" if self.uses_cartridge_hosts(player) else HOST
         if source is None:
-            pid = re.search(r"[?]pid=(\d+)", target)
-            source = self.sources.get(int(pid[1]), "127.0.0.1") if pid else "127.0.0.1"
+            source = self.sources.get(player, "127.0.0.1")
         conn = http.client.HTTPConnection("127.0.0.1", self.nas_port, timeout=8, source_address=(source, 0))
         try:
             conn.request(method, target, body=body, headers={"Host": host, **(headers or {})})
@@ -352,8 +359,10 @@ class Retail(WfcClient, LedgerFixture):
         self.journey(5)
 
     def test_gen_iv_cartridge_after_a_reboot_without_gp_login(self):
-        self.cartridge_login(4)
+        self.cartridge_login(4, owner_host=CARTRIDGE_NAS)
         self.reboot_into_gts(4)
+        self.assertEqual(self.success(4, self.owner, "post", listing(4, 3, 2)), REFUSED)
+        self.assertEqual(self.sql("SELECT count(*) FROM dswt.gts_listings"), "0")
         self.journey(4)
 
     def test_gen_v_cartridge_after_a_reboot_without_gp_login(self):
@@ -362,8 +371,10 @@ class Retail(WfcClient, LedgerFixture):
         self.journey(5)
 
     def test_gen_v_cartridge_after_the_retail_gts_login_order(self):
-        self.gen5_login()
+        self.cartridge_login(5, owner_host=CARTRIDGE_NAS)
         self.retail_gen_v_gts_login()
+        self.assertEqual(self.check(self.owner, listing(5, 3, 2)), (200, CHECK_DENIED))
+        self.assertEqual(self.sql("SELECT count(*) FROM dswt.gts_listings"), "0")
         self.journey(5)
 
     def test_nas_login_authorizes_only_its_own_console_and_address(self):
